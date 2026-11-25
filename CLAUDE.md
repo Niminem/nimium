@@ -93,6 +93,29 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   management and UX polish. If code intelligence comes up, suggest something
   lightweight and ask first.
 
+## Open ends
+
+Known gaps as of 2026-11-25. Remove an entry when it's fixed.
+
+- Two nimium processes on the same workspace haven't been tested. Both would
+  write `.nimium/*.json`, and two `claude` processes would run in one cwd.
+- Continuing a chat that's still open in another Claude app (terminal,
+  VS Code, desktop) makes both processes write to the same transcript. nimium
+  only shows a warning when the transcript changed in the last 10 minutes.
+  `--fork-session` would avoid this, but nimium would then need to adopt the
+  new session id from the `init` event.
+- `--resume` may not find a session that was started from the same folder
+  with a different drive-letter case (`c:\` vs `C:\`). The history list shows
+  it, because it matches project folders case-insensitively.
+- Chat history has no way to hide or delete entries. Long chats show only the
+  last 1500 events.
+- `claudeSessionState` (reload replay of approvals and busy state) has been
+  checked by hand in the browser but has no automated test. `tests/tclaude.nim`
+  could cover it.
+- The stream-json protocol and transcript format were only verified on Claude
+  Code 2.1.330. After a CLI upgrade, run `tests/tclaude.nim` and open an old
+  chat from the history list.
+
 ## Working with the user
 
 - They work directly on `main`.
