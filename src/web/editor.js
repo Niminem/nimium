@@ -4,12 +4,23 @@
 // EditorState (document, selection, undo history) and is swapped in with
 // `view.setState`. Files go through the Nim procs in src/nimium/files.nim
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
-// relative to the workspace and refuse anything that leaves it.
+// relative to the workspace and refuse anything that leaves it. The tree can
+// create, rename and delete (to the Recycle Bin) through `createFile`,
+// `createFolder`, `renameEntry` and `trashEntry`.
+//
+// The chat (app.js) stays loosely coupled: it calls `window.nimiumEditor`
+// and fires DOM events on `document`:
+//   nimium:file-changed  {path}  Claude's Edit/Write/... tool changed a file
+//                                 (absolute path); its tab reloads.
+//   nimium:turn-ended            a Claude turn finished (Bash may have changed
+//                                 anything): every open file is re-checked
+//                                 and the tree refreshed.
+// The same check runs when the window gets focus.
 //
 // Loaded as a module after neel.js and app.js (see index.html).
 
 import {
-  EditorState, EditorView, keymap, lineNumbers, highlightActiveLine,
+  EditorState, EditorView, Compartment, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor,
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
   indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
@@ -28,6 +39,8 @@ function el(tag, className, text) {
 }
 
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
+const parentOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const isUnder = (path, dir) => path === dir || path.startsWith(dir + "/");
 
 // --- notices -----------------------------------------------------------------------
 
@@ -42,6 +55,15 @@ function notice(text, isError = false) {
   noticeTimer = setTimeout(() => { box.hidden = true; }, isError ? 9000 : 3000);
 }
 $("#notice").addEventListener("click", () => { $("#notice").hidden = true; });
+
+// A file that cannot be opened (too large, binary, refused) gets a banner in
+// the editor area that stays until it is dismissed.
+function showRefusal(path, message) {
+  $("#doc-refusal .refusal-title").textContent = `Can't open ${baseName(path)}`;
+  $("#doc-refusal .refusal-msg").textContent = message;
+  $("#doc-refusal").hidden = false;
+}
+$("#doc-refusal .refusal-close").addEventListener("click", () => { $("#doc-refusal").hidden = true; });
 
 // --- theme -------------------------------------------------------------------------
 // Colors come from the CSS variables in style.css, so the editor follows the
@@ -98,6 +120,7 @@ let active = null;        // the Doc in the view
 let view = null;
 
 const isNim = (path) => /\.(nim|nims|nimble)$/i.test(path);
+const language = new Compartment();   // swapped when a rename changes the extension
 
 class Doc {
   constructor(path, file) {
@@ -107,16 +130,18 @@ class Doc {
     this.mtime = file.mtime;
     this.scrollTop = 0;
     this.saving = false;
+    this.checking = false;    // a disk check is running (see checkDoc)
+    this.recheck = false;     // ... and another was asked for meanwhile
+    this.missing = false;     // deleted on disk (reported once)
     this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path) });
     this.savedDoc = this.state.doc;
     this.dirty = false;
 
     this.tab = el("div", "doc-tab");
     this.tab.setAttribute("role", "tab");
-    this.tab.title = path;
-    this.tab.append(el("span", "name", baseName(path)), this.closeBtn = el("button", "close", "×"));
+    this.tab.append(this.nameEl = el("span", "name"), this.closeBtn = el("button", "close", "×"));
     this.closeBtn.title = "Close";
-    this.closeBtn.setAttribute("aria-label", `Close ${baseName(path)}`);
+    this.showPath();
     this.closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeDoc(this); });
     this.tab.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
     this.tab.addEventListener("auxclick", (e) => { if (e.button === 1) closeDoc(this); });
@@ -125,6 +150,31 @@ class Doc {
   }
 
   get currentState() { return this === active ? view.state : this.state; }
+
+  isDirty() { return !this.currentState.doc.eq(this.savedDoc); }
+
+  // Applies a transaction spec to this doc, in the view if it is shown.
+  apply(spec) {
+    if (this === active) view.dispatch(spec);
+    else this.state = this.state.update(spec).state;
+  }
+
+  showPath() {
+    this.tab.title = this.path;
+    this.nameEl.textContent = baseName(this.path);
+    this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.path)}`);
+  }
+
+  // After a rename on disk: new path, title and (maybe) language.
+  setPath(path) {
+    const wasNim = isNim(this.path);
+    this.path = path;
+    this.showPath();
+    if (isNim(path) !== wasNim) {
+      this.apply({ effects: language.reconfigure(isNim(path) ? nimLanguage : []) });
+    }
+    if (this === active) updateStatus();
+  }
 
   setDirty(dirty) {
     if (dirty === this.dirty) return;
@@ -181,7 +231,7 @@ function extensionsFor(path) {
       indentWithTab,
     ]),
     theme,
-    isNim(path) ? nimLanguage : [],
+    language.of(isNim(path) ? nimLanguage : []),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
       if (u.docChanged || u.selectionSet) updateStatus();
@@ -196,7 +246,7 @@ function ensureView() {
 }
 
 function activateDoc(doc) {
-  if (active === doc) { view?.focus(); return; }
+  if (active === doc && doc) { view?.focus(); return; }
   if (active) {
     active.state = view.state;
     active.scrollTop = view.scrollDOM.scrollTop;
@@ -226,12 +276,7 @@ async function openFile(path) {
   try {
     file = await neel.readTextFile(path);
   } catch (e) {
-    const why = {
-      TooLargeError: "Too large to open",
-      BinaryFileError: "Not a text file",
-      PathError: "Refused",
-    }[e.name] ?? "Could not open";
-    notice(`${why}: ${e.message}`, true);
+    showRefusal(path, e.message);
     return null;
   }
   if (docs.has(path)) { activateDoc(docs.get(path)); return docs.get(path); }  // opened twice at once
@@ -241,8 +286,8 @@ async function openFile(path) {
   return doc;
 }
 
-function closeDoc(doc) {
-  if (doc.currentState.doc.eq(doc.savedDoc) === false &&
+function closeDoc(doc, force = false) {
+  if (!force && doc.isDirty() &&
       !confirm(`${doc.path} has unsaved changes. Close it anyway?`)) {
     return;
   }
@@ -284,7 +329,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if ([...docs.values()].some((d) => !d.currentState.doc.eq(d.savedDoc))) {
+  if ([...docs.values()].some((d) => d.isDirty())) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -293,29 +338,47 @@ window.addEventListener("beforeunload", (e) => {
 // --- file tree ---------------------------------------------------------------------
 
 const expanded = new Set([""]);   // folder paths that are open
+let selected = "";                // the tree row last clicked (where "new" goes)
+let editing = null;               // the inline name input, while one is open
 
-function treeRow(entry, depth) {
+const findLi = (path) =>
+  [...document.querySelectorAll("#tree li[data-path]")].find((n) => n.dataset.path === path);
+
+async function treeRow(entry, depth) {
   const li = el("li");
   li.setAttribute("role", "treeitem");
   li.dataset.path = entry.path;
+  li.dataset.depth = depth;
+  if (entry.isDir) li.dataset.dir = "";
   const row = el("button", entry.isDir ? "row dir" : "row file");
   row.style.paddingLeft = `${8 + depth * 14}px`;
   row.title = entry.path;
   row.append(el("span", "caret", entry.isDir ? "›" : ""), el("span", "name", entry.name));
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    select(entry.path);
+    showMenu(e.clientX, e.clientY, entry);
+  });
   li.append(row);
   if (entry.isDir) {
     li.setAttribute("aria-expanded", "false");
     const children = el("ul", "tree");
     children.setAttribute("role", "group");
     li.append(children);
-    row.addEventListener("click", () => toggleDir(li, entry.path, depth));
-    if (expanded.has(entry.path)) toggleDir(li, entry.path, depth, true);
+    row.addEventListener("click", () => { select(entry.path); toggleDir(li); });
+    if (expanded.has(entry.path)) {
+      li.setAttribute("aria-expanded", "true");
+      await fillDir(children, entry.path, depth + 1);
+    }
   } else {
-    row.addEventListener("click", () => openFile(entry.path));
+    row.addEventListener("click", () => { select(entry.path); openFile(entry.path); });
   }
   return li;
 }
 
+// Lists a folder into `ul`, including its open subfolders, and swaps the rows
+// in at once (no flicker, and the tree keeps its scroll position).
 async function fillDir(ul, path, depth) {
   let entries;
   try {
@@ -324,44 +387,407 @@ async function fillDir(ul, path, depth) {
     ul.replaceChildren(el("li", "tree-error", e.message));
     return;
   }
-  ul.replaceChildren(...entries.map((entry) => treeRow(entry, depth)));
+  ul.replaceChildren(...await Promise.all(entries.map((entry) => treeRow(entry, depth))));
   markActiveInTree();
 }
 
-async function toggleDir(li, path, depth, forceOpen = false) {
-  const open = forceOpen || li.getAttribute("aria-expanded") !== "true";
+async function toggleDir(li) {
+  const path = li.dataset.path;
+  const open = li.getAttribute("aria-expanded") !== "true";
   li.setAttribute("aria-expanded", String(open));
   if (open) {
     expanded.add(path);
-    await fillDir($(":scope > ul", li), path, depth + 1);
+    await fillDir($(":scope > ul", li), path, Number(li.dataset.depth) + 1);
   } else {
     expanded.delete(path);
     $(":scope > ul", li).replaceChildren();
   }
 }
 
-function markActiveInTree() {
-  for (const row of document.querySelectorAll("#tree .row.active")) row.classList.remove("active");
-  if (!active) return;
-  const li = [...document.querySelectorAll("#tree li")].find((n) => n.dataset.path === active.path);
-  $(":scope > .row", li ?? document.createElement("li"))?.classList.add("active");
+const rowOf = (path) => (path ? findLi(path)?.querySelector(":scope > .row") : null);
+
+function select(path) {
+  selected = path;
+  markActiveInTree();
 }
 
-function refreshTree() {
-  return fillDir($("#tree"), "", 0);
+function markActiveInTree() {
+  for (const row of document.querySelectorAll("#tree .row.active, #tree .row.selected")) {
+    row.classList.remove("active", "selected");
+  }
+  if (active) rowOf(active.path)?.classList.add("active");
+  rowOf(selected)?.classList.add("selected");
 }
+
+let refreshing = null;
+
+// Re-lists the tree, keeping open folders open. Skipped while a name is
+// being edited inline (the rows would be replaced under the input).
+async function refreshTree() {
+  if (editing) return;
+  if (refreshing) return refreshing;
+  refreshing = fillDir($("#tree"), "", 0).finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+// Opens `path` and every folder above it.
+async function expandTo(path) {
+  for (let p = path; p; p = parentOf(p)) expanded.add(p);
+  await refreshing;
+  await refreshTree();
+}
+
+// The folder that "new file" / "new folder" go into: the selected folder, or
+// the folder of the selected file.
+function targetFolder() {
+  const li = selected && findLi(selected);
+  if (!li) return "";
+  return "dir" in li.dataset ? selected : parentOf(selected);
+}
+
+// --- inline names ---
+
+// Resolves to the trimmed name typed into `input`, or null if cancelled
+// (Escape, or left empty). Enter and leaving the field both accept.
+function editName(input, initial) {
+  input.value = initial;
+  input.spellcheck = false;
+  editing = input;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      editing = null;
+      resolve(value === null ? null : value.trim() || null);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(input.value); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(null); }
+    });
+    input.addEventListener("blur", () => finish(input.value));
+    input.focus();
+    const dot = initial.lastIndexOf(".");
+    input.setSelectionRange(0, dot > 0 ? dot : initial.length);
+  });
+}
+
+function nameRow(isDir, depth) {
+  const row = el("div", `row editing ${isDir ? "dir" : "file"}`);
+  row.style.paddingLeft = `${8 + depth * 14}px`;
+  const input = el("input", "name-input");
+  input.setAttribute("aria-label", isDir ? "Folder name" : "File name");
+  row.append(el("span", "caret", isDir ? "›" : ""), input);
+  return { row, input };
+}
+
+async function startCreate(isDir, folder = targetFolder()) {
+  if (editing) return;
+  if (folder && !expanded.has(folder)) await expandTo(folder);
+  await refreshing;
+  const parentLi = folder && findLi(folder);
+  const ul = parentLi ? $(":scope > ul", parentLi) : $("#tree");
+  const { row, input } = nameRow(isDir, parentLi ? Number(parentLi.dataset.depth) + 1 : 0);
+  const li = el("li");
+  li.append(row);
+  ul.prepend(li);
+  const name = await editName(input, "");
+  li.remove();
+  if (!name) return;
+  const rel = folder ? `${folder}/${name}` : name;
+  try {
+    const entry = isDir ? await neel.createFolder(rel) : await neel.createFile(rel);
+    await expandTo(isDir ? entry.path : parentOf(entry.path));
+    select(entry.path);
+    if (!isDir) await openFile(entry.path);
+  } catch (e) {
+    notice(`Could not create ${rel}: ${e.message}`, true);
+  }
+}
+
+async function startRename(path) {
+  if (editing) return;
+  const li = findLi(path);
+  if (!li) return;
+  const button = $(":scope > .row", li);
+  const { row, input } = nameRow("dir" in li.dataset, Number(li.dataset.depth));
+  button.hidden = true;
+  button.after(row);
+  const name = await editName(input, baseName(path));
+  row.remove();
+  button.hidden = false;
+  if (!name || name === baseName(path)) { button.focus(); return; }
+  const dst = parentOf(path) ? `${parentOf(path)}/${name}` : name;
+  await renamePath(path, dst);
+}
+
+// Renames on disk; open tabs, open folders and the selection follow.
+async function renamePath(src, dst) {
+  let entry;
+  try {
+    entry = await neel.renameEntry(src, dst);
+  } catch (e) {
+    notice(`Could not rename ${src}: ${e.message}`, true);
+    return;
+  }
+  const to = entry.path;
+  const moved = (p) => (isUnder(p, src) ? to + p.slice(src.length) : p);
+  const reordered = [...docs.values()];
+  docs.clear();
+  for (const doc of reordered) {
+    if (isUnder(doc.path, src)) doc.setPath(moved(doc.path));
+    docs.set(doc.path, doc);
+  }
+  for (const p of [...expanded]) {
+    if (isUnder(p, src)) { expanded.delete(p); expanded.add(moved(p)); }
+  }
+  selected = moved(selected);
+  await expandTo(parentOf(to));
+}
+
+// Moves a file or folder to the Recycle Bin after asking; closes its tabs.
+async function deletePath(path, isDir) {
+  const affected = [...docs.values()].filter((d) => isUnder(d.path, path));
+  const unsaved = affected.filter((d) => d.isDirty()).map((d) => d.path);
+  let question = isDir
+    ? `Move the folder ${path} and everything in it to the Recycle Bin?`
+    : `Move ${path} to the Recycle Bin?`;
+  if (unsaved.length) {
+    question += `\n\nUnsaved changes will be lost in: ${unsaved.join(", ")}`;
+  }
+  if (!confirm(question)) return;
+  try {
+    await neel.trashEntry(path);
+  } catch (e) {
+    notice(`Could not delete ${path}: ${e.message}`, true);
+    return;
+  }
+  for (const doc of affected) closeDoc(doc, true);
+  for (const p of [...expanded]) if (isUnder(p, path)) expanded.delete(p);
+  if (isUnder(selected, path)) selected = parentOf(path);
+  await refreshTree();
+  notice(`Moved ${path} to the Recycle Bin`);
+}
+
+// --- context menu ---
+
+const menu = $("#tree-menu");
+
+function showMenu(x, y, entry) {
+  const folder = entry ? (entry.isDir ? entry.path : parentOf(entry.path)) : "";
+  const items = [
+    ["New File…", () => startCreate(false, folder)],
+    ["New Folder…", () => startCreate(true, folder)],
+  ];
+  if (entry) {
+    items.push(null,
+      ["Rename…", () => startRename(entry.path), "F2"],
+      ["Delete", () => deletePath(entry.path, entry.isDir), "Del"]);
+  }
+  menu.replaceChildren(...items.map((item) => {
+    if (!item) return el("hr");
+    const [label, run, key] = item;
+    const b = el("button", "menu-item");
+    b.setAttribute("role", "menuitem");
+    b.append(el("span", "", label), el("span", "muted", key ?? ""));
+    b.addEventListener("click", () => { hideMenu(); run(); });
+    return b;
+  }));
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`;
+  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 4))}px`;
+  $(".menu-item", menu).focus();
+}
+
+function hideMenu() { menu.hidden = true; }
+
+menu.addEventListener("keydown", (e) => {
+  const items = [...menu.querySelectorAll(".menu-item")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { hideMenu(); rowOf(selected)?.focus(); e.preventDefault(); }
+  else if (e.key === "ArrowDown") { items[(i + 1) % items.length].focus(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { items[(i - 1 + items.length) % items.length].focus(); e.preventDefault(); }
+});
+document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target)) hideMenu(); });
+window.addEventListener("blur", hideMenu);
+$("#tree").addEventListener("scroll", hideMenu);
+
+// Right-click on the empty part of the tree: new items at the top level.
+$("#tree").addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  select("");
+  showMenu(e.clientX, e.clientY, null);
+});
+
+// F2 renames, Delete deletes the focused row; the menu key opens the menu.
+$("#tree").addEventListener("keydown", (e) => {
+  const li = e.target.closest?.("li[data-path]");
+  if (!li || !e.target.matches(".row")) return;
+  const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
+  if (e.key === "F2") { e.preventDefault(); startRename(entry.path); }
+  else if (e.key === "Delete") { e.preventDefault(); deletePath(entry.path, entry.isDir); }
+  else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    e.preventDefault();
+    select(entry.path);
+    const r = e.target.getBoundingClientRect();
+    showMenu(r.left + 24, r.bottom, entry);
+  }
+});
 
 $("#tree-refresh").addEventListener("click", refreshTree);
+$("#tree-new-file").addEventListener("click", () => startCreate(false));
+$("#tree-new-folder").addEventListener("click", () => startCreate(true));
+
+// --- changes on disk ---------------------------------------------------------------
+// Claude (or anything else) may change open files. A clean tab reloads
+// silently; a tab with unsaved changes asks first. The reload is one
+// undoable edit, so Ctrl+Z brings back what was there before.
+
+let workspaceRoot = "";
+const winPaths = () => /^[a-z]:/i.test(workspaceRoot);
+
+// Workspace-relative form of an absolute path, or null if it is outside.
+function toRel(abs) {
+  if (typeof abs !== "string" || !workspaceRoot) return null;
+  const norm = (s) => s.replace(/\\/g, "/");
+  const root = norm(workspaceRoot).replace(/\/$/, "") + "/";
+  const p = norm(abs);
+  const head = p.slice(0, root.length);
+  if (winPaths() ? head.toLowerCase() !== root.toLowerCase() : head !== root) return null;
+  return p.slice(root.length);
+}
+
+function findDoc(rel) {
+  if (docs.has(rel)) return docs.get(rel);
+  if (!winPaths()) return null;
+  const lower = rel.toLowerCase();
+  return [...docs.values()].find((d) => d.path.toLowerCase() === lower) ?? null;
+}
+
+const MAX_DIFF_CELLS = 4_000_000;   // LCS table size limit for lineChanges
+
+// The changes that turn `old` into `text`, line by line: unchanged lines are
+// left alone, so the cursor, selection and scroll position on them survive.
+// Lines are compared as tokens that carry their leading "\n" (all but the
+// first), so the tokens concatenate to exactly the text. Large rewrites fall
+// back to one change spanning everything between the common head and tail.
+function lineChanges(old, text) {
+  const tokens = (s) => s.split("\n").map((l, i) => (i ? "\n" + l : l));
+  const a = tokens(old), b = tokens(text);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head &&
+         a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const offsets = [0];
+  for (const t of a) offsets.push(offsets[offsets.length - 1] + t.length);
+  const n = a.length - head - tail, m = b.length - head - tail;
+  const span = (i0, i1, j0, j1) => ({
+    from: offsets[head + i0], to: offsets[head + i1],
+    insert: b.slice(head + j0, head + j1).join(""),
+  });
+  if (n === 0 || m === 0 || n * m > MAX_DIFF_CELLS) return [span(0, n, 0, m)];
+  // lcs[i * (m + 1) + j]: longest common subsequence of a[i..], b[j..]
+  const w = m + 1;
+  const lcs = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * w + j] = a[head + i] === b[head + j]
+        ? lcs[(i + 1) * w + j + 1] + 1
+        : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    }
+  }
+  const changes = [];
+  let i = 0, j = 0, i0 = 0, j0 = 0;
+  const flush = () => { if (i0 < i || j0 < j) changes.push(span(i0, i, j0, j)); };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[head + i] === b[head + j]) {
+      flush();
+      i++; j++;
+      i0 = i; j0 = j;
+    } else if (j < m && (i === n || lcs[i * w + j + 1] >= lcs[(i + 1) * w + j])) {
+      j++;
+    } else {
+      i++;
+    }
+  }
+  flush();
+  return changes;
+}
+
+// Replaces the doc's text with `file` (see lineChanges).
+function loadFromDisk(doc, file) {
+  const text = file.text.replace(/\r\n?/g, "\n");
+  const old = doc.currentState.doc.toString();
+  if (text !== old) doc.apply({ changes: lineChanges(old, text) });
+  doc.savedDoc = doc.currentState.doc;
+  doc.mtime = file.mtime;
+  doc.bom = file.bom;
+  doc.eol = file.text.includes("\r\n") ? "\r\n" : "\n";
+  doc.missing = false;
+  doc.setDirty(false);
+  if (doc === active) updateStatus();
+}
+
+async function checkDoc(doc) {
+  if (doc.checking) { doc.recheck = true; return; }
+  doc.checking = true;
+  try {
+    do {
+      doc.recheck = false;
+      if (doc.saving || docs.get(doc.path) !== doc) return;
+      const stat = await neel.statFile(doc.path);
+      if (docs.get(doc.path) !== doc) return;
+      if (!stat.exists) {
+        if (!doc.missing) notice(`${doc.path} was deleted on disk. Ctrl+S saves it again.`, true);
+        doc.missing = true;
+        continue;
+      }
+      doc.missing = false;
+      if (stat.mtime === doc.mtime) continue;
+      const file = await neel.readTextFile(doc.path);
+      if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) continue;
+      const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
+      if (doc.isDirty() && !same && !confirm(
+          `${doc.path} was changed on disk, and it has unsaved changes here.\n\n` +
+          "OK: load the version on disk (Ctrl+Z brings your changes back).\n" +
+          "Cancel: keep the editor's version (saving will overwrite the file).")) {
+        doc.mtime = file.mtime;   // decided: don't ask again for this version
+        continue;
+      }
+      loadFromDisk(doc, file);
+    } while (doc.recheck);
+  } catch (e) {
+    notice(`Could not reload ${doc.path}: ${e.message}`, true);
+  } finally {
+    doc.checking = false;
+  }
+}
+
+async function syncWithDisk() {
+  await Promise.all([...docs.values()].map(checkDoc));
+  await refreshTree();
+}
+
+document.addEventListener("nimium:file-changed", (e) => {
+  const rel = toRel(e.detail?.path);
+  const doc = rel !== null && findDoc(rel);
+  if (doc) checkDoc(doc);
+});
+document.addEventListener("nimium:turn-ended", syncWithDisk);
+window.addEventListener("focus", syncWithDisk);
 
 // --- startup -----------------------------------------------------------------------
 
 (async () => {
-  const root = await neel.workspaceRoot();
-  $("#ws-name").textContent = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
-  $("#ws-name").title = root;
+  workspaceRoot = await neel.workspaceRoot();
+  $("#ws-name").textContent = workspaceRoot.split(/[\\/]/).filter(Boolean).pop() ?? workspaceRoot;
+  $("#ws-name").title = workspaceRoot;
   $("#doc-host").hidden = true;
   await refreshTree();
 })();
 
-// For other parts of the page (e.g. clickable paths in chat, later).
-window.nimiumEditor = { openFile, refreshTree };
+// For other parts of the page (app.js: clickable paths in chat).
+window.nimiumEditor = { openFile, refreshTree, syncWithDisk };

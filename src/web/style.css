@@ -70,7 +70,7 @@ button:disabled { opacity: .5; cursor: default; }
 }
 
 #files {
-  width: 240px;
+  width: var(--files-width, 240px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -98,6 +98,17 @@ button:disabled { opacity: .5; cursor: default; }
 }
 button.icon { border: none; background: none; padding: 2px 8px; color: var(--muted); }
 button.icon:hover { color: var(--text); }
+button.icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.files-head button.icon { padding: 4px 5px; }
 
 .tree { list-style: none; margin: 0; padding: 0; }
 #tree { flex: 1; overflow: auto; padding: 4px 0; font-size: 13px; }
@@ -115,6 +126,21 @@ button.icon:hover { color: var(--text); }
 }
 .tree .row:hover { background: var(--bg-input); }
 .tree .row.active { background: var(--selection); }
+.tree .row.selected { box-shadow: inset 2px 0 var(--accent); }
+.tree .row[hidden] { display: none; }
+.tree .row.editing { padding-top: 1px; padding-bottom: 1px; }
+.tree .row.editing:hover { background: none; }
+.name-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 4px;
+  outline: none;
+}
 .tree .row:focus-visible { outline-offset: -2px; }
 .tree .caret { width: 12px; flex: none; color: var(--muted); transition: transform .1s; }
 .tree li[aria-expanded="true"] > .row > .caret { transform: rotate(90deg); }
@@ -158,6 +184,33 @@ button.icon:hover { color: var(--text); }
 .doc-tab.dirty .close:hover { font-size: inherit; }
 .doc-tab.dirty .close:hover::before { content: none; }
 
+#doc-refusal {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 12px 16px 0;
+  padding: 12px 8px 12px 14px;
+  background: #2a1d20;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+#doc-refusal[hidden] { display: none; }
+.refusal-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--error);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.refusal-text { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.refusal-title { color: var(--error); }
+.refusal-close { font-size: 18px; line-height: 1; }
+
 #doc-host { flex: 1; min-height: 0; }
 #doc-host[hidden] { display: none; }
 #doc-empty { flex: 1; display: grid; place-content: center; }
@@ -199,7 +252,7 @@ button.icon:hover { color: var(--text); }
 
 /* --- chat sidebar --- */
 #chat {
-  width: 440px;
+  width: var(--chat-width, 440px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -328,3 +381,61 @@ button.icon:hover { color: var(--text); }
 }
 .composer-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .composer-actions .cost { margin-right: auto; font-size: 12px; }
+
+/* --- splitters (see layout.js) --- */
+.splitter {
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;       /* centered on the panel border, takes no room */
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.splitter:hover, .splitter:focus-visible, body.resizing .splitter:active {
+  background: linear-gradient(to right, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+  outline: none;
+}
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing .cm-editor { pointer-events: none; }
+
+/* --- tree context menu --- */
+#tree-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+  font-size: 13px;
+}
+#tree-menu[hidden] { display: none; }
+#tree-menu hr { border: none; border-top: 1px solid var(--border); margin: 4px 2px; }
+.menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  padding: 3px 10px;
+  text-align: left;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--selection); outline: none; }
+
+/* --- clickable paths in chat tool cards (see app.js) --- */
+.path-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.path-link:hover { color: var(--accent); text-decoration-color: var(--accent); }

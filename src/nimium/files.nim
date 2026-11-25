@@ -133,6 +133,34 @@ proc resolveInside*(root, rel: string): string =
   if not result.isInside(realRoot):
     raise newException(PathError, "path is outside the workspace: " & rel)
 
+proc mib(size: int64): string =
+  ## "10 MiB", "10.6 MiB", "0.4 MiB".
+  let s = formatFloat(size.float / (1024 * 1024), ffDecimal, 1)
+  (if s.endsWith(".0"): s[0 ..< ^2] else: s) & " MiB"
+
+proc relOf(root, rel: string): string =
+  ## `rel` normalized: `/`-separated, no `.` / `..` parts, "" for the root.
+  let absRoot = normalizedPath(absolutePath(root))
+  let joined = normalizedPath(absRoot / rel.replace('\\', '/'))
+  if joined.len <= absRoot.len: return ""
+  result = joined[absRoot.len .. ^1].replace('\\', '/').strip(chars = {'/'})
+
+proc resolveEntry(root, rel, what: string): string =
+  ## The path of the workspace entry `rel` itself: like `resolveInside`, but
+  ## a symlink / junction named by `rel` is not followed (renaming or
+  ## deleting a link acts on the link, not on its target). The workspace
+  ## root is refused, since it may not be renamed or deleted.
+  discard resolveInside(root, rel)  # all the checks, including link escapes
+  let norm = relOf(root, rel)
+  if norm.len == 0:
+    raise newException(PathError, "cannot " & what & " the workspace folder itself")
+  let slash = norm.rfind('/')
+  let parent = if slash < 0: "" else: norm[0 ..< slash]
+  result = resolveInside(root, parent) / norm[slash + 1 .. ^1]
+
+proc entryExists(path: string): bool =
+  fileExists(path) or dirExists(path) or symlinkExists(path)
+
 # --- operations ------------------------------------------------------------------
 
 proc listDirIn*(root, rel: string): seq[DirEntry] =
@@ -168,13 +196,15 @@ proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
   if not fileExists(path): raise newException(IOError, "no such file: " & rel)
   let info = getFileInfo(path)
   if info.size > maxSize:
-    raise newException(TooLargeError, rel & " is " & formatSize(info.size) &
-      "; files over " & formatSize(maxSize) & " cannot be opened yet")
+    raise newException(TooLargeError, rel & " is " & mib(info.size) &
+      ". Files over " & mib(maxSize) & " aren't supported yet.")
   var data = readFile(path)
   if '\0' in data:
-    raise newException(BinaryFileError, rel & " looks like a binary file")
+    raise newException(BinaryFileError, rel &
+      " looks like a binary file. Only text files can be opened.")
   if validateUtf8(data) >= 0:
-    raise newException(BinaryFileError, rel & " is not UTF-8 text")
+    raise newException(BinaryFileError, rel &
+      " is not UTF-8 text. Only UTF-8 files can be opened.")
   result.bom = data.startsWith(Bom)
   if result.bom: data = data[Bom.len .. ^1]
   result.text = move data
@@ -190,3 +220,117 @@ proc writeTextIn*(root, rel, text: string; bom = false): FileStat =
     raise newException(IOError, "folder does not exist for: " & rel)
   writeFile(path, if bom: Bom & text else: text)
   statIn(root, rel)
+
+# --- create, rename, delete ------------------------------------------------------
+# Every source and destination goes through `resolveEntry` (and so through
+# `resolveInside`). Nothing here overwrites an existing entry, and the
+# workspace folder itself can be neither renamed nor deleted.
+
+type ExistsError* = object of CatchableError
+  ## The destination of a create or rename already exists.
+
+when defined(windows):
+  type ShFileOpStruct {.pure.} = object
+    hwnd: Handle
+    wFunc: uint32
+    pFrom, pTo: WideCString
+    fFlags: uint16
+    fAnyOperationsAborted: WINBOOL
+    hNameMappings: pointer
+    lpszProgressTitle: WideCString
+
+  proc shFileOperationW(op: var ShFileOpStruct): cint
+    {.stdcall, dynlib: "shell32", importc: "SHFileOperationW".}
+
+  const
+    FO_DELETE = 3'u32
+    FOF_SILENT = 0x4'u16
+    FOF_NOCONFIRMATION = 0x10'u16
+    FOF_ALLOWUNDO = 0x40'u16
+    FOF_NOERRORUI = 0x400'u16
+    FOF_WANTNUKEWARNING = 0x4000'u16
+
+proc newEntry(root, rel: string; isDir: bool): DirEntry =
+  let norm = relOf(root, rel)
+  DirEntry(name: norm[norm.rfind('/') + 1 .. ^1], path: norm, isDir: isDir)
+
+proc checkFree(path, rel: string) =
+  if entryExists(path):
+    raise newException(ExistsError, rel & " already exists")
+
+proc createFileIn*(root, rel: string): DirEntry =
+  ## Creates an empty file (and any missing folders above it). Raises
+  ## `ExistsError` when something is already there.
+  let path = resolveEntry(root, rel, "create")
+  checkFree(path, rel)
+  createDir(path.parentDir)
+  when defined(windows):
+    # CREATE_NEW fails if the file appeared since the check: never truncates.
+    let h = createFileW(newWideCString(path), GENERIC_WRITE, 0, nil, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL, 0)
+    if h == INVALID_HANDLE_VALUE: raiseOSError(osLastError(), rel)
+    discard closeHandle(h)
+  else:
+    let fd = posix.open(path.cstring, O_WRONLY or O_CREAT or O_EXCL, 0o666)
+    if fd < 0: raiseOSError(osLastError(), rel)
+    discard posix.close(fd)
+  newEntry(root, rel, isDir = false)
+
+proc createDirIn*(root, rel: string): DirEntry =
+  ## Creates a folder (and any missing folders above it).
+  let path = resolveEntry(root, rel, "create")
+  checkFree(path, rel)
+  createDir(path)
+  newEntry(root, rel, isDir = true)
+
+proc renameIn*(root, src, dst: string): DirEntry =
+  ## Renames or moves `src` to `dst` (missing folders above `dst` are
+  ## created). Refuses to overwrite, and to move a folder into itself. On
+  ## Windows, a change of case only (`readme.md` -> `README.md`) is allowed.
+  let a = resolveEntry(root, src, "rename")
+  let b = resolveEntry(root, dst, "rename")
+  if not entryExists(a): raise newException(IOError, "no such file or folder: " & src)
+  let isDir = dirExists(a)
+  if a == b: return newEntry(root, dst, isDir)
+  let caseOnly = samePathText(a, b)
+  if not caseOnly:
+    checkFree(b, dst)
+    if isDir and b.isInside(a):
+      raise newException(PathError, "cannot move a folder into itself: " & dst)
+  createDir(b.parentDir)
+  when defined(windows):
+    # No MOVEFILE_REPLACE_EXISTING: fails rather than overwrite.
+    if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
+      raiseOSError(osLastError(), src & " -> " & dst)
+  else:
+    if posix.rename(a.cstring, b.cstring) != 0:
+      raiseOSError(osLastError(), src & " -> " & dst)
+  newEntry(root, dst, isDir)
+
+proc trashIn*(root, rel: string) =
+  ## Moves a file or folder to the Recycle Bin. Windows only for now (the
+  ## Shell shows its own warning if the item is too big to be recycled).
+  let path = resolveEntry(root, rel, "delete")
+  if not entryExists(path): raise newException(IOError, "no such file or folder: " & rel)
+  when defined(windows):
+    if symlinkExists(path):
+      # A link (or junction) is removed itself, never recycled: the Shell
+      # could act on what it points to. Removing a link loses no data.
+      let ok = if dirExists(path): removeDirectoryW(newWideCString(path))
+               else: deleteFileW(newWideCString(path))
+      if ok == 0: raiseOSError(osLastError(), rel)
+      return
+    let src = newWideCString(path & "\0")  # a double-NUL-terminated list
+    var op = ShFileOpStruct(wFunc: FO_DELETE, pFrom: src,
+      fFlags: FOF_ALLOWUNDO or FOF_NOCONFIRMATION or FOF_SILENT or
+              FOF_NOERRORUI or FOF_WANTNUKEWARNING)
+    let code = shFileOperationW(op)
+    if op.fAnyOperationsAborted != 0:
+      raise newException(IOError, "deleting " & rel & " was cancelled")
+    if code != 0:
+      raise newException(IOError, "could not move " & rel &
+        " to the Recycle Bin (error 0x" & toHex(code.int, 4) & ")")
+    if entryExists(path):
+      raise newException(IOError, "could not move " & rel & " to the Recycle Bin")
+  else:
+    raise newException(IOError, "moving to the trash is not supported on this platform yet")

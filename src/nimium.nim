@@ -30,28 +30,40 @@ proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall
 proc workspaceRoot(): string {.expose.} =
   {.cast(gcsafe).}: workspace
 
-var chatListLock: Lock
-initLock(chatListLock)
+# --- page state in <workspace>/.nimium/ --------------------------------------------
+# The page's own data; nimium only stores it. Kept in the workspace, not in
+# localStorage, because Neel serves each run on a new port (a new origin).
 
-proc chatListPath(): string =
-  {.cast(gcsafe).}: workspace / ".nimium" / "chats.json"
+var stateLock: Lock
+initLock(stateLock)
 
-proc loadChatList(): JsonNode {.expose.} =
-  ## The chat tabs saved for this workspace (the page's own data; nimium
-  ## only stores it). Kept in the workspace, not in localStorage, because
-  ## Neel serves each run on a new port, which is a new origin.
-  withLock chatListLock:
-    let path = chatListPath()
-    result = newJArray()
+proc loadState(name: string; default: JsonNode): JsonNode =
+  withLock stateLock:
+    let path = root() / ".nimium" / name
+    result = default
     if fileExists(path):
       try: result = parseJson(readFile(path))
       except CatchableError: discard
 
-proc saveChatList(list: JsonNode) {.expose.} =
-  withLock chatListLock:
-    let path = chatListPath()
+proc saveState(name: string; data: JsonNode) =
+  withLock stateLock:
+    let path = root() / ".nimium" / name
     createDir(path.parentDir)
-    writeFile(path, pretty(list))
+    writeFile(path, pretty(data))
+
+proc loadChatList(): JsonNode {.expose.} =
+  ## The chat tabs saved for this workspace.
+  loadState("chats.json", newJArray())
+
+proc saveChatList(list: JsonNode) {.expose.} =
+  saveState("chats.json", list)
+
+proc loadLayout(): JsonNode {.expose.} =
+  ## Panel widths and the like (see web/layout.js).
+  loadState("layout.json", newJObject())
+
+proc saveLayout(layout: JsonNode) {.expose.} =
+  saveState("layout.json", layout)
 
 # --- files (see nimium/files: every path is relative to the workspace) ----------------
 
@@ -68,6 +80,21 @@ proc readTextFile(relPath: string): TextFile {.expose.} =
 
 proc writeTextFile(relPath, text: string; bom = false): FileStat {.expose.} =
   writeTextIn(root(), relPath, text, bom)
+
+proc createFile(relPath: string): DirEntry {.expose.} =
+  ## `ExistsError` if something is already there.
+  createFileIn(root(), relPath)
+
+proc createFolder(relPath: string): DirEntry {.expose.} =
+  createDirIn(root(), relPath)
+
+proc renameEntry(src, dst: string): DirEntry {.expose.} =
+  ## Rename or move; never overwrites. The workspace folder is refused.
+  renameIn(root(), src, dst)
+
+proc trashEntry(relPath: string) {.expose.} =
+  ## Moves a file or folder to the Recycle Bin.
+  trashIn(root(), relPath)
 
 # --- chat ----------------------------------------------------------------------------
 

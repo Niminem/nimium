@@ -8,6 +8,12 @@
 // Nim pushes claude's stream-json events in batches through `claudeEvents`
 // (see src/nimium/claude.nim and spikes/claude-headless/FINDINGS.md). All
 // model output goes into the DOM through textContent, never innerHTML.
+//
+// The editor (editor.js) is told about changes through DOM events on
+// `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
+// NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
+// may have changed anything). Paths in tool cards open through
+// `window.nimiumEditor.openFile`.
 
 "use strict";
 
@@ -24,18 +30,46 @@ function el(tag, className, text) {
   return node;
 }
 
-function relPath(p) {
-  if (typeof p !== "string") return "";
+// Tools whose success means a file changed: the editor reloads it.
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+// The workspace-relative form of an absolute path, or null when it is
+// outside the workspace (case-insensitive for Windows paths).
+function insideRel(p) {
+  if (typeof p !== "string" || !workspace) return null;
   const norm = (s) => s.replace(/\\/g, "/");
   const root = norm(workspace).replace(/\/$/, "") + "/";
-  return norm(p).startsWith(root) ? norm(p).slice(root.length) : p;
+  const head = norm(p).slice(0, root.length);
+  const same = /^[a-z]:/i.test(root) ? head.toLowerCase() === root.toLowerCase() : head === root;
+  return same ? norm(p).slice(root.length) : null;
 }
+
+function relPath(p) {
+  if (typeof p !== "string") return "";
+  return insideRel(p) ?? p;
+}
+
+const filePathOf = (input) => input?.file_path ?? input?.notebook_path;
 
 function toolDetail(input) {
   if (!input || typeof input !== "object") return "";
-  const v = input.file_path ?? input.notebook_path ?? input.command ?? input.pattern ??
+  const v = filePathOf(input) ?? input.command ?? input.pattern ??
             input.url ?? input.query ?? input.description ?? input.prompt ?? "";
   return typeof v === "string" ? relPath(v) : "";
+}
+
+// The detail of a tool card or approval: a button that opens the file when
+// the tool names a file in the workspace, plain text otherwise.
+function detailNode(tag, className, input, fallback = "") {
+  const rel = insideRel(filePathOf(input));
+  if (!rel) return el(tag, className, toolDetail(input) || fallback);
+  const node = el(tag, className);
+  const link = el("button", "path-link", rel);
+  link.type = "button";
+  link.title = `Open ${rel}`;
+  link.addEventListener("click", () => window.nimiumEditor?.openFile(rel));
+  node.append(link);
+  return node;
 }
 
 function textOf(content) {
@@ -66,6 +100,7 @@ class Chat {
     this.openTextBlocks = 0;      // text blocks shown from the stream, not yet confirmed
     this.streamingEl = null;
     this.tools = new Map();       // tool_use_id -> card element
+    this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
     this.buildDom();
   }
 
@@ -243,8 +278,10 @@ class Chat {
         else if (block.text) this.append(el("div", "msg assistant", block.text));
       } else if (block.type === "tool_use") {
         const card = el("div", "tool");
-        card.append(el("span", "name", block.name), el("span", "detail", toolDetail(block.input)));
+        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input));
         this.tools.set(block.id, card);
+        const path = filePathOf(block.input);
+        if (EDIT_TOOLS.has(block.name) && typeof path === "string") this.edits.set(block.id, path);
         this.append(card);
         this.setStatus(`running ${block.name}…`);
       }
@@ -256,6 +293,11 @@ class Chat {
     if (!Array.isArray(content)) return;
     for (const block of content) {
       if (block.type === "tool_result") {
+        const path = this.edits.get(block.tool_use_id);
+        this.edits.delete(block.tool_use_id);
+        if (path && !block.is_error) {
+          document.dispatchEvent(new CustomEvent("nimium:file-changed", { detail: { path } }));
+        }
         const card = this.tools.get(block.tool_use_id);
         if (!card) continue;
         card.classList.add(block.is_error ? "failed" : "done");
@@ -273,8 +315,9 @@ class Chat {
     const card = el("div", "approval");
     const q = el("p", "question");
     q.append("Claude wants to use ", el("strong", "", req.display_name || req.tool_name));
-    const detail = toolDetail(req.input) || req.description;
-    if (detail) q.append(": ", el("code", "", detail));
+    if (toolDetail(req.input) || req.description) {
+      q.append(": ", detailNode("code", "", req.input, req.description));
+    }
     card.append(q);
     const body = req.input?.command ?? req.input?.content ?? req.input?.new_string;
     if (typeof body === "string" && body.length) card.append(el("pre", "", body.slice(0, 4000)));
@@ -291,6 +334,7 @@ class Chat {
   }
 
   onResult(ev) {
+    document.dispatchEvent(new CustomEvent("nimium:turn-ended", { detail: { sessionId: this.id } }));
     this.endStreaming();
     this.openTextBlocks = 0;
     this.pending = Math.max(0, this.pending - 1);

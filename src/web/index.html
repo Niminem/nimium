@@ -10,12 +10,28 @@
     <nav id="files" aria-label="Files">
       <header class="files-head">
         <span id="ws-name" class="ws-name"></span>
+        <button id="tree-new-file" class="icon" title="New file" aria-label="New file">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h4.5M9 1.5 12.5 5v3.5M9 1.5V5h3.5M12 10.5v5M9.5 13h5"/></svg>
+        </button>
+        <button id="tree-new-folder" class="icon" title="New folder" aria-label="New folder">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5H2.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3.5l1.5 2h6a1 1 0 0 1 1 1V8M12 10.5v5M9.5 13h5"/></svg>
+        </button>
         <button id="tree-refresh" class="icon" title="Refresh files" aria-label="Refresh files">⟳</button>
       </header>
       <ul id="tree" class="tree" role="tree"></ul>
     </nav>
+    <div id="split-files" class="splitter" role="separator" aria-orientation="vertical"
+         aria-label="Resize the file tree" tabindex="0"></div>
     <section id="docs">
       <nav id="doc-tabs" role="tablist" aria-label="Open files"></nav>
+      <div id="doc-refusal" role="alert" hidden>
+        <span class="refusal-icon" aria-hidden="true">!</span>
+        <div class="refusal-text">
+          <strong class="refusal-title"></strong>
+          <span class="refusal-msg"></span>
+        </div>
+        <button class="icon refusal-close" title="Dismiss" aria-label="Dismiss">×</button>
+      </div>
       <div id="doc-host"></div>
       <div id="doc-empty" class="placeholder">
         <h1>nimium</h1>
@@ -29,6 +45,8 @@
       </footer>
     </section>
   </main>
+  <div id="split-chat" class="splitter" role="separator" aria-orientation="vertical"
+       aria-label="Resize the chat panel" tabindex="0"></div>
 
   <aside id="chat">
     <nav id="tabs">
@@ -38,6 +56,8 @@
     <section id="panes"></section>
     <p id="empty" class="muted">No chats yet. Press + to start one.</p>
   </aside>
+
+  <div id="tree-menu" role="menu" hidden></div>
 
   <template id="pane-template">
     <div class="pane" role="tabpanel">
@@ -67,5 +87,6 @@
   <script src="/neel.js"></script>
   <script src="/app.js"></script>
   <script type="module" src="/editor.js"></script>
+  <script type="module" src="/layout.js"></script>
 </body>
 </html>

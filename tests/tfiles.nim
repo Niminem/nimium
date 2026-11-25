@@ -130,4 +130,97 @@ suite "operations":
     check statIn(ws, "src").isDir
     check statIn(ws, "README.md").size == 2
 
+
+  test "refusal messages are readable":
+    writeFile(ws / "huge.txt", repeat('x', 1_100_000))
+    try:
+      discard readTextIn(ws, "huge.txt", maxSize = 1024 * 1024)
+      check false
+    except TooLargeError as e:
+      check e.msg == "huge.txt is 1 MiB. Files over 1 MiB aren't supported yet."
+    removeFile(ws / "huge.txt")
+
+suite "create, rename, delete":
+  proc refusedOp(op: proc ()): bool =
+    try: op(); false
+    except PathError: true
+
+  test "create file and folder":
+    let f = createFileIn(ws, "new/deep/n.nim")
+    check f.path == "new/deep/n.nim" and f.name == "n.nim" and not f.isDir
+    check fileExists(ws / "new" / "deep" / "n.nim")
+    check readFile(ws / "new" / "deep" / "n.nim") == ""
+    let d = createDirIn(ws, r"new\d2")
+    check d.path == "new/d2" and d.isDir and dirExists(ws / "new" / "d2")
+    expect ExistsError: discard createFileIn(ws, "README.md")
+    expect ExistsError: discard createFileIn(ws, "src")
+    expect ExistsError: discard createDirIn(ws, "new/deep/n.nim")
+    check readFile(ws / "README.md") == "hi"  # not truncated
+
+  test "create refuses paths outside the workspace":
+    check refusedOp(proc () = discard createFileIn(ws, "../outside/x.txt"))
+    check refusedOp(proc () = discard createFileIn(ws, outside / "x.txt"))
+    check refusedOp(proc () = discard createDirIn(ws, "src/../../evil"))
+    check refusedOp(proc () = discard createDirIn(ws, ""))
+    check refusedOp(proc () = discard createFileIn(ws, "."))
+    when defined(windows):
+      check refusedOp(proc () = discard createFileIn(ws, "a.txt:stream"))
+      check refusedOp(proc () = discard createFileIn(ws, "CON"))
+      check refusedOp(proc () = discard createDirIn(ws, "dir. "))
+    check not fileExists(outside / "x.txt") and not dirExists(base / "evil")
+
+  test "rename and move":
+    writeFile(ws / "r1.txt", "one")
+    let r = renameIn(ws, "r1.txt", "new/r2.txt")
+    check r.path == "new/r2.txt" and readFile(ws / "new" / "r2.txt") == "one"
+    check not fileExists(ws / "r1.txt")
+    discard renameIn(ws, "new/d2", "moved/d3")  # creates `moved`
+    check dirExists(ws / "moved" / "d3") and not dirExists(ws / "new" / "d2")
+    expect ExistsError: discard renameIn(ws, "new/r2.txt", "README.md")
+    check readFile(ws / "README.md") == "hi" and fileExists(ws / "new" / "r2.txt")
+    expect PathError: discard renameIn(ws, "new", "new/inner")  # into itself
+    expect IOError: discard renameIn(ws, "missing.txt", "m2.txt")
+    when defined(windows):
+      discard renameIn(ws, "new/r2.txt", "new/R2.TXT")  # case only
+      var names: seq[string]
+      for e in listDirIn(ws, "new"): names.add e.name
+      check "R2.TXT" in names and "r2.txt" notin names
+
+  test "rename refuses the root and paths outside":
+    check refusedOp(proc () = discard renameIn(ws, "", "x"))
+    check refusedOp(proc () = discard renameIn(ws, ".", "x"))
+    check refusedOp(proc () = discard renameIn(ws, "src/..", "x"))
+    check refusedOp(proc () = discard renameIn(ws, "README.md", ""))
+    check refusedOp(proc () = discard renameIn(ws, "README.md", "../outside/r.md"))
+    check refusedOp(proc () = discard renameIn(ws, "README.md", outside / "r.md"))
+    check refusedOp(proc () = discard renameIn(ws, "../outside/secret.txt", "s.txt"))
+    check refusedOp(proc () = discard renameIn(ws, outside / "secret.txt", "s.txt"))
+    check fileExists(ws / "README.md") and fileExists(outside / "secret.txt")
+    if tryLink(outside, ws / "escape2", dir = true):
+      check refusedOp(proc () = discard renameIn(ws, "README.md", "escape2/r.md"))
+      check refusedOp(proc () = discard renameIn(ws, "escape2/secret.txt", "s.txt"))
+      check fileExists(outside / "secret.txt") and not fileExists(outside / "r.md")
+      when defined(windows): discard execCmdEx("cmd /c rmdir \"" & ws / "escape2" & "\"")
+      else: removeFile(ws / "escape2")
+
+  test "delete refuses the root and paths outside":
+    check refusedOp(proc () = trashIn(ws, ""))
+    check refusedOp(proc () = trashIn(ws, "."))
+    check refusedOp(proc () = trashIn(ws, "src/.."))
+    check refusedOp(proc () = trashIn(ws, ".."))
+    check refusedOp(proc () = trashIn(ws, "../outside/secret.txt"))
+    check refusedOp(proc () = trashIn(ws, outside / "secret.txt"))
+    check fileExists(outside / "secret.txt") and dirExists(ws)
+    expect IOError: trashIn(ws, "missing.txt")
+
+  when defined(windows):
+    test "delete moves to the Recycle Bin":
+      # Puts one small file in the real Recycle Bin per run.
+      writeFile(ws / "nimium-tfiles-recycled.txt", "x")
+      trashIn(ws, "nimium-tfiles-recycled.txt")
+      check not fileExists(ws / "nimium-tfiles-recycled.txt")
+      if tryLink(ws / "src", ws / "inner2", dir = true):
+        trashIn(ws, "inner2")  # a junction: removed itself, target untouched
+        check not symlinkExists(ws / "inner2") and fileExists(ws / "src" / "a.nim")
+
 cleanup()
