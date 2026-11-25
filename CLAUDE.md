@@ -112,6 +112,48 @@ nim r tests/tfiles.nim                    # one file
   management and UX polish. If code intelligence comes up, suggest something
   lightweight and ask first.
 
+## Discuss first: lightweight code intelligence
+
+Raise this at the start of the next session, before other work. Once
+decided, delete this section: either work on it, or move it to Next up (and
+update Product decisions if nimsuggest is allowed).
+
+- **Why:** the user finds nimsuggest heavy (CPU) in VS Code, but would like
+  some code intelligence if it stays very light.
+- **ned** ([github.com/foxoman/ned](https://github.com/foxoman/ned), a Nim
+  IDE for Termux/Linux; see its `docs/guide/nim.md`) keeps nothing running:
+  - Its own engine (index of files, stdlib, nimble packages) answers
+    completion, hover, go to definition, references, rename, outline. Too
+    big to copy.
+  - Errors while typing: after a pause, `nim check` on the unsaved text via
+    stdin, run in the file's folder (same imports and config); again on save.
+  - nimsuggest is off by default. For what its engine can't answer it runs one
+    nimsuggest for all questions about the lines on screen, then quits. If
+    turned on: one resident process, restarted past 1500 MB.
+  - On Nim 2.4+ it uses `nim nif` (resolved names and types) instead. We're on
+    2.2.12; unverified here.
+- **Measured here** (2026-11-25, Nim 2.2.12 nimsuggest, `--stdin
+  src/nimium.nim`): start plus first answer about 3 s, 2.7 s CPU, peak
+  180 MB; later `def` queries about 0.25 s; idle uses no CPU but keeps the
+  memory. `def` on `jsSend` returned the right Neel location and doc comment.
+- **Why VS Code hogs CPU:** constant queries (completion per keystroke, checks
+  per change, highlighting), several instances, long-lived processes whose
+  memory grows. Idle nimsuggest itself is cheap.
+- **Options:**
+  1. `nim check` errors: on save and after about 1 s pause, one run at a
+     time, a new edit kills the old run, underlines in the editor plus a
+     list. No nimsuggest. Shares error-line parsing with the build/run panel.
+     Check whether Nim 2.2 reads stdin like ned; else use a temp copy.
+  2. nimsuggest on demand: at most one process, started on the first question,
+     project = the file asked about; only explicit questions (Ctrl+click go
+     to definition, maybe hover after a delay), no completion or checks;
+     unsaved text as a dirty file; killed after about 5 min idle or past a
+     memory cap. First question waits about 3 s, later ones about 0.25 s.
+  3. nimsuggest per question: 3 s and full CPU every time. Too slow.
+  4. Copy ned's engine: too much work; agents write most of the code anyway.
+- **Leaning toward:** 1 first, then 2. The user agreed this is likely the
+  direction.
+
 ## Next up
 
 The plan as of 2026-11-25, in order. Remove an entry when it's done.
