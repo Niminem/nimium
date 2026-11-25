@@ -8,7 +8,7 @@
 
 import std/[os, strutils, locks]
 import neel
-import nimium/[claude, files]
+import nimium/[claude, files, history]
 
 var workspace: string
   ## Absolute workspace path; written once in main before `startApp`.
@@ -121,6 +121,25 @@ proc claudeStop(sessionId: string) {.expose.} =
 
 proc claudeSessions(): seq[string] {.expose.} =
   sessionIds()
+
+proc claudeSessionState(sessionId: string): SessionState {.expose.} =
+  ## For a reloaded page: `running`, `openTurns` and the `pending` approval
+  ## request lines of a session.
+  sessionState(sessionId)
+
+# --- earlier chats (see nimium/history) -----------------------------------------------
+
+proc chatHistory(): seq[ChatSummary] {.expose.} =
+  ## Every earlier Claude Code chat in this workspace, newest first,
+  ## including ones started outside nimium.
+  listChats(defaultProjectsDir(), root())
+
+proc chatTranscript(sessionId: string): JsonNode {.expose.} =
+  ## `{"events": [...], "omitted": n}` for an earlier chat, or `{"events": []}`
+  ## when it has no transcript (yet).
+  let path = findTranscript(defaultProjectsDir(), root(), sessionId)
+  if path.len == 0: %*{"events": [], "omitted": 0}
+  else: loadTranscript(path)
 
 proc main() =
   var serve = false

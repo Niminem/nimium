@@ -101,6 +101,27 @@ Outcomes that were observed:
 - **Token streaming:** text deltas arrive in small chunks, so batch them before
   pushing to the page.
 
+## Transcripts on disk (for chat history)
+
+Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
+`claude-vscode` and `sdk-cli` (nimium) sessions. nimium reads them in
+`src/nimium/history.nim`; its header has the details.
+
+- `~/.claude/projects/<encoded cwd>/<session>.jsonl`, compact JSON, one record
+  per line. The drive letter keeps its case (`c--…` and `C--…` both occur), and
+  names over 200 characters are cut and given a hash suffix. Subagent
+  transcripts live in `<session>/subagents/`.
+- `user` / `assistant` records have the same `message` shape as the live
+  `user` / `assistant` events (one assistant record per content block) **and
+  the same `uuid`**, so live events and transcript records can be matched.
+- The conversation is a tree (`uuid` / `parentUuid`). Compaction adds a
+  `system` / `compact_boundary` record with `parentUuid: null` and
+  `logicalParentUuid`. Skip records with `isSidechain` or `isMeta`.
+- Most lines are internal metadata (`attachment`, `api-request*`,
+  `queue-operation`, `last-prompt`, `cost-state`, …). Titles are in
+  `custom-title` / `ai-title`. `-p` sessions get no `ai-title`.
+- Not documented, so it can change. Read it defensively and skip anything unknown.
+
 ## Caveats
 
 - `--permission-prompt-tool stdio` and the control messages are what the official

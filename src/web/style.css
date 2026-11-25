@@ -279,6 +279,51 @@ button.icon svg {
 }
 #tab-list { display: flex; flex: 1; overflow-x: auto; }
 #new-tab { border: none; border-radius: 0; padding: 0 14px; font-size: 18px; background: none; }
+#history-btn { border: none; border-radius: 0; padding: 0 8px; background: none; color: var(--muted); display: flex; align-items: center; }
+#history-btn:hover, #history-btn[aria-expanded="true"] { color: var(--text); }
+#history-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- earlier chats dropdown (app.js pastChats) --- */
+#history {
+  position: absolute;
+  top: 37px;
+  left: 8px;
+  right: 8px;
+  z-index: 10;
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}
+#history[hidden] { display: none; }
+#history-filter {
+  margin: 8px;
+  padding: 5px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+#history-list { list-style: none; margin: 0; padding: 0 4px 4px; overflow-y: auto; }
+.history-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  text-align: left;
+}
+.history-item:hover, .history-item:focus-visible { background: var(--bg-input); outline: none; }
+.history-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-meta { font-size: 12px; color: var(--muted); }
+.history-open { margin-left: 6px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 3px; color: var(--accent); font-size: 11px; }
+.history-msg { padding: 6px 8px 8px; font-size: 13px; color: var(--muted); }
+.history-msg.error { color: var(--error); }
 
 .tab {
   display: flex;

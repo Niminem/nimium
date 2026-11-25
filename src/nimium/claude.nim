@@ -24,6 +24,12 @@
 ## `respondPermission` only needs the request id; an allow echoes the
 ## original input back. Requests still open when the session stops are
 ## denied.
+##
+## Page reloads. The page loses its state when it reloads, while the
+## sessions keep running. `sessionState` tells it what it cannot rebuild
+## from the transcript on disk: whether a turn is in progress and the
+## `can_use_tool` requests still waiting for an answer (their original
+## lines, to be handled like fresh events).
 
 import std/[os, osproc, streams, strtabs, strutils, sequtils, json, locks,
             tables, times, atomics, sysrand]
@@ -58,6 +64,7 @@ type
   Command = object
     kind: CommandKind
     line: string        # ckLine
+    turn: bool          # ckLine: a user message (starts a turn)
     requestId: string   # ckPermission
     allow: bool
     message: string
@@ -70,6 +77,14 @@ type
     commands: Channel[Command]
     thread: Thread[ptr Session]
     done: Atomic[bool]
+    stateLock: Lock      # guards the two fields below (owner writes, `sessionState` reads)
+    openTurns: int       # user messages written minus `result` events seen
+    waiting: seq[tuple[requestId, line: string]]  # unanswered can_use_tool requests
+
+  SessionState* = object
+    running*: bool         ## the process is up
+    openTurns*: int        ## turns sent and not yet finished
+    pending*: seq[string]  ## unanswered `can_use_tool` request lines, oldest first
 
 const
   PollMs = 10            ## longest wait for output before re-checking commands
@@ -225,6 +240,9 @@ proc runSession(s: ptr Session) {.thread.} =
   proc answer(requestId: string; allow: bool; message: string) =
     let original = pendingInputs.getOrDefault(requestId, newJObject())
     pendingInputs.del requestId
+    withLock s.stateLock:
+      for i in countdown(s.waiting.high, 0):
+        if s.waiting[i].requestId == requestId: s.waiting.delete i
     let decision =
       if allow: %*{"behavior": "allow", "updatedInput": original}
       else: %*{"behavior": "deny",
@@ -242,7 +260,14 @@ proc runSession(s: ptr Session) {.thread.} =
         let ev = parseJson(line)
         if ev{"type"}.getStr == "control_request" and
             ev{"request", "subtype"}.getStr == "can_use_tool":
-          pendingInputs[ev["request_id"].getStr] = ev{"request", "input"}
+          let rid = ev["request_id"].getStr
+          pendingInputs[rid] = ev{"request", "input"}
+          withLock s.stateLock: s.waiting.add (rid, line)
+      except CatchableError: discard
+    elif "\"type\":\"result\"" in line:  # key order varies: confirm by parsing
+      try:
+        if parseJson(line){"type"}.getStr == "result":
+          withLock s.stateLock: s.openTurns = max(0, s.openTurns - 1)
       except CatchableError: discard
     batch.add line
 
@@ -267,6 +292,8 @@ proc runSession(s: ptr Session) {.thread.} =
       case cmd.kind
       of ckLine:
         writeLine cmd.line
+        if cmd.turn and stdinOpen:
+          withLock s.stateLock: inc s.openTurns
       of ckPermission:
         answer(cmd.requestId, cmd.allow, cmd.message)
       of ckClose:
@@ -315,6 +342,7 @@ proc reap(s: ptr Session) =
   ## Joins a finished owner thread and frees the session.
   joinThread(s.thread)
   s.commands.close()
+  deinitLock(s.stateLock)
   reset(s[])
   deallocShared(s)
 
@@ -350,12 +378,13 @@ proc startSession*(id: string; opts: SessionOptions; sink: EventSink;
       s.sink = sink
       s.ctx = ctx
       s.commands.open()
+      initLock(s.stateLock)
       createThread(s.thread, runSession, s)
       registry[id] = s
 
 proc sendUserMessage*(id, text: string) {.gcsafe.} =
   ## Queues a user turn. Claude runs queued turns one after another.
-  post(id, Command(kind: ckLine, line: userMessageLine(text)))
+  post(id, Command(kind: ckLine, line: userMessageLine(text), turn: true))
 
 proc interrupt*(id: string) {.gcsafe.} =
   ## Stops the running turn; the session stays usable.
@@ -373,6 +402,18 @@ proc isRunning*(id: string): bool {.gcsafe.} =
     {.cast(gcsafe).}:
       let s = registry.getOrDefault(id)
       result = not s.isNil and not s.done.load
+
+proc sessionState*(id: string): SessionState {.gcsafe.} =
+  ## What a reloaded page needs to restore a running session's tab. All
+  ## fields are empty for an unknown or ended session.
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      let s = registry.getOrDefault(id)
+      if s.isNil or s.done.load: return
+      result.running = true
+      withLock s.stateLock:
+        result.openTurns = s.openTurns
+        for w in s.waiting: result.pending.add w.line
 
 proc sessionIds*(): seq[string] {.gcsafe.} =
   ## Every running session.

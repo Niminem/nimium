@@ -51,10 +51,19 @@
   <aside id="chat">
     <nav id="tabs">
       <div id="tab-list" role="tablist"></div>
+      <button id="history-btn" title="Earlier chats" aria-label="Earlier chats"
+              aria-haspopup="dialog" aria-expanded="false" aria-controls="history">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.5H5M8 5v3l2 1.5"/></svg>
+      </button>
       <button id="new-tab" title="New chat" aria-label="New chat">+</button>
     </nav>
+    <div id="history" role="dialog" aria-label="Earlier chats" hidden>
+      <input id="history-filter" type="search" placeholder="Filter earlier chats…"
+             aria-label="Filter earlier chats" autocomplete="off">
+      <ul id="history-list"></ul>
+    </div>
     <section id="panes"></section>
-    <p id="empty" class="muted">No chats yet. Press + to start one.</p>
+    <p id="empty" class="muted">No chats open. Press + to start one, or reopen an earlier one with the clock.</p>
   </aside>
 
   <div id="tree-menu" role="menu" hidden></div>

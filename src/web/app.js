@@ -14,6 +14,19 @@
 // NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
 // may have changed anything). Paths in tool cards open through
 // `window.nimiumEditor.openFile`.
+//
+// Earlier chats. `neel.chatHistory` lists the workspace's Claude Code
+// transcripts (including sessions started outside nimium) and
+// `neel.chatTranscript` returns one as events shaped like the live ones (see
+// src/nimium/history.nim), which go through the same `handle` with
+// `replaying` set: no editor events, no scrolling per node. Live events that
+// arrive while a transcript loads are queued and played after it, and
+// user/assistant events are de-duplicated by `uuid` (live events and
+// transcript records share it).
+//
+// Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
+// gives back what the transcript can't: whether a turn is open and the
+// approval requests still waiting, which are replayed as fresh events.
 
 "use strict";
 
@@ -101,6 +114,11 @@ class Chat {
     this.streamingEl = null;
     this.tools = new Map();       // tool_use_id -> card element
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
+    this.seen = new Set();        // uuids of user/assistant events already shown
+    this.replaying = false;       // handling transcript events, not live ones
+    this.loading = false;         // a transcript is loading: live events wait in `queue`
+    this.queue = [];
+    this.ready = Promise.resolve();  // settles once the transcript is shown
     this.buildDom();
   }
 
@@ -133,14 +151,12 @@ class Chat {
     });
     this.stopBtn.addEventListener("click", () => this.stop());
     $("#panes").append(this.pane);
-
-    if (this.resumable) {
-      this.note("Earlier messages aren't shown yet. Send a message to continue this conversation.");
-    }
+    this.tab.title = this.title;
     this.refresh();
   }
 
   append(node) {
+    if (this.replaying) return this.log.appendChild(node);
     const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 60;
     this.log.append(node);
     if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
@@ -162,15 +178,74 @@ class Chat {
     if (!busy && this.running) this.setStatus("ready");
   }
 
+  // --- earlier messages ----------------------------------------------------------
+
+  // Shows the transcript (when there is one) and puts back what a reloaded
+  // page lost: a turn in progress and approvals still waiting. `live`: the
+  // session is running in this nimium process. `past`: the history entry it
+  // was opened from, if any.
+  restore(live, past = null) {
+    this.running = live;
+    this.loading = true;
+    this.ready = (async () => {
+      let state = null;
+      if (live) {
+        try { state = await neel.claudeSessionState(this.id); } catch (_) { /* ended meanwhile */ }
+        this.running = !!state?.running;
+        this.pending = state?.openTurns ?? 0;
+        this.refresh();
+      }
+      if (this.resumable) await this.loadTranscript();
+      if (past && past.origin !== "nimium" && Date.now() / 1000 - past.modified < 600) {
+        this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
+                  "If it is still open there, continuing here makes both write to the same conversation.", true);
+      }
+      for (const line of state?.pending ?? []) {
+        try { this.handle(JSON.parse(line)); } catch (_) { /* not JSON */ }
+      }
+      this.loading = false;
+      const queued = this.queue;
+      this.queue = [];
+      for (const ev of queued) this.handle(ev);
+      if (!this.pending) this.setStatus(this.running ? "ready" : "");
+      this.refresh();
+      this.log.scrollTop = this.log.scrollHeight;
+    })();
+    return this.ready;
+  }
+
+  async loadTranscript() {
+    const loading = this.note("Loading earlier messages…");
+    let data;
+    try {
+      data = await neel.chatTranscript(this.id);
+    } catch (e) {
+      loading.remove();
+      this.note(`Could not load earlier messages: ${e.message}`, true);
+      return;
+    }
+    loading.remove();
+    this.replaying = true;
+    try {
+      if (data.omitted > 0) this.note(`${data.omitted} earlier messages aren't shown.`);
+      for (const ev of data.events) this.handle(ev);
+    } finally {
+      this.replaying = false;
+    }
+    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.");
+  }
+
   // --- actions -----------------------------------------------------------------
 
   async submit() {
     const text = this.input.value.trim();
     if (!text) return;
     this.input.value = "";
+    await this.ready;
     if (this.title === "New chat") {
       this.title = text.length > 28 ? text.slice(0, 28) + "…" : text;
       this.titleEl.textContent = this.title;
+      this.tab.title = text;
     }
     this.append(el("div", "msg user", text));
     this.pending++;
@@ -209,6 +284,10 @@ class Chat {
   // --- events ------------------------------------------------------------------
 
   handle(ev) {
+    if (ev.uuid && (ev.type === "user" || ev.type === "assistant")) {
+      if (this.seen.has(ev.uuid)) return;
+      this.seen.add(ev.uuid);
+    }
     switch (ev.type) {
       case "nimium": return this.onNimium(ev);
       case "system": return this.onSystem(ev);
@@ -240,7 +319,8 @@ class Chat {
   }
 
   onSystem(ev) {
-    if (ev.subtype === "init") this.setStatus(ev.model || "");
+    if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.");
+    else if (ev.subtype === "init") this.setStatus(ev.model || "");
     else if (ev.subtype === "status" && ev.status === "requesting") this.setStatus("working…");
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
   }
@@ -281,9 +361,11 @@ class Chat {
         card.append(el("span", "name", block.name), detailNode("span", "detail", block.input));
         this.tools.set(block.id, card);
         const path = filePathOf(block.input);
-        if (EDIT_TOOLS.has(block.name) && typeof path === "string") this.edits.set(block.id, path);
+        if (EDIT_TOOLS.has(block.name) && typeof path === "string" && !this.replaying) {
+          this.edits.set(block.id, path);
+        }
         this.append(card);
-        this.setStatus(`running ${block.name}…`);
+        if (!this.replaying) this.setStatus(`running ${block.name}…`);
       }
     }
   }
@@ -292,7 +374,10 @@ class Chat {
     const content = ev.message?.content;
     if (!Array.isArray(content)) return;
     for (const block of content) {
-      if (block.type === "tool_result") {
+      if (block.type === "prompt") {
+        // Only in transcripts: live prompts are shown when they are sent.
+        this.append(el("div", "msg user", block.text));
+      } else if (block.type === "tool_result") {
         const path = this.edits.get(block.tool_use_id);
         this.edits.delete(block.tool_use_id);
         if (path && !block.is_error) {
@@ -312,6 +397,9 @@ class Chat {
   onControlRequest(ev) {
     const req = ev.request;
     if (req?.subtype !== "can_use_tool") return;
+    // After a reload a request can come both live and from `claudeSessionState`.
+    if (this.seen.has(ev.request_id)) return;
+    this.seen.add(ev.request_id);
     const card = el("div", "approval");
     const q = el("p", "question");
     q.append("Claude wants to use ", el("strong", "", req.display_name || req.tool_name));
@@ -346,6 +434,107 @@ class Chat {
     }
     this.refresh();
   }
+}
+
+// --- earlier chats ---------------------------------------------------------------
+
+function ago(seconds) {
+  const d = Date.now() / 1000 - seconds;
+  if (d < 60) return "just now";
+  if (d < 3600) return `${Math.round(d / 60)} min ago`;
+  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
+  if (d < 7 * 86400) return `${Math.round(d / 86400)} d ago`;
+  return `on ${new Date(seconds * 1000).toLocaleDateString()}`;
+}
+
+// The clock button's dropdown of earlier chats.
+const pastChats = {
+  items: [],
+  root: $("#history"),
+  filter: $("#history-filter"),
+  list: $("#history-list"),
+  button: $("#history-btn"),
+  get isOpen() { return !this.root.hidden; },
+
+  async open() {
+    this.root.hidden = false;
+    this.button.setAttribute("aria-expanded", "true");
+    this.filter.value = "";
+    this.filter.focus();
+    this.showMessage("Loading…");
+    try {
+      this.items = await neel.chatHistory();
+    } catch (e) {
+      this.items = [];
+      this.showMessage(`Could not list earlier chats: ${e.message}`, true);
+      return;
+    }
+    if (this.isOpen) this.render();
+  },
+
+  close(focusButton = false) {
+    if (!this.isOpen) return;
+    this.root.hidden = true;
+    this.button.setAttribute("aria-expanded", "false");
+    if (focusButton) this.button.focus();
+  },
+
+  showMessage(text, isError = false) {
+    this.list.replaceChildren(el("li", isError ? "history-msg error" : "history-msg", text));
+  },
+
+  render() {
+    const q = this.filter.value.trim().toLowerCase();
+    const shown = this.items.filter((c) =>
+      !q || c.title.toLowerCase().includes(q) || c.origin.toLowerCase().includes(q));
+    if (!shown.length) {
+      this.showMessage(this.items.length ? "No chats match." : "No earlier chats in this folder.");
+      return;
+    }
+    this.list.replaceChildren(...shown.map((c) => {
+      const li = el("li");
+      const b = el("button", "history-item");
+      b.type = "button";
+      b.title = c.title;
+      const meta = el("span", "history-meta",
+        `${c.origin} · ${c.prompts} ${c.prompts === 1 ? "prompt" : "prompts"} · ${ago(c.modified)}`);
+      if (chats.has(c.id)) meta.append(el("span", "history-open", "open"));
+      b.append(el("span", "history-title", c.title), meta);
+      b.addEventListener("click", () => openPastChat(c));
+      li.append(b);
+      return li;
+    }));
+  },
+
+  onKey(e) {
+    const items = [...this.list.querySelectorAll(".history-item")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.close(true);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[Math.min(i + 1, items.length - 1)]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (i <= 0) this.filter.focus(); else items[i - 1].focus();
+    } else if (e.key === "Enter" && document.activeElement === this.filter) {
+      e.preventDefault();
+      items[0]?.click();
+    }
+  },
+};
+
+function openPastChat(past) {
+  pastChats.close();
+  if (chats.has(past.id)) { activate(past.id); return; }
+  // Keep the model family it last answered with (the picker offers aliases).
+  const model = ["opus", "sonnet", "haiku"].find((a) => past.model?.includes(a)) ?? "";
+  const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
+  chats.set(chat.id, chat);
+  saveChats();
+  activate(chat.id);
+  chat.restore(false, past);
 }
 
 // --- tabs ------------------------------------------------------------------------
@@ -395,11 +584,20 @@ neel.expose("claudeEvents", (sessionId, lines) => {
   for (const line of lines) {
     let ev;
     try { ev = JSON.parse(line); } catch (_) { continue; }
-    chat.handle(ev);
+    if (chat.loading) chat.queue.push(ev);
+    else chat.handle(ev);
   }
 });
 
 $("#new-tab").addEventListener("click", () => newChat());
+pastChats.button.addEventListener("click", () => (pastChats.isOpen ? pastChats.close() : pastChats.open()));
+pastChats.filter.addEventListener("input", () => pastChats.render());
+pastChats.root.addEventListener("keydown", (e) => pastChats.onKey(e));
+document.addEventListener("mousedown", (e) => {
+  if (pastChats.isOpen && !pastChats.root.contains(e.target) && !pastChats.button.contains(e.target)) {
+    pastChats.close();
+  }
+});
 
 (async () => {
   workspace = await neel.workspaceRoot();
@@ -410,6 +608,6 @@ $("#new-tab").addEventListener("click", () => newChat());
   for (const s of saved) chats.set(s.id, new Chat(s));
   // Sessions still running in this nimium process (the page was reloaded).
   const live = new Set(await neel.claudeSessions());
-  for (const c of chats.values()) { c.running = live.has(c.id); c.refresh(); }
   activate(saved.length ? saved[0].id : null);
+  for (const c of chats.values()) c.restore(live.has(c.id));
 })();

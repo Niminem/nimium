@@ -1,0 +1,376 @@
+## nimium/history.nim - earlier Claude Code chats of a workspace, read from disk.
+##
+## Claude Code keeps one transcript per session at
+## `~/.claude/projects/<encoded cwd>/<session id>.jsonl`, where the encoded cwd
+## is the folder path with every character outside `[A-Za-z0-9]` replaced by
+## `-` (a long result is cut to 200 characters plus a hash, so such folders
+## are matched by prefix and confirmed with the records' `cwd`). The drive
+## letter keeps the case it was started with, so on Windows `c--Users-...`
+## and `C--Users-...` can both exist and both belong to the workspace.
+##
+## The format is Claude Code's own and undocumented (notes for 2.1.330 in
+## `spikes/claude-headless/FINDINGS.md`). This module reads it defensively:
+## a line that does not parse or a record type it does not know is skipped.
+## What it relies on:
+## - `user` / `assistant` records carry `uuid`, `parentUuid`, `isSidechain`,
+##   `isMeta` and a `message` shaped like the live stream-json events (one
+##   assistant record per content block), so the page renders them with the
+##   same code as live events;
+## - `system` records with `subtype: "compact_boundary"` start a compacted
+##   part; their `logicalParentUuid` links back to the part before it;
+## - titles come from `custom-title` (`customTitle`) and `ai-title`
+##   (`aiTitle`) records; `entrypoint` on user records names the client
+##   (`sdk-cli` is nimium or another SDK host, `cli` a terminal).
+##
+## Everything here is pure: it takes the projects folder and the workspace
+## path, so tests can point it at a temporary folder.
+
+import std/[os, strutils, json, tables, sets, times, locks, algorithm]
+
+type
+  ChatSummary* = object
+    id*: string
+    title*: string
+    origin*: string      ## "nimium", "terminal", "VS Code", "desktop app", or the raw entrypoint
+    modified*: float     ## transcript mtime, Unix seconds
+    prompts*: int        ## user prompts in the transcript (not tool results)
+    model*: string       ## model of the last answer, e.g. "claude-haiku-5-5"; "" if none
+
+  HistoryError* = object of CatchableError
+
+const
+  MaxEncodedLen = 200     ## Claude Code cuts longer encoded folder names (plus a hash)
+  MaxToolOutput = 2000    ## characters of a tool result sent to the page
+  MaxTitle = 80
+  DefaultMaxEvents* = 1500
+
+proc defaultProjectsDir*(): string =
+  ## Where Claude Code keeps transcripts. nimium starts claude without the
+  ## host's `CLAUDE*` variables (see claude.nim), so `CLAUDE_CONFIG_DIR` is
+  ## not honoured here either.
+  getHomeDir() / ".claude" / "projects"
+
+proc encodeCwd*(cwd: string): string =
+  result = newString(cwd.len)
+  for i, c in cwd:
+    result[i] = if c in {'a'..'z', 'A'..'Z', '0'..'9'}: c else: '-'
+
+proc samePath(a, b: string): bool =
+  when defined(windows): cmpIgnoreCase(a, b) == 0
+  else: a == b
+
+proc normPath(p: string): string =
+  result = p.replace('\\', '/')
+  while result.len > 1 and result.endsWith('/'): result.setLen(result.len - 1)
+
+proc transcriptDirs*(projects, cwd: string): seq[tuple[dir: string; exact: bool]] =
+  ## The project folders that may hold this workspace's transcripts. `exact`
+  ## is false for a long name matched only by its first 200 characters; its
+  ## records must be checked against `cwd`.
+  let enc = encodeCwd(cwd)
+  if not dirExists(projects): return
+  for kind, path in walkDir(projects):
+    if kind notin {pcDir, pcLinkToDir}: continue
+    let name = path.lastPathPart
+    if samePath(name, enc):
+      result.add (path, true)
+    elif enc.len > MaxEncodedLen and name.len > MaxEncodedLen and
+        samePath(name[0 ..< MaxEncodedLen], enc[0 ..< MaxEncodedLen]):
+      result.add (path, false)
+
+proc isSessionId(s: string): bool =
+  s.len in 8..64 and allCharsInSet(s, {'0'..'9', 'a'..'f', 'A'..'F', '-'})
+
+proc originName(entrypoint: string): string =
+  case entrypoint
+  of "sdk-cli", "sdk-ts", "sdk-py": "nimium"
+  of "cli": "terminal"
+  of "claude-vscode": "VS Code"
+  of "claude-desktop": "desktop app"
+  of "": "unknown"
+  else: entrypoint
+
+proc textBlocks(content: JsonNode): seq[string] =
+  ## The text parts of a message's content (a string or a list of blocks).
+  if content.isNil: return
+  case content.kind
+  of JString: result.add content.getStr
+  of JArray:
+    for b in content:
+      if b.kind == JObject and b{"type"}.getStr == "text":
+        result.add b{"text"}.getStr
+  else: discard
+
+proc stripContextTags(s: string): string =
+  ## `s` without the context blocks clients put before a prompt
+  ## (`<system-reminder>…</system-reminder>`, `<ide_opened_file>…`, ...).
+  result = s.strip
+  while result.len > 2 and result[0] == '<':
+    let close = result.find('>')
+    if close < 2: break
+    let tag = result[1 ..< close]
+    if not allCharsInSet(tag, {'a'..'z', 'A'..'Z', '0'..'9', '_', '-'}): break
+    let endTag = "</" & tag & ">"
+    let e = result.find(endTag, close)
+    if e < 0: break
+    result = result[e + endTag.len .. ^1].strip
+
+proc promptText(content: JsonNode): string =
+  ## What the user typed, or "" when the record is not a prompt (a tool
+  ## result, a slash command's output, an interruption marker, ...).
+  ## Context blocks that clients add (see `stripContextTags`) are left out.
+  var parts: seq[string]
+  for t in textBlocks(content):
+    let raw = t.strip
+    if raw.startsWith("[Request interrupted") or raw.startsWith("<local-command") or
+        raw.startsWith("Caveat:"):
+      continue
+    if raw.startsWith("<command-name>"):
+      let a = raw.find("</command-name>")
+      if a > 0:
+        var cmd = raw["<command-name>".len ..< a]
+        let x = raw.find("<command-args>")
+        let y = raw.find("</command-args>")
+        if x >= 0 and y > x: cmd = (cmd & " " & raw[x + "<command-args>".len ..< y]).strip
+        parts.add cmd
+      continue
+    let s = stripContextTags(raw)
+    if s.len > 0: parts.add s
+  parts.join("\n\n")
+
+proc clip(s: string; n: int): string =
+  if s.len <= n: s
+  else:
+    var cut = n
+    while cut > 0 and (s[cut].ord and 0xC0) == 0x80: dec cut  # don't split a UTF-8 sequence
+    s[0 ..< cut] & "…"
+
+proc shortTitle(s: string): string =
+  clip(s.splitWhitespace.join(" "), MaxTitle)
+
+proc isUserLine(line: string): bool {.inline.} =
+  "\"type\":\"user\"" in line and "\"isSidechain\":true" notin line and
+    "\"isMeta\":true" notin line and "\"type\":\"tool_result\"" notin line
+
+proc summarize(path: string; cwd: string; checkCwd: bool): ChatSummary =
+  ## Scans a transcript for its title, origin and prompt count. Only lines
+  ## that can matter are parsed (records are compact JSON, one per line).
+  result.id = path.splitFile.name
+  var custom, ai, first, entrypoint, model = ""
+  var cwdChecked = not checkCwd
+  for line in lines(path):
+    if line.len < 2 or line[0] != '{': continue
+    if "\"type\":\"custom-title\"" in line or "\"type\":\"ai-title\"" in line:
+      try:
+        let n = parseJson(line)
+        if n{"type"}.getStr == "custom-title": custom = n{"customTitle"}.getStr(custom)
+        elif n{"type"}.getStr == "ai-title": ai = n{"aiTitle"}.getStr(ai)
+      except CatchableError: discard
+    elif "\"type\":\"assistant\"" in line and "\"isSidechain\":true" notin line:
+      # Not parsed (assistant records can be large): the message's model
+      # is the first "model" key of the line.
+      let k = line.find("\"model\":\"")
+      if k >= 0:
+        let start = k + "\"model\":\"".len
+        let stop = line.find('"', start)
+        if stop > start and stop - start < 100 and line[start] != '<':
+          model = line[start ..< stop]   # skips "<synthetic>" (local error messages)
+    elif isUserLine(line):
+      var n: JsonNode
+      try: n = parseJson(line)
+      except CatchableError: continue
+      if n{"type"}.getStr != "user": continue
+      if not cwdChecked:
+        let c = n{"cwd"}.getStr
+        if c.len > 0:
+          if not samePath(normPath(c), normPath(cwd)): return ChatSummary()
+          cwdChecked = true
+      let p = promptText(n{"message", "content"})
+      if p.len == 0: continue
+      inc result.prompts
+      if first.len == 0: first = p
+      if entrypoint.len == 0: entrypoint = n{"entrypoint"}.getStr
+  if not cwdChecked: return ChatSummary()  # never saw a cwd: can't confirm it's ours
+  result.title = shortTitle(
+    if custom.len > 0: custom elif ai.len > 0: ai elif first.len > 0: first else: "Untitled chat")
+  result.origin = originName(entrypoint)
+  result.model = model
+
+# --- listing (cached by path, mtime and size) --------------------------------------
+
+type CacheEntry = object
+  mtime: float
+  size: int64
+  summary: ChatSummary
+
+var
+  cacheLock: Lock
+  cache {.guard: cacheLock.}: Table[string, CacheEntry]
+
+initLock(cacheLock)
+
+proc listChats*(projects, cwd: string): seq[ChatSummary] {.gcsafe.} =
+  ## Every earlier chat of the workspace with at least one prompt, newest
+  ## first. Transcripts that changed since the last call are re-read.
+  for (dir, exact) in transcriptDirs(projects, cwd):
+    for kind, path in walkDir(dir):
+      if kind != pcFile or not path.endsWith(".jsonl"): continue
+      if not isSessionId(path.splitFile.name): continue
+      var mtime: float
+      var size: int64
+      try:
+        let info = getFileInfo(path)
+        mtime = info.lastWriteTime.toUnixFloat
+        size = info.size
+      except OSError: continue
+      var s: ChatSummary
+      var hit = false
+      withLock cacheLock:
+        {.cast(gcsafe).}:
+          let e = cache.getOrDefault(path)
+          if path in cache and e.mtime == mtime and e.size == size:
+            s = e.summary
+            hit = true
+      if not hit:
+        try: s = summarize(path, cwd, checkCwd = not exact)
+        except IOError, OSError: continue
+        s.modified = mtime
+        withLock cacheLock:
+          {.cast(gcsafe).}:
+            cache[path] = CacheEntry(mtime: mtime, size: size, summary: s)
+      if s.id.len > 0 and s.prompts > 0:
+        result.add s
+  result.sort(proc (a, b: ChatSummary): int = cmp(b.modified, a.modified))
+  # The same session in two folders (drive-letter case): keep the newest.
+  var seen = initHashSet[string]()
+  var unique: seq[ChatSummary]
+  for s in result:
+    if not seen.containsOrIncl(s.id): unique.add s
+  result = unique
+
+proc findTranscript*(projects, cwd, id: string): string =
+  ## The transcript file of session `id`, newest if there are several, or "".
+  if not isSessionId(id):
+    raise newException(HistoryError, "not a session id: " & id)
+  var best = -1.0
+  for (dir, _) in transcriptDirs(projects, cwd):
+    let path = dir / id & ".jsonl"
+    if fileExists(path):
+      let t = getLastModificationTime(path).toUnixFloat
+      if t > best:
+        best = t
+        result = path
+
+# --- transcript -> events for the page ---------------------------------------------
+
+proc toolResultText(content: JsonNode): string =
+  if content.isNil: return ""
+  case content.kind
+  of JString: content.getStr
+  of JArray:
+    var parts: seq[string]
+    for b in content:
+      if b.kind == JString: parts.add b.getStr
+      elif b.kind == JObject:
+        if b{"type"}.getStr == "text": parts.add b{"text"}.getStr
+        elif b{"type"}.getStr == "image": parts.add "[image]"
+    parts.join("\n")
+  else: ""
+
+proc pageEvent(n: JsonNode): JsonNode =
+  ## The event the page renders for a kept record, or nil to skip it. Shaped
+  ## like the live stream-json events, with large or private parts dropped
+  ## (thinking, tool-result payloads beyond `MaxToolOutput`, usage, ...).
+  let kind = n{"type"}.getStr
+  let uuid = n{"uuid"}.getStr
+  case kind
+  of "assistant":
+    var blocks = newJArray()
+    for b in n{"message", "content"}.getElems:
+      let t = b{"type"}.getStr
+      if t == "text" and b{"text"}.getStr.len > 0:
+        blocks.add %*{"type": "text", "text": b{"text"}.getStr}
+      elif t == "tool_use":
+        blocks.add %*{"type": "tool_use", "id": b{"id"}.getStr, "name": b{"name"}.getStr,
+                      "input": (if b.hasKey("input"): b["input"] else: newJObject())}
+    if blocks.len == 0: return nil
+    result = %*{"type": "assistant", "uuid": uuid, "message": {"content": blocks}}
+    if n{"isApiErrorMessage"}.getBool: result["error"] = %"api_error"
+  of "user":
+    if n{"isMeta"}.getBool: return nil
+    if n{"isCompactSummary"}.getBool:
+      return %*{"type": "user", "uuid": uuid, "compactSummary": true}
+    let content = n{"message", "content"}
+    if content.isNil: return nil
+    var blocks = newJArray()
+    if content.kind == JString:
+      let p = promptText(content)
+      if p.len > 0: blocks.add %*{"type": "prompt", "text": p}
+    elif content.kind == JArray:
+      var prompt = false
+      for b in content:
+        let t = b{"type"}.getStr
+        if t == "tool_result":
+          blocks.add %*{"type": "tool_result", "tool_use_id": b{"tool_use_id"}.getStr,
+                        "is_error": b{"is_error"}.getBool,
+                        "content": clip(toolResultText(b{"content"}), MaxToolOutput)}
+        elif t == "text" and b{"text"}.getStr.startsWith("[Request interrupted"):
+          blocks.add %*{"type": "text", "text": b{"text"}.getStr}
+        elif t in ["text", "image"] and not prompt:
+          prompt = true
+          let p = promptText(content)
+          if p.len > 0: blocks.add %*{"type": "prompt", "text": p}
+    if blocks.len == 0: return nil
+    result = %*{"type": "user", "uuid": uuid, "message": {"content": blocks}}
+  of "system":
+    if n{"subtype"}.getStr == "compact_boundary":
+      result = %*{"type": "system", "subtype": "compact_boundary", "uuid": uuid}
+  else: discard
+
+proc loadTranscript*(path: string; maxEvents = DefaultMaxEvents): JsonNode =
+  ## `{"events": [...], "omitted": n}`: the records on the conversation's
+  ## current branch, oldest first, as page events; `omitted` counts earlier
+  ## ones left out to stay within `maxEvents`.
+  ##
+  ## The current branch is found by walking `parentUuid` back from the last
+  ## main-chain message (and across compactions through
+  ## `logicalParentUuid`), so abandoned branches (rewinds, edits) are left
+  ## out. Records whose chain cannot be followed are kept in file order.
+  var parent = initTable[string, string]()   # every record with a uuid
+  var kept: seq[JsonNode]                    # user / assistant / system records
+  var leaf = ""
+  for line in lines(path):
+    if line.len < 2 or line[0] != '{' or "\"uuid\":\"" notin line: continue
+    if line.startsWith("{\"type\":\"api-request") or
+        line.startsWith("{\"type\":\"file-history"): continue
+    var n: JsonNode
+    try: n = parseJson(line)
+    except CatchableError: continue
+    let uuid = n{"uuid"}.getStr
+    if uuid.len == 0: continue
+    var p = n{"parentUuid"}.getStr
+    if p.len == 0: p = n{"logicalParentUuid"}.getStr
+    parent[uuid] = p
+    let kind = n{"type"}.getStr
+    if kind in ["user", "assistant", "system"] and not n{"isSidechain"}.getBool:
+      kept.add n
+      if kind != "system": leaf = uuid
+  var onBranch = initHashSet[string]()
+  var cur = leaf
+  while cur.len > 0 and not onBranch.containsOrIncl(cur):
+    if cur notin parent:   # a link to a record we don't have: show everything
+      onBranch.clear()
+      break
+    cur = parent[cur]
+  var events = newJArray()
+  for n in kept:
+    if onBranch.len > 0 and n{"uuid"}.getStr notin onBranch: continue
+    let ev = pageEvent(n)
+    if not ev.isNil: events.add ev
+  var omitted = 0
+  if events.len > maxEvents:
+    omitted = events.len - maxEvents
+    var tail = newJArray()
+    for i in omitted ..< events.len: tail.add events[i]
+    events = tail
+  %*{"events": events, "omitted": omitted}
