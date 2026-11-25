@@ -13,10 +13,6 @@ when defined(windows):
   import std/winlean
 else:
   import std/posix
-  # std/posix has no `rename` (it is C's, from stdio.h), and the stdlib's own
-  # binding in std/private/oscommon is not exported.
-  proc c_rename(oldname, newname: cstring): cint {.
-    importc: "rename", header: "<stdio.h>".}
 
 const
   MaxTextFileSize* = 10 * 1024 * 1024
@@ -305,8 +301,8 @@ proc renameIn*(root, src, dst: string): DirEntry =
     if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
       raiseOSError(osLastError(), src & " -> " & dst)
   else:
-    if c_rename(a.cstring, b.cstring) != 0:
-      raiseOSError(osLastError(), src & " -> " & dst)
+    # rename(2) underneath, which would overwrite: `checkFree` above guards that.
+    if isDir: moveDir(a, b) else: moveFile(a, b)
   newEntry(root, dst, isDir)
 
 proc trashIn*(root, rel: string) =
