@@ -27,6 +27,9 @@
 // Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
+//
+// `window.nimiumChat.busyCount()` tells the power button (power.js) how many
+// chats are mid-turn.
 
 "use strict";
 
@@ -598,6 +601,12 @@ document.addEventListener("mousedown", (e) => {
     pastChats.close();
   }
 });
+
+// For the power button (power.js): chats with a turn still open, which
+// shutting down would interrupt (an approval waiting counts too).
+window.nimiumChat = {
+  busyCount: () => [...chats.values()].filter((c) => c.pending > 0).length,
+};
 
 (async () => {
   workspace = await neel.workspaceRoot();

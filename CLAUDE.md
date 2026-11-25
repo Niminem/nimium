@@ -21,6 +21,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
 | `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module) |
 | `src/web/layout.js` | Splitters between the panels |
+| `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
@@ -33,7 +34,7 @@ before you change the module, and keep it up to date.
 
 ```
 nim c -o:nimium.exe src/nimium.nim        # no warnings allowed
-./nimium.exe <folder> --serve:8765        # dev: open http://127.0.0.1:8765
+./nimium.exe <folder> --port:8765 --no-open   # dev: open http://127.0.0.1:8765
 nim r tests/tfiles.nim
 nim r tests/thistory.nim
 nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs a few cents
@@ -43,6 +44,11 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   you rebuild. If another session's server is using it, build to a different
   output path instead (`-o:<scratch>/nimium-dev.exe`): Neel resolves `webDir`
   against the source folder at compile time, so the copy still serves `src/web/`.
+- nimium always runs in Neel's serve mode: one shared window, and it runs
+  until the power button, Ctrl-C or a closed terminal, not until the tab
+  closes. Without `--port` it takes 8765 or the next free port. Without
+  `--no-open` it opens the user's default browser, so always pass
+  `--no-open` when you start it yourself.
 - Use `127.0.0.1`, not `localhost`: Neel checks `Host` and `Origin`.
 - One nimium process serves one workspace folder.
 - The frontend has no build step. Edits to `src/web/` show up after a page
@@ -50,7 +56,7 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
 - Previews in the Claude desktop app use `.claude/launch.json`. That file is
   gitignored because it holds machine-specific paths, so create it on each
   machine. Example entry: `{"name": "nimium-serve", "runtimeExecutable":
-  "<repo>\\nimium.exe", "runtimeArgs": ["<some test folder>", "--serve:8765"],
+  "<repo>\\nimium.exe", "runtimeArgs": ["<some test folder>", "--port:8765", "--no-open"],
   "port": 8765, "url": "http://127.0.0.1:8765"}`. Use a scratch folder as the
   workspace so test chats and `.nimium/` don't land in the repo.
 
@@ -66,9 +72,11 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   `neel.expose("name", fn)`.
 - A page reload keeps the same window id, so pushes go to the reloaded page.
   Pushes sent while it is reconnecting are lost.
-- Each run is served on a new origin, so `localStorage` doesn't persist. Keep
-  per-workspace state in `<workspace>/.nimium/<name>.json` with
-  `loadState`/`saveState` (`chats.json`, `layout.json`).
+- The port, and so the origin, can change between runs, so don't rely on
+  `localStorage`. Keep per-workspace state in `<workspace>/.nimium/<name>.json`
+  with `loadState`/`saveState` (`chats.json`, `layout.json`).
+- In serve mode a second tab or device takes the window over, and the first
+  gets close code 4000 (power.js shows an overlay).
 
 ## Conventions
 

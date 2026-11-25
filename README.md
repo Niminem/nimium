@@ -6,15 +6,21 @@ together with [Neel](https://github.com/Niminem/Neel).
 
 ## Running
 
-Needs Nim >= 2.2.12, Neel 2.2, and Chrome, Chromium or Edge. The chat panel
-needs [Claude Code](https://code.claude.com) on `PATH`, signed in with
+Needs Nim >= 2.2.12 and Neel 2.2. The chat panel needs
+[Claude Code](https://code.claude.com) on `PATH`, signed in with
 `claude auth login`.
 
 ```
 nim c -o:nimium.exe src/nimium.nim
-./nimium [folder]                  # opens an app window on the folder
-./nimium [folder] --serve[:port]   # no window; open http://127.0.0.1:8765 (not localhost)
+./nimium [folder] [--port:N] [--no-open]
 ```
+
+nimium runs as a local server on http://127.0.0.1:8765 (or the next free
+port) and opens that URL in your default browser. `folder` defaults to the
+current directory. Closing the tab doesn't stop nimium, so running chats
+keep going. Stop it with the power button at the bottom left of the file
+tree, Ctrl-C, or by closing the terminal. `--port:N` pins the port, and
+`--no-open` skips opening the browser. Use `127.0.0.1`, not `localhost`.
 
 ## Claude chat
 

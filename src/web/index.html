@@ -19,6 +19,11 @@
         <button id="tree-refresh" class="icon" title="Refresh files" aria-label="Refresh files">⟳</button>
       </header>
       <ul id="tree" class="tree" role="tree"></ul>
+      <footer class="files-foot">
+        <button id="power" class="icon" title="Shut down nimium" aria-label="Shut down nimium">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75v5.5M4.6 3.9a5.25 5.25 0 1 0 6.8 0"/></svg>
+        </button>
+      </footer>
     </nav>
     <div id="split-files" class="splitter" role="separator" aria-orientation="vertical"
          aria-label="Resize the file tree" tabindex="0"></div>
@@ -68,6 +73,15 @@
 
   <div id="tree-menu" role="menu" hidden></div>
 
+  <div id="stopped" role="alertdialog" aria-modal="true" aria-labelledby="stopped-title"
+       aria-describedby="stopped-msg" hidden>
+    <div class="stopped-box">
+      <h1 id="stopped-title"></h1>
+      <p id="stopped-msg" class="muted"></p>
+      <button id="stopped-reload" type="button">Reload</button>
+    </div>
+  </div>
+
   <template id="pane-template">
     <div class="pane" role="tabpanel">
       <header class="pane-head">
@@ -97,5 +111,6 @@
   <script src="/app.js"></script>
   <script type="module" src="/editor.js"></script>
   <script type="module" src="/layout.js"></script>
+  <script type="module" src="/power.js"></script>
 </body>
 </html>

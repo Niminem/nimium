@@ -17,6 +17,10 @@
 //                                 and the tree refreshed.
 // The same check runs when the window gets focus.
 //
+// The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
+// `nimium:stopped` once the user agreed to shut down, which turns off the
+// unsaved-changes warning on unload.
+//
 // Loaded as a module after neel.js and app.js (see index.html).
 
 import {
@@ -328,8 +332,12 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// Set by the power button once the user agreed to lose unsaved changes.
+let discardOnUnload = false;
+document.addEventListener("nimium:stopped", () => { discardOnUnload = true; });
+
 window.addEventListener("beforeunload", (e) => {
-  if ([...docs.values()].some((d) => d.isDirty())) {
+  if (!discardOnUnload && [...docs.values()].some((d) => d.isDirty())) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -789,5 +797,10 @@ window.addEventListener("focus", syncWithDisk);
   await refreshTree();
 })();
 
-// For other parts of the page (app.js: clickable paths in chat).
-window.nimiumEditor = { openFile, refreshTree, syncWithDisk };
+// Paths of the open files with unsaved changes (for the power button).
+function unsavedPaths() {
+  return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.path);
+}
+
+// For other parts of the page (app.js: clickable paths in chat; power.js).
+window.nimiumEditor = { openFile, refreshTree, syncWithDisk, unsavedPaths };

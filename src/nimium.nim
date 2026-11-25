@@ -1,14 +1,32 @@
 ## nimium - a browser-based IDE for Nim, with Claude Code chat built in.
 ##
-##   nimium [folder] [--serve[:port]]
+##   nimium [folder] [--port:N] [--no-open]
 ##
-## `folder` is the workspace (default: the current directory). `--serve`
-## runs without launching a browser window, for development: open
-## http://127.0.0.1:<port> yourself (default port 8765).
+## `folder` is the workspace (default: the current directory). nimium always
+## runs as a server (Neel's serve mode) on http://127.0.0.1:<port> and keeps
+## running until Ctrl-C, closing the terminal, or the power button in the
+## page (`quitNimium`). Closing the browser tab does not stop it, so running
+## chats survive a closed or discarded tab.
+##
+## Port: 8765, or the next free one up to `PortTries` ports on, so several
+## workspaces can run at once. `--port:N` pins one and fails if it is taken.
+## The port is probed before `startApp`, with the socket options Neel's own
+## listener uses, because Neel's serve mode needs a fixed port.
+##
+## Once the server accepts connections, a helper thread opens the URL in the
+## default browser (`std/browsers`). `--no-open` skips that: for dev previews
+## that restart the server often, and for a machine nobody sits at.
 
-import std/[os, strutils, locks]
+import std/[os, strutils, locks, net, nativesockets, browsers, times]
+when defined(windows):
+  from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
 import nimium/[claude, files, history]
+
+const
+  DefaultPort = 8765
+  PortTries = 20
+  Usage = "usage: nimium [folder] [--port:N] [--no-open]"
 
 var workspace: string
   ## Absolute workspace path; written once in main before `startApp`.
@@ -32,7 +50,7 @@ proc workspaceRoot(): string {.expose.} =
 
 # --- page state in <workspace>/.nimium/ --------------------------------------------
 # The page's own data; nimium only stores it. Kept in the workspace, not in
-# localStorage, because Neel serves each run on a new port (a new origin).
+# localStorage, because the port (and so the origin) can change between runs.
 
 var stateLock: Lock
 initLock(stateLock)
@@ -141,28 +159,86 @@ proc chatTranscript(sessionId: string): JsonNode {.expose.} =
   if path.len == 0: %*{"events": [], "omitted": 0}
   else: loadTranscript(path)
 
+# --- app -----------------------------------------------------------------------------
+
+proc quitNimium() {.expose.} =
+  ## The power button. `startApp` returns and `main` stops every chat
+  ## (interrupt, then kill after a grace period). The page asks first.
+  quitApp()
+
+proc portFree(port: int): bool =
+  ## Whether 127.0.0.1:`port` can be bound right now, probed with the
+  ## options Neel's listener sets (exclusive use on Windows, SO_REUSEADDR
+  ## elsewhere), so a port in TIME_WAIT counts as free, as it does for Neel.
+  let s = newSocket()
+  try:
+    when defined(windows):
+      s.getFd.setSockOptInt(SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1)
+    else:
+      s.setSockOpt(OptReuseAddr, true)
+    s.bindAddr(Port(port), "127.0.0.1")
+    result = true
+  except OSError:
+    result = false
+  finally:
+    s.close()
+
+proc openWhenListening(port: int) {.thread.} =
+  ## Opens the default browser once the server accepts connections; gives
+  ## up after 10 s (the server failed to start, and said so on stderr).
+  let deadline = epochTime() + 10
+  while epochTime() < deadline:
+    let s = newSocket()
+    try:
+      s.connect("127.0.0.1", Port(port), timeout = 500)
+      s.close()
+      openDefaultBrowser("http://127.0.0.1:" & $port)
+      return
+    except CatchableError:
+      s.close()
+      sleep(50)
+
 proc main() =
-  var serve = false
   var port = 0
+  var open = true
   var folder = ""
   for arg in commandLineParams():
-    if arg == "--serve":
-      serve = true
-      port = 8765
-    elif arg.startsWith("--serve:"):
-      serve = true
-      port = parseInt(arg["--serve:".len .. ^1])
-    elif folder.len == 0:
-      folder = arg
+    if arg == "--no-open":
+      open = false
+    elif arg.startsWith("--port:") or arg.startsWith("--port="):
+      try: port = parseInt(arg["--port:".len .. ^1])
+      except ValueError: quit Usage, 2
+      if port notin 1 .. 65535: quit "nimium: not a port: " & $port, 2
+    elif arg in ["-h", "--help"]:
+      echo Usage
+      return
+    elif arg.startsWith("-") or folder.len > 0:
+      quit Usage, 2
     else:
-      quit "usage: nimium [folder] [--serve[:port]]", 2
+      folder = arg
   workspace = absolutePath(if folder.len > 0: folder else: getCurrentDir())
   if not dirExists(workspace):
     quit "nimium: not a folder: " & workspace, 2
+  if port > 0:
+    if not portFree(port):
+      quit "nimium: port " & $port & " is in use (another nimium?)", 1
+  else:
+    for p in DefaultPort ..< DefaultPort + PortTries:
+      if portFree(p):
+        port = p
+        break
+    if port == 0:
+      quit "nimium: ports " & $DefaultPort & "-" & $(DefaultPort + PortTries - 1) &
+           " are all in use; pick one with --port:N", 1
+  echo "nimium: ", workspace, " on http://127.0.0.1:", port,
+       " (Ctrl-C or the power button stops it)"
+  var opener: Thread[int]
+  if open:
+    createThread(opener, openWhenListening, port)
   try:
     # A 10 MB file grows when JSON-escaped; leave room for saving one.
-    startApp(webDir = "web", serve = serve, port = port,
-             size = some((1280, 820)), maxMessageSize = 48 * 1024 * 1024)
+    startApp(webDir = "web", serve = true, port = port,
+             maxMessageSize = 48 * 1024 * 1024)
   finally:
     stopAll()
 

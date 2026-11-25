@@ -110,6 +110,39 @@ button.icon svg {
 }
 .files-head button.icon { padding: 4px 5px; }
 
+/* Same height as #statusbar, so the two bottom bars line up. */
+.files-foot {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-top: 1px solid var(--border);
+}
+.files-foot button.icon { padding: 2px 5px; }
+#power:hover { color: var(--error); }
+
+/* Covers the page once the server is gone (power.js). */
+#stopped {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(22 24 29 / .85);
+}
+#stopped[hidden] { display: none; }
+.stopped-box {
+  max-width: 420px;
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  text-align: center;
+}
+.stopped-box h1 { margin: 0 0 8px; font-size: 18px; color: var(--accent); }
+.stopped-box p { margin: 0 0 16px; }
+
 .tree { list-style: none; margin: 0; padding: 0; }
 #tree { flex: 1; overflow: auto; padding: 4px 0; font-size: 13px; }
 .tree .row {
