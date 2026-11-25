@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>nimium</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="editor">
+    <div class="placeholder">
+      <h1>nimium</h1>
+      <p id="workspace"></p>
+      <p class="muted">The editor goes here. Chat with Claude in the panel on the right.</p>
+    </div>
+  </main>
+
+  <aside id="chat">
+    <nav id="tabs">
+      <div id="tab-list" role="tablist"></div>
+      <button id="new-tab" title="New chat" aria-label="New chat">+</button>
+    </nav>
+    <section id="panes"></section>
+    <p id="empty" class="muted">No chats yet. Press + to start one.</p>
+  </aside>
+
+  <template id="pane-template">
+    <div class="pane" role="tabpanel">
+      <header class="pane-head">
+        <select class="model" title="Model for new sessions">
+          <option value="">Default model</option>
+          <option value="opus">Opus</option>
+          <option value="sonnet">Sonnet</option>
+          <option value="haiku">Haiku</option>
+        </select>
+        <span class="status"></span>
+      </header>
+      <div class="log" aria-live="polite"></div>
+      <form class="composer">
+        <textarea rows="3" placeholder="Ask Claude… (Enter to send, Shift+Enter for a new line)"></textarea>
+        <div class="composer-actions">
+          <span class="cost muted"></span>
+          <button type="button" class="stop" hidden>Stop</button>
+          <button type="submit" class="send">Send</button>
+        </div>
+      </form>
+    </div>
+  </template>
+
+  <script src="/neel.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

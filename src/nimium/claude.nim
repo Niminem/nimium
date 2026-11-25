@@ -1,0 +1,410 @@
+## nimium/claude.nim - Claude Code sessions as child processes.
+##
+## Each chat tab is one long-lived `claude -p` process speaking stream-json on
+## stdin/stdout (wire format: `spikes/claude-headless/FINDINGS.md`). This
+## module starts, feeds, interrupts and stops those processes, and hands
+## every stdout line to an `EventSink`. It knows nothing about Neel or the
+## page: `nimium.nim` supplies a sink that forwards the lines to the window.
+##
+## Threading. Every session has one owner thread that alone touches its
+## `Process` (osproc refs are not safe to share). Other threads (Neel's
+## workers, running the exposed procs) talk to it through the session's
+## `Channel[Command]`, looked up in a registry guarded by `registryLock`.
+## The owner loop drains commands, then reads whatever stdout has ready
+## (waiting at most `PollMs`), splits it into lines and calls the sink once
+## per batch, so a fast token stream becomes a few pushes, not hundreds.
+##
+## Events. Lines from claude are passed through verbatim. The module adds its
+## own events, also one JSON object per line, all `{"type":"nimium",...}`:
+## `started` (pid), `stderr` (a non-JSON output line, `text`), `error`
+## (`message`) and `exited` (`code`; always the last event of a session).
+##
+## Approvals. Sessions run with `--permission-prompt-tool stdio` by default.
+## The owner thread remembers each `can_use_tool` request's input, so
+## `respondPermission` only needs the request id; an allow echoes the
+## original input back. Requests still open when the session stops are
+## denied.
+
+import std/[os, osproc, streams, strtabs, strutils, sequtils, json, locks,
+            tables, times, atomics, sysrand]
+when defined(windows):
+  import std/winlean
+else:
+  import std/posix
+
+type
+  EventSink* = proc(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.}
+    ## Receives a batch of event lines (JSON text) for one session. Called on
+    ## the session's owner thread; `ctx` is the value given to `startSession`
+    ## (nimium passes the Neel window id).
+
+  SessionOptions* = object
+    cwd*: string             ## working directory; "" = this process's cwd
+    resume*: bool            ## true: `--resume <id>`, false: `--session-id <id>`
+    model*: string           ## "" = claude's default
+    permissionMode*: string  ## "" = claude's default
+    approvals*: bool = true  ## send approval requests to the page
+    extraArgs*: seq[string]  ## appended to the claude command line
+    claudePath*: string      ## "" = find `claude` on PATH
+    keepHostEnv*: bool       ## false: drop CLAUDE* / ANTHROPIC* variables
+
+  ClaudeSessionError* = object of CatchableError
+
+  CommandKind = enum
+    ckLine        ## write `line` to stdin
+    ckPermission  ## answer a `can_use_tool` request
+    ckClose       ## interrupt, close stdin, kill after `CloseGraceMs`
+
+  Command = object
+    kind: CommandKind
+    line: string        # ckLine
+    requestId: string   # ckPermission
+    allow: bool
+    message: string
+
+  Session = object
+    id: string
+    opts: SessionOptions
+    sink: EventSink
+    ctx: int
+    commands: Channel[Command]
+    thread: Thread[ptr Session]
+    done: Atomic[bool]
+
+const
+  PollMs = 10            ## longest wait for output before re-checking commands
+  MaxBatchLines = 256    ## flush a batch at this many lines even mid-burst
+  MaxBatchMs = 30        ## ... or when it has been collecting this long
+  CloseGraceMs = 5_000   ## after closing stdin, kill if still running
+
+var
+  registryLock: Lock
+  registry {.guard: registryLock.}: Table[string, ptr Session]
+
+initLock(registryLock)
+
+# --- helpers ---------------------------------------------------------------------
+
+proc newSessionId*(): string =
+  ## A random UUID v4, the form `--session-id` requires.
+  var b: array[16, byte]
+  if not urandom(b):
+    raise newException(OSError, "could not read random bytes for a session id")
+  b[6] = (b[6] and 0x0f) or 0x40
+  b[8] = (b[8] and 0x3f) or 0x80
+  var hex = ""
+  for x in b: hex.add toLowerAscii(toHex(x))
+  hex[0..7] & "-" & hex[8..11] & "-" & hex[12..15] & "-" & hex[16..19] & "-" & hex[20..31]
+
+proc nimiumEvent(subtype: string; fields: openArray[(string, JsonNode)] = []): string =
+  var n = %*{"type": "nimium", "subtype": subtype}
+  for (k, v) in fields: n[k] = v
+  $n
+
+proc userMessageLine(text: string): string =
+  $(%*{"type": "user", "parent_tool_use_id": newJNull(),
+       "message": {"role": "user", "content": text}})
+
+proc controlResponseLine(requestId: string; decision: JsonNode): string =
+  $(%*{"type": "control_response", "response": {
+        "subtype": "success", "request_id": requestId, "response": decision}})
+
+proc claudeCommand(opts: SessionOptions): tuple[exe: string; pre: seq[string]] =
+  ## The executable to start and any arguments that go before claude's own.
+  ## An npm install puts a `claude.cmd` shim on PATH on Windows, which
+  ## CreateProcess cannot start directly, so that goes through `cmd /c`.
+  let exe = if opts.claudePath.len > 0: opts.claudePath else: findExe("claude")
+  if exe.len == 0 or not fileExists(exe):
+    raise newException(ClaudeSessionError,
+      "Claude Code not found (looked for " &
+      (if opts.claudePath.len > 0: opts.claudePath else: "`claude` on PATH") & ")")
+  when defined(windows):
+    if exe.toLowerAscii.endsWith(".cmd") or exe.toLowerAscii.endsWith(".bat"):
+      return (getEnv("COMSPEC", "cmd.exe"), @["/d", "/s", "/c", exe])
+  (exe, @[])
+
+proc claudeArgs(id: string; opts: SessionOptions): seq[string] =
+  result = @["-p", "--input-format", "stream-json", "--output-format", "stream-json",
+             "--verbose", "--include-partial-messages"]
+  result.add(if opts.resume: "--resume" else: "--session-id")
+  result.add id
+  if opts.approvals:
+    result.add ["--permission-prompt-tool", "stdio"]
+  if opts.model.len > 0:
+    result.add ["--model", opts.model]
+  if opts.permissionMode.len > 0:
+    result.add ["--permission-mode", opts.permissionMode]
+  result.add opts.extraArgs
+
+proc childEnv(keepHost: bool): StringTableRef =
+  ## nil (inherit everything) or this process's environment without the
+  ## variables a host Claude app injects, so the child uses the user's own
+  ## `claude auth login` like a claude started from a plain terminal.
+  if keepHost: return nil
+  result = newStringTable(modeCaseSensitive)
+  for k, v in envPairs():
+    let u = k.toUpperAscii
+    if not (u.startsWith("CLAUDE") or u.startsWith("ANTHROPIC")):
+      result[k] = v
+
+proc readAvailable(p: Process; waitMs: int): tuple[data: string; eof: bool] =
+  ## Whatever stdout has ready, without blocking on a partial line. Waits up
+  ## to `waitMs` when nothing is ready. `eof` once the pipe is closed and empty.
+  when defined(windows):
+    let h = Handle(p.outputHandle)
+    var avail: int32
+    if not peekNamedPipe(h, lpTotalBytesAvail = addr avail):
+      return ("", true)  # ERROR_BROKEN_PIPE: writer gone, nothing left
+    if avail == 0:
+      sleep(waitMs)
+      return ("", false)
+    var buf = newString(min(int(avail), 1 shl 20))
+    var got: int32
+    if readFile(h, addr buf[0], int32(buf.len), addr got, nil) == 0:
+      return ("", true)
+    buf.setLen(got)
+    (buf, false)
+  else:
+    let fd = cint(p.outputHandle)
+    var rd: TFdSet
+    FD_ZERO(rd)
+    FD_SET(fd, rd)
+    var tv = Timeval(tv_sec: posix.Time(waitMs div 1000),
+                     tv_usec: Suseconds((waitMs mod 1000) * 1000))
+    if select(fd + 1, addr rd, nil, nil, addr tv) <= 0:
+      return ("", false)  # timeout or EINTR
+    var buf = newString(1 shl 16)
+    let n = posix.read(fd, addr buf[0], buf.len)
+    if n <= 0:
+      return ("", true)
+    buf.setLen(n)
+    (buf, false)
+
+# --- owner thread ----------------------------------------------------------------
+
+proc runSession(s: ptr Session) {.thread.} =
+  let id = s.id
+  let sink = s.sink
+  let ctx = s.ctx
+
+  proc emit(lines: seq[string]) =
+    if lines.len > 0:
+      try: sink(ctx, id, lines)
+      except CatchableError: discard  # a failing sink must not kill the session
+
+  var p: Process
+  try:
+    let (exe, pre) = claudeCommand(s.opts)
+    let cwd = if s.opts.cwd.len > 0: s.opts.cwd else: getCurrentDir()
+    p = startProcess(exe, workingDir = cwd, args = pre & claudeArgs(id, s.opts),
+                     env = childEnv(s.opts.keepHostEnv), options = {poStdErrToStdOut})
+  except CatchableError as e:
+    emit @[nimiumEvent("error", {"message": %e.msg}),
+           nimiumEvent("exited", {"code": %(-1)})]
+    s.done.store(true)
+    return
+
+  emit @[nimiumEvent("started", {"pid": %p.processID})]
+  let input = p.inputStream
+  var stdinOpen = true
+  var killAt = 0.0             # epochTime after which a closing session is killed
+  var partial = ""             # bytes after the last newline
+  var pendingInputs = initTable[string, JsonNode]()  # can_use_tool id -> input
+  var batch: seq[string]
+  var lastFlush = epochTime()
+
+  proc writeLine(line: string) =
+    if not stdinOpen: return
+    try:
+      input.write(line)
+      input.write('\n')
+      input.flush()
+    except CatchableError as e:
+      batch.add nimiumEvent("error", {"message": %("stdin: " & e.msg)})
+
+  proc answer(requestId: string; allow: bool; message: string) =
+    let original = pendingInputs.getOrDefault(requestId, newJObject())
+    pendingInputs.del requestId
+    let decision =
+      if allow: %*{"behavior": "allow", "updatedInput": original}
+      else: %*{"behavior": "deny",
+                "message": if message.len > 0: message else: "The user declined this."}
+    writeLine controlResponseLine(requestId, decision)
+
+  proc takeLine(line: string) =
+    let line = line.strip(leading = false, chars = {'\r'})
+    if line.len == 0: return
+    if line[0] != '{':
+      batch.add nimiumEvent("stderr", {"text": %line})
+      return
+    if "\"can_use_tool\"" in line:   # cheap filter before parsing
+      try:
+        let ev = parseJson(line)
+        if ev{"type"}.getStr == "control_request" and
+            ev{"request", "subtype"}.getStr == "can_use_tool":
+          pendingInputs[ev["request_id"].getStr] = ev{"request", "input"}
+      except CatchableError: discard
+    batch.add line
+
+  proc takeChunk(chunk: string) =
+    partial.add chunk
+    var start = 0
+    while true:
+      let nl = partial.find('\n', start)
+      if nl < 0: break
+      takeLine partial[start ..< nl]
+      start = nl + 1
+      if batch.len >= MaxBatchLines:
+        emit batch
+        batch.setLen 0
+    partial = partial[start .. ^1]
+
+  while true:
+    # 1. commands from other threads
+    while true:
+      let (ok, cmd) = s.commands.tryRecv()
+      if not ok: break
+      case cmd.kind
+      of ckLine:
+        writeLine cmd.line
+      of ckPermission:
+        answer(cmd.requestId, cmd.allow, cmd.message)
+      of ckClose:
+        if stdinOpen:
+          for rid in toSeq(pendingInputs.keys):
+            answer(rid, false, "The session was closed.")
+          writeLine $(%*{"type": "control_request", "request_id": "nimium-close",
+                         "request": {"subtype": "interrupt"}})
+          try: input.close() except CatchableError: discard
+          stdinOpen = false
+          killAt = epochTime() + CloseGraceMs / 1000
+    # 2. output (waits up to PollMs when idle)
+    let (chunk, eof) = readAvailable(p, PollMs)
+    if chunk.len > 0:
+      takeChunk chunk
+    elif eof or not p.running:
+      while true:  # drain what the process wrote before exiting
+        let (rest, restEof) = readAvailable(p, 0)
+        if rest.len > 0: takeChunk rest
+        if restEof or rest.len == 0: break
+      if partial.len > 0: takeLine partial
+      break
+    # 3. flush when output pauses, or every MaxBatchMs during a long burst
+    let now = epochTime()
+    if batch.len > 0 and (chunk.len == 0 or now - lastFlush >= MaxBatchMs / 1000):
+      emit batch
+      batch.setLen 0
+      lastFlush = now
+    if not stdinOpen and now > killAt and p.running:
+      batch.add nimiumEvent("error", {"message": %"claude did not exit; killed"})
+      p.kill()
+
+  var code = -1
+  try: code = p.waitForExit(2_000)
+  except CatchableError: discard
+  if p.running:
+    p.kill()
+  try: p.close() except CatchableError: discard
+  batch.add nimiumEvent("exited", {"code": %code})
+  emit batch
+  s.done.store(true)
+
+# --- registry --------------------------------------------------------------------
+
+proc reap(s: ptr Session) =
+  ## Joins a finished owner thread and frees the session.
+  joinThread(s.thread)
+  s.commands.close()
+  reset(s[])
+  deallocShared(s)
+
+proc post(id: string; cmd: sink Command) {.gcsafe.} =
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      let s = registry.getOrDefault(id)
+      if s.isNil:
+        raise newException(ClaudeSessionError, "no Claude session " & id)
+      if s.done.load:
+        raise newException(ClaudeSessionError, "Claude session " & id & " has ended")
+      s.commands.send(cmd)
+
+proc startSession*(id: string; opts: SessionOptions; sink: EventSink;
+                   ctx = 0) {.gcsafe.} =
+  ## Starts a claude process for session `id` (a UUID; see `newSessionId`).
+  ## Events go to `sink`. An ended session with the same id is cleaned up
+  ## first, so restarting a crashed tab is `startSession(id, resume = true)`.
+  ## Raises `ClaudeSessionError` when `id` is already running. Failing to
+  ## start the process is reported through the sink, not raised.
+  doAssert not sink.isNil
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      let old = registry.getOrDefault(id)
+      if not old.isNil:
+        if not old.done.load:
+          raise newException(ClaudeSessionError, "Claude session " & id & " is already running")
+        registry.del id
+        reap(old)
+      let s = createShared(Session)
+      s.id = id
+      s.opts = opts
+      s.sink = sink
+      s.ctx = ctx
+      s.commands.open()
+      createThread(s.thread, runSession, s)
+      registry[id] = s
+
+proc sendUserMessage*(id, text: string) {.gcsafe.} =
+  ## Queues a user turn. Claude runs queued turns one after another.
+  post(id, Command(kind: ckLine, line: userMessageLine(text)))
+
+proc interrupt*(id: string) {.gcsafe.} =
+  ## Stops the running turn; the session stays usable.
+  post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
+    "request_id": "nimium-int-" & $epochTime(), "request": {"subtype": "interrupt"}})))
+
+proc respondPermission*(id, requestId: string; allow: bool; message = "") {.gcsafe.} =
+  ## Answers a `can_use_tool` request. Allow runs the tool with its original
+  ## input; deny sends `message` to Claude as the tool's error.
+  post(id, Command(kind: ckPermission, requestId: requestId, allow: allow,
+                   message: message))
+
+proc isRunning*(id: string): bool {.gcsafe.} =
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      let s = registry.getOrDefault(id)
+      result = not s.isNil and not s.done.load
+
+proc sessionIds*(): seq[string] {.gcsafe.} =
+  ## Every running session.
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      for id, s in registry:
+        if not s.done.load: result.add id
+
+proc stopSession*(id: string) {.gcsafe.} =
+  ## Interrupts, closes stdin and waits for the process to exit (killing it
+  ## after `CloseGraceMs`). The `exited` event is the last one sent. Does
+  ## nothing for an unknown id.
+  var s: ptr Session
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      s = registry.getOrDefault(id)
+      if s.isNil: return
+      registry.del id
+      if not s.done.load:
+        s.commands.send(Command(kind: ckClose))
+  {.cast(gcsafe).}:
+    reap(s)
+
+proc stopAll*() {.gcsafe.} =
+  ## Stops every session, all at once. Call before the app exits.
+  var all: seq[ptr Session]
+  withLock registryLock:
+    {.cast(gcsafe).}:
+      for _, s in registry: all.add s
+      registry.clear()
+      for s in all:
+        if not s.done.load:
+          s.commands.send(Command(kind: ckClose))
+  {.cast(gcsafe).}:
+    for s in all: reap(s)

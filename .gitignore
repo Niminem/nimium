@@ -1,0 +1,4 @@
+spikes/claude-headless/logs/
+.nimium/
+*.exe
+.claude/launch.json

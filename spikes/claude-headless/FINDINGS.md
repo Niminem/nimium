@@ -1,0 +1,110 @@
+# Spike: driving Claude Code headlessly (for nimium's chat sidebar)
+
+Run on 2026-11-25 against Claude Code **2.1.330** on Windows 11, using `--model haiku`
+to keep it cheap. Driver: [`driver.py`](driver.py). Raw event logs go in `logs/`
+(git-ignored, since they hold machine-specific paths).
+
+```
+python driver.py <basic|deny|approve|denyband|interrupt> <workdir> <logdir>
+python driver.py resume <workdir> <logdir> <session-id>
+python summarize.py logs/<scenario>.jsonl
+```
+
+## Process
+
+One long-lived process per chat tab:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose \
+       --include-partial-messages --permission-prompt-tool stdio \
+       --session-id <uuid>          # or --resume <uuid> to reopen a tab
+```
+
+- **Several turns in one process work.** Write one JSON line per user message.
+  The process exits 0 once stdin is closed and the last turn has finished.
+- **`--session-id <uuid>` is respected.** Every event carries that `session_id`,
+  so nimium picks the tab's ID itself.
+- **`--resume <uuid>` in a new process restores the conversation.** It has to run
+  from the same cwd. Transcripts are stored at
+  `~/.claude/projects/<cwd with non-alphanumerics → '-'>/<uuid>.jsonl`.
+- **`--permission-prompt-tool stdio`** sends approval requests in-band over
+  stdin/stdout. No MCP server and no `initialize` handshake were needed.
+- **Strip the host's environment.** When nimium runs inside another Claude host,
+  remove the `CLAUDE*`/`ANTHROPIC*` variables that host injects. The child then
+  uses the user's own `claude auth login`.
+
+## stdin → claude
+
+| Purpose | Line |
+|---|---|
+| User message | `{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":"..."}}` |
+| Approve a tool | `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{"behavior":"allow","updatedInput":{...original input...}}}}` |
+| Reject a tool | `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{"behavior":"deny","message":"<shown to Claude as the tool error>"}}}` |
+| Interrupt the turn | `{"type":"control_request","request_id":"<your id>","request":{"subtype":"interrupt"}}` |
+
+The interrupt is answered with
+`{"type":"control_response","response":{"subtype":"success","request_id":"<your id>","response":{"still_queued":[]}}}`.
+**No SIGINT is needed, so Windows signal handling doesn't matter.**
+
+## claude → stdout (one JSON object per line)
+
+The order of one turn:
+
+1. `system`/`init`: sent **at the start of every turn**, not only once.
+   Contains `model`, `permissionMode`, `tools`, `cwd`, `apiKeySource`,
+   `claude_code_version`, `slash_commands`, `skills`, `agents`, `mcp_servers`.
+2. `system`/`status` with `"status":"requesting"`: the API call has started.
+3. `stream_event`: raw API stream events (`message_start`,
+   `content_block_start`, `content_block_delta` with `text_delta` /
+   `thinking_delta` / `signature_delta`, `content_block_stop`, `message_delta`,
+   `message_stop`). Render the text from the `text_delta`s.
+4. `assistant`: one event **per finished content block**: `text`, `thinking`
+   (text empty, only a signature) or `tool_use` (`id`, `name`, `input`).
+5. Tool approval (when needed): `control_request` with `subtype: "can_use_tool"`:
+   ```json
+   {"type":"control_request","request_id":"<uuid>","request":{
+     "subtype":"can_use_tool","tool_name":"Write","display_name":"Write",
+     "input":{"file_path":"...","content":"hi"},"description":"hello.txt",
+     "permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}],
+     "tool_use_id":"toolu_..."}}
+   ```
+   The turn waits until nimium answers with a `control_response` (above).
+6. `user`: carries the `tool_result` (`tool_use_id`, `content`, `is_error`).
+7. Further `system` events: `thinking_tokens` (an estimated running count, which
+   is good for a "thinking…" indicator), `permission_denied` (when no prompt tool
+   is set), and `rate_limit_event` (subscription utilisation and reset time).
+8. `result`: ends the turn. It has `subtype`, `is_error`, `terminal_reason`,
+   `stop_reason`, `result` (final text), `permission_denials`, `usage` and
+   `total_cost_usd`. **`total_cost_usd` adds up over the whole process's life**,
+   not per turn.
+
+Outcomes that were observed:
+
+| Case | What came back |
+|---|---|
+| Normal turn | `result` `subtype:"success"`, `terminal_reason:"completed"` |
+| Interrupted | `user` text `"[Request interrupted by user]"`, then `result` `subtype:"error_during_execution"`, `is_error:true`, `terminal_reason:"aborted_streaming"`. **The session stays usable**: the next message worked normally. |
+| Tool denied (no prompt tool) | `system`/`permission_denied`, an error `tool_result`, and the denial listed in `result.permission_denials` |
+| Tool denied in-band | the `message` you sent comes back as the error `tool_result`, and is also listed in `permission_denials` |
+| Sign-in expired | `assistant` with `"error":"authentication_failed"` and `is_api_error_message:true`, then `result` with `is_error:true`, `terminal_reason:"api_error"`. Process exit code 1. |
+
+## Implications for nimium
+
+- **Approvals:** use `--permission-prompt-tool stdio` and render `can_use_tool` as
+  an Allow/Deny card in the chat tab. Offer `permission_suggestions` as an
+  "always allow for this session" button.
+- **Stop button:** send the `interrupt` control request.
+- **Reloading open files:** watch `tool_use` blocks for `Edit`/`Write`/
+  `NotebookEdit` and reload those paths in the editor once the matching
+  `tool_result` arrives.
+- **Sign-in:** show a "run `claude auth login`" banner on `authentication_failed`.
+- **Token streaming:** text deltas arrive in small chunks, so batch them before
+  pushing to the page.
+
+## Caveats
+
+- `--permission-prompt-tool stdio` and the control messages are what the official
+  Agent SDK uses, but they're **not in the public docs**. They worked on 2.1.330
+  and could change, so pin and test against CLI upgrades.
+- Only tested on Windows with Haiku. Running two processes at once in the same
+  cwd was not tested.
