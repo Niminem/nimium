@@ -1,0 +1,2 @@
+# Keep LF in the working tree on every machine, whatever core.autocrlf says.
+* text=auto eol=lf
