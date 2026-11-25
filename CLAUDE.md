@@ -34,12 +34,11 @@ before you change the module, and keep it up to date.
 ## Build, run, test
 
 ```
-nim c -o:nimium.exe src/nimium.nim        # no warnings allowed
+nim c -o:nimium.exe src/nimium.nim        # no warnings allowed; -o:nimium on Linux/macOS
 ./nimium.exe <folder> --port:8765 --no-open   # dev: open http://127.0.0.1:8765
-nim r tests/tfiles.nim
-nim r tests/thistory.nim
-nim r tests/tinstance.nim
-nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs a few cents
+nimble test                               # offline tests (every tests/t*.nim but tclaude)
+nimble testclaude                         # real Claude sessions on Haiku, costs a few cents
+nim r tests/tfiles.nim                    # one file
 ```
 
 - On Windows, a running `nimium.exe` locks the file. Stop the server before
@@ -144,11 +143,11 @@ Known gaps as of 2026-11-25. Remove an entry when it's fixed.
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
 - Nothing has run on Linux or macOS yet, only `nim check`. On the first run
-  there, run `nim r tests/tfiles.nim` and `tests/tinstance.nim`: they cover
-  the `renameat2` / `renamex_np` calls in `files.nim` and the `flock` lock in
-  `instance.nim`, which no C compiler has seen.
+  there, run `nimble test`: `tfiles` and `tinstance` cover the `renameat2` /
+  `renamex_np` calls in `files.nim` and the `flock` lock in `instance.nim`,
+  which no C compiler has seen.
 - The stream-json protocol and transcript format were only verified on Claude
-  Code 2.1.330. After a CLI upgrade, run `tests/tclaude.nim` and open an old
+  Code 2.1.330. After a CLI upgrade, run `nimble testclaude` and open an old
   chat from the history list.
 
 ## Working with the user

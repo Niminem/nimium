@@ -1,4 +1,13 @@
 spikes/claude-headless/logs/
 .nimium/
-*.exe
 .claude/launch.json
+.DS_Store
+
+# Binaries: *.exe on Windows, no extension on Linux and macOS.
+*.exe
+/nimium
+
+# tests/: only the .nim sources (test binaries have no extension on Linux
+# and macOS). Add a `!` line for any other file type kept here.
+tests/*
+!tests/*.nim

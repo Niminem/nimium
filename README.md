@@ -11,7 +11,7 @@ Needs Nim >= 2.2.12 and Neel 2.2. The chat panel needs
 `claude auth login`.
 
 ```
-nim c -o:nimium.exe src/nimium.nim
+nim c -o:nimium.exe src/nimium.nim   # -o:nimium on Linux and macOS
 ./nimium [folder] [--port:N] [--no-open]
 ```
 
@@ -48,11 +48,11 @@ tabs.
 ## Tests
 
 ```
-nim r tests/tfiles.nim      # file operations and path safety
-nim r tests/thistory.nim    # reading chat transcripts
-nim r tests/tinstance.nim   # the one-nimium-per-folder lock
-nim r tests/tclaude.nim     # drives real Claude sessions (on Haiku, a few cents)
+nimble test         # the offline tests: tfiles, thistory, tinstance
+nimble testclaude   # tclaude: drives real Claude sessions (on Haiku, a few cents)
 ```
+
+One file at a time: `nim r tests/tfiles.nim`.
 
 ## Developing
 
