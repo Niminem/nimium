@@ -16,6 +16,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc |
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
+| `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
@@ -25,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory` (offline), `tclaude` (real Claude sessions) |
+| `tests/` | `tfiles`, `thistory`, `tinstance` (offline), `tclaude` (real Claude sessions) |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -37,6 +38,7 @@ nim c -o:nimium.exe src/nimium.nim        # no warnings allowed
 ./nimium.exe <folder> --port:8765 --no-open   # dev: open http://127.0.0.1:8765
 nim r tests/tfiles.nim
 nim r tests/thistory.nim
+nim r tests/tinstance.nim
 nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs a few cents
 ```
 
@@ -50,7 +52,10 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   `--no-open` it opens the user's default browser, so always pass
   `--no-open` when you start it yourself.
 - Use `127.0.0.1`, not `localhost`: Neel checks `Host` and `Origin`.
-- One nimium process serves one workspace folder.
+- One nimium process serves one workspace folder, and only one may: a second
+  `nimium` on a folder that has one prints its URL, opens it (unless
+  `--no-open`) and exits with 0. So if a start "does nothing", look for a
+  running nimium on that folder.
 - The frontend has no build step. Edits to `src/web/` show up after a page
   reload. Nim changes need a rebuild and restart.
 - Previews in the Claude desktop app use `.claude/launch.json`. That file is
@@ -108,9 +113,6 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
 
 Known gaps as of 2026-11-25. Remove an entry when it's fixed.
 
-- Two nimium processes on the same workspace haven't been tested. Both would
-  write `.nimium/*.json`, and two `claude` processes would run in one cwd.
-  It's easy to hit: running `nimium` twice in one folder takes the next port.
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. nimium
   only shows a warning when the transcript changed in the last 10 minutes.
@@ -125,8 +127,9 @@ Known gaps as of 2026-11-25. Remove an entry when it's fixed.
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
 - Nothing has run on Linux or macOS yet, only `nim check`. On the first run
-  there, run `nim r tests/tfiles.nim`: its "no-replace rename" test covers the
-  `renameat2` / `renamex_np` calls in `files.nim`, which no C compiler has seen.
+  there, run `nim r tests/tfiles.nim` and `tests/tinstance.nim`: they cover
+  the `renameat2` / `renamex_np` calls in `files.nim` and the `flock` lock in
+  `instance.nim`, which no C compiler has seen.
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330. After a CLI upgrade, run `tests/tclaude.nim` and open an old
   chat from the history list.

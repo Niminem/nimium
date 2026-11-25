@@ -22,6 +22,9 @@ keep going. Stop it with the power button at the bottom left of the file
 tree, Ctrl-C, or by closing the terminal. `--port:N` pins the port, and
 `--no-open` skips opening the browser. Use `127.0.0.1`, not `localhost`.
 
+Only one nimium runs per folder. Starting it again on the same folder opens
+the running one instead (and `--port` is ignored).
+
 ## Claude chat
 
 Each chat tab runs one `claude -p` process in stream-json mode, managed by
@@ -47,6 +50,7 @@ tabs.
 ```
 nim r tests/tfiles.nim      # file operations and path safety
 nim r tests/thistory.nim    # reading chat transcripts
+nim r tests/tinstance.nim   # the one-nimium-per-folder lock
 nim r tests/tclaude.nim     # drives real Claude sessions (on Haiku, a few cents)
 ```
 

@@ -16,12 +16,17 @@
 ## Once the server accepts connections, a helper thread opens the URL in the
 ## default browser (`std/browsers`). `--no-open` skips that: for dev previews
 ## that restart the server often, and for a machine nobody sits at.
+##
+## One nimium per workspace (`nimium/instance`): a second launch on a folder
+## that already has one prints its URL, opens it (unless `--no-open`) and
+## exits with 0, whatever `--port` says. The page then moves to the new tab,
+## as for any second tab in serve mode.
 
 import std/[os, strutils, locks, net, nativesockets, browsers, times]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history]
+import nimium/[claude, files, history, instance]
 
 const
   DefaultPort = 8765
@@ -198,6 +203,22 @@ proc openWhenListening(port: int) {.thread.} =
       s.close()
       sleep(50)
 
+proc handOver(open: bool) =
+  ## Another nimium holds this workspace: point at it and return. It takes
+  ## the lock before it picks a port, so wait a little for the port.
+  var port = 0
+  let deadline = epochTime() + 5
+  while true:
+    port = ownerPort(workspace)
+    if port > 0 or epochTime() >= deadline: break
+    sleep(100)
+  if port == 0:
+    quit "nimium: another nimium is starting on " & workspace &
+         " but has not published its port; see " & lockPath(workspace), 1
+  echo "nimium: already running for ", workspace, " on http://127.0.0.1:", port
+  if open:
+    openWhenListening(port)
+
 proc main() =
   var port = 0
   var open = true
@@ -219,6 +240,16 @@ proc main() =
   workspace = absolutePath(if folder.len > 0: folder else: getCurrentDir())
   if not dirExists(workspace):
     quit "nimium: not a folder: " & workspace, 2
+  var lock: InstanceLock  # held until the process exits
+  var locked = false
+  try:
+    if not tryLock(workspace, lock):
+      handOver(open)
+      return
+    locked = true
+  except OSError, IOError:
+    let e = getCurrentException()
+    stderr.writeLine "nimium: no workspace lock, a second nimium could start here: ", e.msg
   if port > 0:
     if not portFree(port):
       quit "nimium: port " & $port & " is in use (another nimium?)", 1
@@ -230,6 +261,9 @@ proc main() =
     if port == 0:
       quit "nimium: ports " & $DefaultPort & "-" & $(DefaultPort + PortTries - 1) &
            " are all in use; pick one with --port:N", 1
+  if locked:
+    try: lock.publish(port)
+    except OSError as e: stderr.writeLine "nimium: ", e.msg
   echo "nimium: ", workspace, " on http://127.0.0.1:", port,
        " (Ctrl-C or the power button stops it)"
   var opener: Thread[int]
