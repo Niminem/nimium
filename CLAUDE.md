@@ -63,7 +63,9 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   machine. Example entry: `{"name": "nimium-serve", "runtimeExecutable":
   "<repo>\\nimium.exe", "runtimeArgs": ["<some test folder>", "--port:8765", "--no-open"],
   "port": 8765, "url": "http://127.0.0.1:8765"}`. Use a scratch folder as the
-  workspace so test chats and `.nimium/` don't land in the repo.
+  workspace so test chats and `.nimium/` don't land in the repo. If a nimium
+  is already running on that folder, the preview's process exits at once and
+  nothing listens on its port.
 
 ## Neel
 
@@ -87,7 +89,9 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
 
 - Windows 11 is the main platform. Keep the POSIX branches compiling: check
   with `nim check --os:linux` and `--os:macosx`.
-- Files use LF line endings.
+- Files use LF line endings, enforced by `.gitattributes`. A checkout from
+  before that may still have CRLF files; with a clean tree, fix it with
+  `git rm -r -q --cached .` then `git reset --hard`.
 - Put model output and file content into the DOM with `textContent`, never `innerHTML`.
 - Don't reuse the chat's global CSS class names `.tab`, `.pane` and `.dot` for
   other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
@@ -108,6 +112,19 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
   agents write most of the code. Prioritise agent↔editor integration, file
   management and UX polish. If code intelligence comes up, suggest something
   lightweight and ask first.
+
+## Next up
+
+The plan as of 2026-11-25, in order. Remove an entry when it's done.
+
+1. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+   file or a chosen project file, output streamed into a bottom panel,
+   `file.nim(12, 5) Error:` lines clickable to open the file at that line.
+2. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
+   selection or current file to the chat, tool cards open the file at the
+   edited line.
+3. Quick open (Ctrl+P) and find in files (Ctrl+Shift+F).
+4. The open ends below.
 
 ## Open ends
 
