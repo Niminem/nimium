@@ -7,11 +7,27 @@
 </head>
 <body>
   <main id="editor">
-    <div class="placeholder">
-      <h1>nimium</h1>
-      <p id="workspace"></p>
-      <p class="muted">The editor goes here. Chat with Claude in the panel on the right.</p>
-    </div>
+    <nav id="files" aria-label="Files">
+      <header class="files-head">
+        <span id="ws-name" class="ws-name"></span>
+        <button id="tree-refresh" class="icon" title="Refresh files" aria-label="Refresh files">⟳</button>
+      </header>
+      <ul id="tree" class="tree" role="tree"></ul>
+    </nav>
+    <section id="docs">
+      <nav id="doc-tabs" role="tablist" aria-label="Open files"></nav>
+      <div id="doc-host"></div>
+      <div id="doc-empty" class="placeholder">
+        <h1>nimium</h1>
+        <p id="workspace"></p>
+        <p class="muted">Open a file from the tree. Ctrl+S saves. Chat with Claude on the right.</p>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <footer id="statusbar">
+        <span id="sb-path"></span>
+        <span id="sb-info" class="muted"></span>
+      </footer>
+    </section>
   </main>
 
   <aside id="chat">
@@ -46,7 +62,10 @@
     </div>
   </template>
 
+  <!-- neel.js and app.js are classic scripts; editor.js is a module (deferred),
+       so it runs after them and can use the `neel` global. -->
   <script src="/neel.js"></script>
   <script src="/app.js"></script>
+  <script type="module" src="/editor.js"></script>
 </body>
 </html>

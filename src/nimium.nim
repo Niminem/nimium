@@ -8,10 +8,13 @@
 
 import std/[os, strutils, locks]
 import neel
-import nimium/claude
+import nimium/[claude, files]
 
 var workspace: string
   ## Absolute workspace path; written once in main before `startApp`.
+
+proc root(): string =
+  {.cast(gcsafe).}: workspace
 
 proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} =
   ## `EventSink` for every chat session: forwards a batch of event lines to
@@ -49,6 +52,24 @@ proc saveChatList(list: JsonNode) {.expose.} =
     let path = chatListPath()
     createDir(path.parentDir)
     writeFile(path, pretty(list))
+
+# --- files (see nimium/files: every path is relative to the workspace) ----------------
+
+proc listDir(relPath: string): seq[DirEntry] {.expose.} =
+  listDirIn(root(), relPath)
+
+proc statFile(relPath: string): FileStat {.expose.} =
+  statIn(root(), relPath)
+
+proc readTextFile(relPath: string): TextFile {.expose.} =
+  ## Refused with `TooLargeError` over 10 MB and `BinaryFileError` for
+  ## binary or non-UTF-8 files; `PathError` for paths outside the workspace.
+  readTextIn(root(), relPath)
+
+proc writeTextFile(relPath, text: string; bom = false): FileStat {.expose.} =
+  writeTextIn(root(), relPath, text, bom)
+
+# --- chat ----------------------------------------------------------------------------
 
 proc claudeStart(sessionId = ""; resume = false; model = ""): string {.expose.} =
   ## Starts a chat session in the workspace and returns its id (a new one
@@ -93,8 +114,9 @@ proc main() =
   if not dirExists(workspace):
     quit "nimium: not a folder: " & workspace, 2
   try:
+    # A 10 MB file grows when JSON-escaped; leave room for saving one.
     startApp(webDir = "web", serve = serve, port = port,
-             size = some((1280, 820)))
+             size = some((1280, 820)), maxMessageSize = 48 * 1024 * 1024)
   finally:
     stopAll()
 

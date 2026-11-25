@@ -1,0 +1,24 @@
+// The parts of CodeMirror 6 that nimium's page uses, re-exported from one
+// module. Add an export here and rebuild (see README.md) to use more.
+export {
+  EditorState, EditorSelection, Compartment, StateEffect, StateField, Prec, Text,
+} from "@codemirror/state";
+export {
+  EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
+  highlightSpecialChars, drawSelection, dropCursor, rectangularSelection,
+  crosshairCursor, ViewPlugin, Decoration, showPanel,
+} from "@codemirror/view";
+export {
+  defaultKeymap, history, historyKeymap, indentWithTab, undo, redo,
+} from "@codemirror/commands";
+export {
+  StreamLanguage, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
+  bracketMatching, foldGutter, foldKeymap, LanguageSupport,
+} from "@codemirror/language";
+export {
+  searchKeymap, highlightSelectionMatches, search, openSearchPanel,
+} from "@codemirror/search";
+export {
+  closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
+} from "@codemirror/autocomplete";
+export { tags, Tag } from "@lezer/highlight";
