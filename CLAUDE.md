@@ -80,14 +80,17 @@ nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs
 
 ## Conventions
 
-- Windows 11 is the main platform. Keep the POSIX branches compiling.
+- Windows 11 is the main platform. Keep the POSIX branches compiling: check
+  with `nim check --os:linux` and `--os:macosx`.
 - Files use LF line endings.
 - Put model output and file content into the DOM with `textContent`, never `innerHTML`.
 - Don't reuse the chat's global CSS class names `.tab`, `.pane` and `.dot` for
   other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
 - The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
   `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
-  `nimium:file-changed` {path} and `nimium:turn-ended`.
+  `nimium:file-changed` {path} and `nimium:turn-ended`. The power button
+  (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
+  and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
   variables, so they use the user's own `claude auth login`.
 - Claude Code's wire protocol and transcript format are undocumented. Parse
@@ -107,6 +110,7 @@ Known gaps as of 2026-11-25. Remove an entry when it's fixed.
 
 - Two nimium processes on the same workspace haven't been tested. Both would
   write `.nimium/*.json`, and two `claude` processes would run in one cwd.
+  It's easy to hit: running `nimium` twice in one folder takes the next port.
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. nimium
   only shows a warning when the transcript changed in the last 10 minutes.
