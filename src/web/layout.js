@@ -3,10 +3,10 @@
 //
 // The widths the user picks are kept in <workspace>/.nimium/layout.json
 // (through `loadLayout` / `saveLayout`; the port, and so the origin, can
-// change between runs, so no localStorage). They are applied as the CSS variables --files-width and
-// --chat-width, clamped so every panel keeps a usable minimum in the current
-// window. The stored values stay as picked, so a window that gets bigger
-// again gets them back.
+// change between runs, so no localStorage). They are applied as the CSS
+// variables --files-width and --chat-width, clamped so every panel keeps a
+// usable minimum in the current window. The stored values stay as picked, so
+// a window that gets bigger again gets them back.
 //
 // Drag a splitter, or focus it and use the arrow keys (Shift: bigger steps).
 // Double-click resets it.

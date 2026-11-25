@@ -283,7 +283,8 @@ proc createDirIn*(root, rel: string): DirEntry =
 
 proc renameIn*(root, src, dst: string): DirEntry =
   ## Renames or moves `src` to `dst` (missing folders above `dst` are
-  ## created). Refuses to overwrite, and to move a folder into itself. On
+  ## created). Refuses to overwrite (on POSIX only by checking first, see
+  ## below), and to move a folder into itself. On
   ## Windows, a change of case only (`readme.md` -> `README.md`) is allowed.
   let a = resolveEntry(root, src, "rename")
   let b = resolveEntry(root, dst, "rename")
@@ -301,7 +302,11 @@ proc renameIn*(root, src, dst: string): DirEntry =
     if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
       raiseOSError(osLastError(), src & " -> " & dst)
   else:
-    # rename(2) underneath, which would overwrite: `checkFree` above guards that.
+    # rename(2) underneath, which overwrites. `checkFree` above refuses an
+    # existing `dst`, but one created between that check and this call is
+    # replaced. Closing the gap needs renameat2(RENAME_NOREPLACE) on Linux
+    # and renamex_np(RENAME_EXCL) on macOS; not worth it until nimium runs
+    # there.
     if isDir: moveDir(a, b) else: moveFile(a, b)
   newEntry(root, dst, isDir)
 
