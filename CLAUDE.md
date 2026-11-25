@@ -1,0 +1,101 @@
+# nimium: notes for Claude
+
+nimium is a browser-based IDE for Nim with a Claude Code chat sidebar. Most
+code in this project is written by AI agents through that chat, with only a
+little hand-coding. The user wrote [Neel](https://github.com/Niminem/Neel),
+the library that connects the two halves.
+
+The user develops on more than one Windows machine. Anything worth keeping
+between sessions belongs in the repo (this file, README, module header
+comments, `spikes/`), not in local Claude memory or notes folders.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc |
+| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state) |
+| `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
+| `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
+| `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module) |
+| `src/web/layout.js` | Splitters between the panels |
+| `src/web/nim-mode.js` | Nim syntax highlighting |
+| `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
+| `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
+| `tests/` | `tfiles`, `thistory` (offline), `tclaude` (real Claude sessions) |
+
+Every module starts with a header comment that explains its design. Read it
+before you change the module, and keep it up to date.
+
+## Build, run, test
+
+```
+nim c -o:nimium.exe src/nimium.nim        # no warnings allowed
+./nimium.exe <folder> --serve:8765        # dev: open http://127.0.0.1:8765
+nim r tests/tfiles.nim
+nim r tests/thistory.nim
+nim r tests/tclaude.nim                   # real Claude sessions on Haiku, costs a few cents
+```
+
+- On Windows, a running `nimium.exe` locks the file. Stop the server before
+  you rebuild. If another session's server is using it, build to a different
+  output path instead (`-o:<scratch>/nimium-dev.exe`): Neel resolves `webDir`
+  against the source folder at compile time, so the copy still serves `src/web/`.
+- Use `127.0.0.1`, not `localhost`: Neel checks `Host` and `Origin`.
+- One nimium process serves one workspace folder.
+- The frontend has no build step. Edits to `src/web/` show up after a page
+  reload. Nim changes need a rebuild and restart.
+- Previews in the Claude desktop app use `.claude/launch.json`. That file is
+  gitignored because it holds machine-specific paths, so create it on each
+  machine. Example entry: `{"name": "nimium-serve", "runtimeExecutable":
+  "<repo>\\nimium.exe", "runtimeArgs": ["<some test folder>", "--serve:8765"],
+  "port": 8765, "url": "http://127.0.0.1:8765"}`. Use a scratch folder as the
+  workspace so test chats and `.nimium/` don't land in the repo.
+
+## Neel
+
+- The API is in the header comments of `~/.nimble/pkgs2/neel-2.2.0-*/neel.nim`
+  and `neel/*.nim`.
+- Exposed procs are top-level `{.expose.}` procs. They run on a worker pool and
+  must be gcsafe. Read globals inside `{.cast(gcsafe).}`, and guard shared
+  state with a lock, as the existing code does.
+- JS calls them as `neel.name(...)`, which returns a Promise. Nim pushes to the
+  page with `jsSend(window(id).js, "name", args)`, where the page has called
+  `neel.expose("name", fn)`.
+- A page reload keeps the same window id, so pushes go to the reloaded page.
+  Pushes sent while it is reconnecting are lost.
+- Each run is served on a new origin, so `localStorage` doesn't persist. Keep
+  per-workspace state in `<workspace>/.nimium/<name>.json` with
+  `loadState`/`saveState` (`chats.json`, `layout.json`).
+
+## Conventions
+
+- Windows 11 is the main platform. Keep the POSIX branches compiling.
+- Files use LF line endings.
+- Put model output and file content into the DOM with `textContent`, never `innerHTML`.
+- Don't reuse the chat's global CSS class names `.tab`, `.pane` and `.dot` for
+  other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
+- The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
+  `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
+  `nimium:file-changed` {path} and `nimium:turn-ended`.
+- Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
+  variables, so they use the user's own `claude auth login`.
+- Claude Code's wire protocol and transcript format are undocumented. Parse
+  them defensively, skip anything unknown, and update FINDINGS.md when you
+  learn something new.
+
+## Product decisions
+
+- **No nimsuggest or language server.** The user finds nimsuggest heavy, and
+  agents write most of the code. Prioritise agent↔editor integration, file
+  management and UX polish. If code intelligence comes up, suggest something
+  lightweight and ask first.
+
+## Working with the user
+
+- They work directly on `main`.
+- Ask before committing and before pushing.
+- Verify UI changes in the browser preview (`127.0.0.1`) before calling them done.
+- Use Haiku for any real Claude test chats, with harmless prompts.

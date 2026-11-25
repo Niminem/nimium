@@ -24,8 +24,27 @@ Allow / Deny in the chat. Stop interrupts the current reply. Tabs are saved in
 `<folder>/.nimium/chats.json` and resume their sessions after a restart. The
 wire format is documented in `spikes/claude-headless/FINDINGS.md`.
 
-`tests/tclaude.nim` drives real sessions (on Haiku, a few cents):
+The clock button next to **+** lists earlier chats for the folder. The list
+includes chats started outside nimium (terminal, VS Code, desktop app), read
+from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows its
+earlier messages, and sending a message continues it. If the page reloads
+while Claude is waiting for an approval, the Allow / Deny card comes back.
+
+## Editor
+
+A file tree (create, rename, delete to the Recycle Bin) and CodeMirror 6 tabs
+with Nim highlighting. Ctrl+S saves. Files that Claude edits reload in their
+tabs.
+
+## Tests
 
 ```
-nim r tests/tclaude.nim
+nim r tests/tfiles.nim      # file operations and path safety
+nim r tests/thistory.nim    # reading chat transcripts
+nim r tests/tclaude.nim     # drives real Claude sessions (on Haiku, a few cents)
 ```
+
+## Developing
+
+See [CLAUDE.md](CLAUDE.md) for the layout, conventions and the gotchas of
+building on Windows.
