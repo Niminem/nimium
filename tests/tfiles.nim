@@ -2,7 +2,9 @@
 ##
 ##   nim r tests/tfiles.nim
 
-import std/[os, strutils, unittest, osproc]
+import std/[os, strutils, unittest]
+when defined(windows):
+  import std/osproc  # mklink /J for junctions
 import ../src/nimium/files
 
 let base = getTempDir() / "nimium-tfiles-" & $getCurrentProcessId()

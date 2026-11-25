@@ -13,6 +13,10 @@ when defined(windows):
   import std/winlean
 else:
   import std/posix
+  # std/posix has no `rename` (it is C's, from stdio.h), and the stdlib's own
+  # binding in std/private/oscommon is not exported.
+  proc c_rename(oldname, newname: cstring): cint {.
+    importc: "rename", header: "<stdio.h>".}
 
 const
   MaxTextFileSize* = 10 * 1024 * 1024
@@ -79,10 +83,8 @@ proc realPath*(path: string): string =
     if result.startsWith(r"\\?\UNC\"): result = r"\\" & result[8 .. ^1]
     elif result.startsWith(r"\\?\"): result = result[4 .. ^1]
   else:
-    var buf = newString(PATH_MAX)
-    if posix.realpath(path.cstring, buf.cstring) == nil:
-      raiseOSError(osLastError(), path)
-    result = $buf.cstring
+    # realpath(path, nil) underneath; std/posix has no PATH_MAX for a buffer.
+    result = expandFilename(path)
 
 when defined(windows):
   const DeviceNames = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -303,7 +305,7 @@ proc renameIn*(root, src, dst: string): DirEntry =
     if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
       raiseOSError(osLastError(), src & " -> " & dst)
   else:
-    if posix.rename(a.cstring, b.cstring) != 0:
+    if c_rename(a.cstring, b.cstring) != 0:
       raiseOSError(osLastError(), src & " -> " & dst)
   newEntry(root, dst, isDir)
 
