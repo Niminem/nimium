@@ -188,6 +188,22 @@ suite "create, rename, delete":
       for e in listDirIn(ws, "new"): names.add e.name
       check "R2.TXT" in names and "r2.txt" notin names
 
+  when defined(linux) or defined(macosx):
+    test "no-replace rename (renameat2 / renamex_np)":
+      # renameIn's `checkFree` catches an existing target first, so call the
+      # atomic step directly. A false return would mean the fallback was
+      # taken, which a local temp folder should never need.
+      writeFile(ws / "nr1.txt", "a")
+      writeFile(ws / "nr2.txt", "b")
+      expect ExistsError: discard renameNoReplace(ws / "nr1.txt", ws / "nr2.txt", "nr2.txt")
+      check readFile(ws / "nr1.txt") == "a" and readFile(ws / "nr2.txt") == "b"
+      createDir(ws / "nrd1" / "x")
+      createDir(ws / "nrd2" / "y")
+      expect ExistsError: discard renameNoReplace(ws / "nrd1", ws / "nrd2", "nrd2")
+      check dirExists(ws / "nrd1" / "x") and dirExists(ws / "nrd2" / "y")
+      check renameNoReplace(ws / "nr1.txt", ws / "nr3.txt", "nr3.txt")
+      check readFile(ws / "nr3.txt") == "a" and not fileExists(ws / "nr1.txt")
+
   test "rename refuses the root and paths outside":
     check refusedOp(proc () = discard renameIn(ws, "", "x"))
     check refusedOp(proc () = discard renameIn(ws, ".", "x"))

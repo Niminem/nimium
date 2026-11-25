@@ -281,10 +281,49 @@ proc createDirIn*(root, rel: string): DirEntry =
   createDir(path)
   newEntry(root, rel, isDir = true)
 
+when not defined(windows):
+  when defined(linux):
+    # glibc >= 2.28; nimbase.h defines _GNU_SOURCE, which <stdio.h> needs.
+    proc renameat2(olddirfd: cint; oldpath: cstring; newdirfd: cint;
+                   newpath: cstring; flags: cuint): cint
+      {.importc, header: "<stdio.h>".}
+    const
+      AtFdCwd = cint(-100)         # <fcntl.h>
+      RenameNoReplace = cuint(1)   # <linux/fs.h>
+  elif defined(macosx):
+    # macOS 10.12+.
+    proc renamex_np(src, dst: cstring; flags: cuint): cint
+      {.importc, header: "<stdio.h>".}
+    const RenameExcl = cuint(4)    # <sys/stdio.h>
+
+  proc renameNoReplace*(a, b, rel: string): bool =
+    ## Renames `a` to `b` in one step that fails rather than replace `b`,
+    ## closing the gap between a `checkFree` and a plain rename(2). Raises
+    ## `ExistsError` (naming `rel`) if `b` exists. Returns false, having done
+    ## nothing, when the system or file system can't refuse (or `a` and `b`
+    ## are on different devices); the caller then falls back to a plain move.
+    when not (defined(linux) or defined(macosx)):
+      return false  # other BSDs: plain rename only
+    else:
+      when defined(linux):
+        let r = renameat2(AtFdCwd, a.cstring, AtFdCwd, b.cstring, RenameNoReplace)
+      else:
+        let r = renamex_np(a.cstring, b.cstring, RenameExcl)
+      if r == 0: return true
+      let err = osLastError()
+      let code = err.cint
+      if code == EEXIST or code == ENOTEMPTY:
+        raise newException(ExistsError, rel & " already exists")
+      # EINVAL / ENOTSUP: the file system has no no-replace rename (some
+      # network ones); ENOSYS: kernel before 3.15 or a sandbox; EXDEV: a
+      # mount point in between, which moveFile/moveDir handle by copying.
+      if code == EINVAL or code == ENOSYS or code == ENOTSUP or code == EXDEV:
+        return false
+      raiseOSError(err, a & " -> " & b)
+
 proc renameIn*(root, src, dst: string): DirEntry =
   ## Renames or moves `src` to `dst` (missing folders above `dst` are
-  ## created). Refuses to overwrite (on POSIX only by checking first, see
-  ## below), and to move a folder into itself. On
+  ## created). Refuses to overwrite, and to move a folder into itself. On
   ## Windows, a change of case only (`readme.md` -> `README.md`) is allowed.
   let a = resolveEntry(root, src, "rename")
   let b = resolveEntry(root, dst, "rename")
@@ -302,12 +341,9 @@ proc renameIn*(root, src, dst: string): DirEntry =
     if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
       raiseOSError(osLastError(), src & " -> " & dst)
   else:
-    # rename(2) underneath, which overwrites. `checkFree` above refuses an
-    # existing `dst`, but one created between that check and this call is
-    # replaced. Closing the gap needs renameat2(RENAME_NOREPLACE) on Linux
-    # and renamex_np(RENAME_EXCL) on macOS; not worth it until nimium runs
-    # there.
-    if isDir: moveDir(a, b) else: moveFile(a, b)
+    if not renameNoReplace(a, b, dst):
+      # Plain rename(2), which overwrites: only `checkFree` above guards it.
+      if isDir: moveDir(a, b) else: moveFile(a, b)
   newEntry(root, dst, isDir)
 
 proc trashIn*(root, rel: string) =

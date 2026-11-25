@@ -124,6 +124,9 @@ Known gaps as of 2026-11-25. Remove an entry when it's fixed.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
+- Nothing has run on Linux or macOS yet, only `nim check`. On the first run
+  there, run `nim r tests/tfiles.nim`: its "no-replace rename" test covers the
+  `renameat2` / `renamex_np` calls in `files.nim`, which no C compiler has seen.
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330. After a CLI upgrade, run `tests/tclaude.nim` and open an old
   chat from the history list.
