@@ -116,7 +116,7 @@ proc renameEntry(src, dst: string): DirEntry {.expose.} =
   renameIn(root(), src, dst)
 
 proc trashEntry(relPath: string) {.expose.} =
-  ## Moves a file or folder to the Recycle Bin.
+  ## Moves a file or folder to the Recycle Bin (Windows) or Trash (macOS).
   trashIn(root(), relPath)
 
 # --- chat ----------------------------------------------------------------------------

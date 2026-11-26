@@ -346,9 +346,33 @@ proc renameIn*(root, src, dst: string): DirEntry =
       if isDir: moveDir(a, b) else: moveFile(a, b)
   newEntry(root, dst, isDir)
 
+when defined(macosx):
+  # NSFileManager's trashItemAtURL (macOS 10.8+, what Finder uses) through the
+  # Objective-C runtime's C API. objc_msgSend must be cast to each call's
+  # exact type (Apple Silicon requires it). No autorelease pool: the two
+  # autoreleased objects per call stay on Neel's long-lived worker thread.
+  {.passL: "-framework Foundation".}
+  proc objc_getClass(name: cstring): pointer {.importc, header: "<objc/runtime.h>".}
+  proc sel_registerName(name: cstring): pointer {.importc, header: "<objc/runtime.h>".}
+  proc objc_msgSend() {.importc, header: "<objc/message.h>".}
+
+  proc trashMac(path: string): bool =
+    type
+      Msg0 = proc (obj, sel: pointer): pointer {.cdecl, gcsafe.}
+      Msg1 = proc (obj, sel, arg: pointer): pointer {.cdecl, gcsafe.}
+      Trash = proc (fm, sel, url, resultUrl, error: pointer): int8 {.cdecl, gcsafe.}
+    let
+      str = cast[Msg1](objc_msgSend)(objc_getClass("NSString"),
+        sel_registerName("stringWithUTF8String:"), path.cstring)
+      url = cast[Msg1](objc_msgSend)(objc_getClass("NSURL"), sel_registerName("fileURLWithPath:"), str)
+      fm = cast[Msg0](objc_msgSend)(objc_getClass("NSFileManager"), sel_registerName("defaultManager"))
+    cast[Trash](objc_msgSend)(fm, sel_registerName("trashItemAtURL:resultingItemURL:error:"),
+      url, nil, nil) != 0
+
 proc trashIn*(root, rel: string) =
-  ## Moves a file or folder to the Recycle Bin. Windows only for now (the
-  ## Shell shows its own warning if the item is too big to be recycled).
+  ## Moves a file or folder to the Recycle Bin (Windows; the Shell shows its
+  ## own warning if the item is too big to be recycled) or the Trash (macOS).
+  ## Not supported on Linux yet.
   let path = resolveEntry(root, rel, "delete")
   if not entryExists(path): raise newException(IOError, "no such file or folder: " & rel)
   when defined(windows):
@@ -371,5 +395,11 @@ proc trashIn*(root, rel: string) =
         " to the Recycle Bin (error 0x" & toHex(code.int, 4) & ")")
     if entryExists(path):
       raise newException(IOError, "could not move " & rel & " to the Recycle Bin")
+  elif defined(macosx):
+    if symlinkExists(path):
+      removeFile(path)  # the link itself, as on Windows
+      return
+    if not trashMac(path) or entryExists(path):
+      raise newException(IOError, "could not move " & rel & " to the Trash")
   else:
     raise newException(IOError, "moving to the trash is not supported on this platform yet")

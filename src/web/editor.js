@@ -5,7 +5,7 @@
 // `view.setState`. Files go through the Nim procs in src/nimium/files.nim
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
 // relative to the workspace and refuse anything that leaves it. The tree can
-// create, rename and delete (to the Recycle Bin) through `createFile`,
+// create, rename and delete (to the Recycle Bin or Trash) through `createFile`,
 // `createFolder`, `renameEntry` and `trashEntry`.
 //
 // The chat (app.js) stays loosely coupled: it calls `window.nimiumEditor`
@@ -34,6 +34,14 @@ import {
 import { nimLanguage } from "./nim-mode.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+// Names the UI uses for what differs on macOS: the key CodeMirror's "Mod-"
+// means (hints in index.html are `.mod-key` spans) and where deletes go.
+// userAgentData says "macOS", navigator.platform "MacIntel": match either case.
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+const MOD = IS_MAC ? "Cmd" : "Ctrl";
+const BIN = IS_MAC ? "Trash" : "Recycle Bin";
+for (const k of document.querySelectorAll(".mod-key")) k.textContent = MOD;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -324,7 +332,7 @@ function updateStatus() {
   ].join("   ");
 }
 
-// Ctrl+S outside the editor (tree or tabs focused) still saves, not the browser.
+// Ctrl/Cmd+S outside the editor (tree or tabs focused) still saves, not the browser.
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
     e.preventDefault();
@@ -554,13 +562,13 @@ async function renamePath(src, dst) {
   await expandTo(parentOf(to));
 }
 
-// Moves a file or folder to the Recycle Bin after asking; closes its tabs.
+// Moves a file or folder to the Recycle Bin / Trash after asking; closes its tabs.
 async function deletePath(path, isDir) {
   const affected = [...docs.values()].filter((d) => isUnder(d.path, path));
   const unsaved = affected.filter((d) => d.isDirty()).map((d) => d.path);
   let question = isDir
-    ? `Move the folder ${path} and everything in it to the Recycle Bin?`
-    : `Move ${path} to the Recycle Bin?`;
+    ? `Move the folder ${path} and everything in it to the ${BIN}?`
+    : `Move ${path} to the ${BIN}?`;
   if (unsaved.length) {
     question += `\n\nUnsaved changes will be lost in: ${unsaved.join(", ")}`;
   }
@@ -575,7 +583,7 @@ async function deletePath(path, isDir) {
   for (const p of [...expanded]) if (isUnder(p, path)) expanded.delete(p);
   if (isUnder(selected, path)) selected = parentOf(path);
   await refreshTree();
-  notice(`Moved ${path} to the Recycle Bin`);
+  notice(`Moved ${path} to the ${BIN}`);
 }
 
 // --- context menu ---
@@ -591,7 +599,7 @@ function showMenu(x, y, entry) {
   if (entry) {
     items.push(null,
       ["Rename…", () => startRename(entry.path), "F2"],
-      ["Delete", () => deletePath(entry.path, entry.isDir), "Del"]);
+      ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"]);
   }
   menu.replaceChildren(...items.map((item) => {
     if (!item) return el("hr");
@@ -629,13 +637,17 @@ $("#tree").addEventListener("contextmenu", (e) => {
   showMenu(e.clientX, e.clientY, null);
 });
 
-// F2 renames, Delete deletes the focused row; the menu key opens the menu.
+// F2 renames, Delete (or Cmd+Backspace on macOS, as in Finder) deletes the
+// focused row; the menu key opens the menu.
 $("#tree").addEventListener("keydown", (e) => {
   const li = e.target.closest?.("li[data-path]");
   if (!li || !e.target.matches(".row")) return;
   const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
   if (e.key === "F2") { e.preventDefault(); startRename(entry.path); }
-  else if (e.key === "Delete") { e.preventDefault(); deletePath(entry.path, entry.isDir); }
+  else if (e.key === "Delete" || (IS_MAC && e.metaKey && e.key === "Backspace")) {
+    e.preventDefault();
+    deletePath(entry.path, entry.isDir);
+  }
   else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
     e.preventDefault();
     select(entry.path);
@@ -651,7 +663,7 @@ $("#tree-new-folder").addEventListener("click", () => startCreate(true));
 // --- changes on disk ---------------------------------------------------------------
 // Claude (or anything else) may change open files. A clean tab reloads
 // silently; a tab with unsaved changes asks first. The reload is one
-// undoable edit, so Ctrl+Z brings back what was there before.
+// undoable edit, so Ctrl/Cmd+Z brings back what was there before.
 
 let workspaceRoot = "";
 const winPaths = () => /^[a-z]:/i.test(workspaceRoot);
@@ -749,7 +761,7 @@ async function checkDoc(doc) {
       const stat = await neel.statFile(doc.path);
       if (docs.get(doc.path) !== doc) return;
       if (!stat.exists) {
-        if (!doc.missing) notice(`${doc.path} was deleted on disk. Ctrl+S saves it again.`, true);
+        if (!doc.missing) notice(`${doc.path} was deleted on disk. ${MOD}+S saves it again.`, true);
         doc.missing = true;
         continue;
       }
@@ -760,7 +772,7 @@ async function checkDoc(doc) {
       const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
       if (doc.isDirty() && !same && !confirm(
           `${doc.path} was changed on disk, and it has unsaved changes here.\n\n` +
-          "OK: load the version on disk (Ctrl+Z brings your changes back).\n" +
+          `OK: load the version on disk (${MOD}+Z brings your changes back).\n` +
           "Cancel: keep the editor's version (saving will overwrite the file).")) {
         doc.mtime = file.mtime;   // decided: don't ask again for this version
         continue;

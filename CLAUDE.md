@@ -184,10 +184,18 @@ Known gaps as of 2026-11-25. Remove an entry when it's fixed.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
-- Nothing has run on Linux or macOS yet, only `nim check`. On the first run
-  there, run `nimble test`: `tfiles` and `tinstance` cover the `renameat2` /
-  `renamex_np` calls in `files.nim` and the `flock` lock in `instance.nim`,
-  which no C compiler has seen.
+- Nothing has run on Linux yet, only `nim check`. On the first run there,
+  run `nimble test`: `tfiles` and `tinstance` cover the `renameat2` call in
+  `files.nim` and the `flock` lock in `instance.nim`. macOS was verified on
+  2026-11-25 (macOS 13, Intel, Nim 2.2.12, Claude Code 2.1.330): `nimble
+  test` and `nimble testclaude` pass, the build has no warnings, and the
+  browser check passed (editor, Cmd+S, Haiku chat with approval, history,
+  reload, second launch, power button, delete to the Trash). Still to check
+  on Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
+- Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
+  (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
+  supported on this platform yet"; it needs the freedesktop trash (`gio
+  trash`, or the spec's `~/.local/share/Trash` layout).
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330. After a CLI upgrade, run `nimble testclaude` and open an old
   chat from the history list.

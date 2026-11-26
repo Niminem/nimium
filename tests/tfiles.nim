@@ -231,14 +231,14 @@ suite "create, rename, delete":
     check fileExists(outside / "secret.txt") and dirExists(ws)
     expect IOError: trashIn(ws, "missing.txt")
 
-  when defined(windows):
-    test "delete moves to the Recycle Bin":
-      # Puts one small file in the real Recycle Bin per run.
+  when defined(windows) or defined(macosx):
+    test "delete moves to the Recycle Bin / Trash":
+      # Puts one small file in the real Recycle Bin or Trash per run.
       writeFile(ws / "nimium-tfiles-recycled.txt", "x")
       trashIn(ws, "nimium-tfiles-recycled.txt")
       check not fileExists(ws / "nimium-tfiles-recycled.txt")
       if tryLink(ws / "src", ws / "inner2", dir = true):
-        trashIn(ws, "inner2")  # a junction: removed itself, target untouched
+        trashIn(ws, "inner2")  # a link: removed itself, target untouched
         check not symlinkExists(ws / "inner2") and fileExists(ws / "src" / "a.nim")
 
 cleanup()

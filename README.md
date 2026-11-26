@@ -41,8 +41,8 @@ while Claude is waiting for an approval, the Allow / Deny card comes back.
 
 ## Editor
 
-A file tree (create, rename, delete to the Recycle Bin) and CodeMirror 6 tabs
-with Nim highlighting. Ctrl+S saves. Files that Claude edits reload in their
+A file tree (create, rename, delete to the Recycle Bin or Trash) and CodeMirror 6 tabs
+with Nim highlighting. Ctrl+S (Cmd+S on macOS) saves. Files that Claude edits reload in their
 tabs.
 
 ## Tests

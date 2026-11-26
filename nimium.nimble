@@ -11,7 +11,7 @@ bin           = @["nimium"]
 # Dependencies
 
 requires "nim >= 2.2.12"
-requires "neel"
+requires "neel >= 2.2.0"
 
 # Tasks
 
