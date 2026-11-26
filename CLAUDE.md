@@ -32,7 +32,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest` (offline), `tclaude` (real Claude sessions) |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -102,6 +102,11 @@ nim r tests/tfiles.nim                    # one file
 
 - Windows 11 is the main platform. Keep the POSIX branches compiling: check
   with `nim check --os:linux` and `--os:macosx`.
+- The user works on Windows, macOS and Linux, so tests cover all three. Don't
+  skip a test on one OS because a helper is hard to write there (shell
+  scripts don't run on Windows): write fakes and helpers in Nim and compile
+  them in the test, as `tsuggest` does with `fakesuggest.nim`. Skip only what
+  the OS itself doesn't have (the Linux trash, `renameat2` on Windows).
 - Files use LF line endings, enforced by `.gitattributes`. A checkout from
   before that may still have CRLF files; with a clean tree, fix it with
   `git rm -r -q --cached .` then `git reset --hard`.
@@ -180,13 +185,13 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 - **Next time on Windows:** run `nim r tests/tsuggest.nim` and try the
   definition popup and Ctrl+Space once (so far only tested on macOS).
 
-- nimsuggest can crash (SIGSEGV) when asked about a file in the project's
-  folder or below that the project doesn't import, e.g. `sub/big.nim` with
-  heavy imports while `a.nim` is the project (seen 2026-11-26 with a copy of
-  nimium's sources). The page shows "nimsuggest exited"; the next question
-  restarts it with that file as the project and works. Retrying once
-  automatically, or a different project rule, would change the lifecycle:
-  ask the user first. Parameter hints (`con`) are not built yet.
+- nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
+  project's imports that imports Neel; the trigger is somewhere in
+  `neel/browser.nim`'s code (found 2026-11-26). `suggest.nim` retries such a
+  question once with the file as the project (decided with the user over a
+  narrower project rule, which would restart nimsuggest for every
+  `src/pkg/*.nim`). Worth a minimal repro for Nim's issue tracker.
+  Parameter hints (`con`) are not built yet.
 
 - `nim check` problems live only in the page: a reload empties the list
   until the next save. Renamed or deleted files keep their problems until a

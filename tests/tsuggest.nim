@@ -1,10 +1,11 @@
 ## nimium/suggest: the answer parser and helpers, and real nimsuggest runs
 ## in a temporary workspace (needs `nim` and `nimsuggest`, as installed with
-## Nim). No network, no Neel.
+## Nim). Timeouts and crashes use a fake nimsuggest (tests/fakesuggest.nim,
+## compiled here, so they run on every OS). No network, no Neel.
 ##
 ##   nim r tests/tsuggest.nim
 
-import std/[os, strutils, unittest, times, sequtils]
+import std/[os, osproc, strutils, unittest, times, sequtils]
 import ../src/nimium/[suggest, files]
 
 suite "parsing":
@@ -109,6 +110,26 @@ proc greet*(o: Obj): string = "hi " & o.name
 var o = Obj()
 echo o.count
 """)
+
+# A fake nimsuggest (tests/fakesuggest.nim), compiled once on first use and
+# copied under the names that pick its behavior.
+let fakeDir = ws / "fake"
+
+proc fake(mode: string): string =
+  result = fakeDir / addFileExt(mode, ExeExt)
+  if fileExists(result): return
+  let built = fakeDir / addFileExt("answers", ExeExt)
+  if not fileExists(built):
+    createDir(fakeDir)
+    let (output, code) = execCmdEx("nim c --hints:off --verbosity:0 -o:" & quoteShell(built) &
+      " " & quoteShell(currentSourcePath.parentDir / "fakesuggest.nim"))
+    doAssert code == 0, output
+  if mode != "answers": copyFileWithPermissions(built, result)
+
+proc fakeStarts(): int =
+  ## How often a fake has started so far.
+  if fileExists(fakeDir / "starts.log"):
+    result = readFile(fakeDir / "starts.log").splitLines.countIt(it == "start")
 
 proc waitFor(cond: proc (): bool; ms = 3000): bool =
   let deadline = epochTime() + ms / 1000
@@ -237,13 +258,33 @@ suite "nimsuggest":
     check r.status == "error"
     expect PathError:
       discard askIn(ws, "../x.nim", "def", 1, 1)
-    when not defined(windows):
-      let fake = ws / "silent.sh"
-      writeFile(fake, "#!/bin/sh\nexec sleep 30\n")
-      setFilePermissions(fake, {fpUserRead, fpUserWrite, fpUserExec})
-      let t = askIn(ws, "b.nim", "def", 1, 6,
-                    opts = SuggestOptions(nimsuggestPath: fake, startMs: 500))
-      check t.status == "timeout"
-      check suggestPid() == 0
+    let t = askIn(ws, "b.nim", "def", 1, 6,
+                  opts = SuggestOptions(nimsuggestPath: fake("silent"), startMs: 500))
+    check t.status == "timeout"
+    check suggestPid() == 0
+
+  test "a crash on a file outside the project asks once more with that file":
+    # `answers` crashes, like nimsuggest on `sug` for some files outside its
+    # project, when asked about any file but its project.
+    let opts = SuggestOptions(nimsuggestPath: fake("answers"))
+    let before = fakeStarts()
+    check askIn(ws, "a.nim", "sug", 1, 1, opts = opts).status == "done"
+    check fakeStarts() == before + 1
+    # other/d.nim is below a.nim's folder, so it goes to a.nim's process,
+    # which crashes; the retry starts one with d.nim as the project.
+    let r = askIn(ws, "other/d.nim", "sug", 1, 1, opts = opts)
+    check r.status == "done"
+    check r.suggestions.len == 1 and r.suggestions[0].path == "other/d.nim"
+    check fakeStarts() == before + 2
+    check suggestPid() != 0
+    # The next question about it stays with that process.
+    check askIn(ws, "other/d.nim", "sug", 2, 1, opts = opts).status == "done"
+    check fakeStarts() == before + 2
+    # A crash on the project itself is reported, not retried.
+    resetSuggest()
+    let e = askIn(ws, "b.nim", "sug", 1, 1,
+                  opts = SuggestOptions(nimsuggestPath: fake("crashes")))
+    check e.status == "error" and e.message.startsWith("nimsuggest exited")
+    check fakeStarts() == before + 3
 
 removeDir(ws)

@@ -20,6 +20,13 @@
 ## - the process exited, or `stopSuggest` was called (shutdown).
 ## The next question just starts it again: nimsuggest holds no state we need.
 ##
+## Crashes. nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside
+## the project's imports that imports Neel (something in `neel/browser.nim`;
+## `def` on the same file works, and so do other packages; found 2026-11-26).
+## Whatever the cause, when the process exits during a question about a file
+## that isn't the project, `askAt` asks once more with that file as the
+## project (a new process, so one more startup).
+##
 ## Project. nimsuggest compiles one project file and its imports. The project
 ## is the file asked about; it stays while later questions are about files in
 ## that file's folder or below, or outside the workspace (stdlib, nimble
@@ -185,7 +192,9 @@ proc commandLine*(command, file, dirty: string; line, col: int): string =
   if dirty.len > 0: result.add ";\"" & dirty & "\""
   result.add ":" & $line & ":" & $max(0, col - 1)
 
-const Placeholder = "discard "
+const
+  Placeholder = "discard "
+  ExitedMsg = "nimsuggest exited"
 
 proc blankStatementAt*(text: string; line, col: int): bool =
   ## Whether a 1-based line and byte column is on a blank line where a
@@ -462,7 +471,7 @@ proc ownerLoop(o: ptr Owner) {.thread.} =
         stopProcess(p)
         o.pid.store(0)
         answer(SuggestResult(status: "error",
-          message: "nimsuggest exited" & (if tail.len > 0: ":\n" & tail else: "")))
+          message: ExitedMsg & (if tail.len > 0: ":\n" & tail else: "")))
       lastUsed = epochTime()
     except CatchableError, OSError:
       let e = getCurrentException()
@@ -558,7 +567,14 @@ proc askAt(command, file, root: string; line, col: int; text: string; dirty: boo
       let realRoot = try: realPath(absRoot) except OSError: absRoot
       project = chooseProject(if running: lastProject else: "", file, realRoot)
       lastProject = project
-  ask(command, file, project, root, line, col, text, dirty, opts)
+  result = ask(command, file, project, root, line, col, text, dirty, opts)
+  # The process crashed on a file outside its project ("Crashes" above):
+  # once more with the file as the project.
+  if result.status == "error" and result.message.startsWith(ExitedMsg) and
+      not samePath(project, file):
+    {.cast(gcsafe).}:
+      withLock ownerLock: lastProject = file
+    result = ask(command, file, file, root, line, col, text, dirty, opts)
 
 proc askIn*(root, rel, command: string; line, col: int; text = ""; dirty = false;
             opts = SuggestOptions()): SuggestResult {.gcsafe.} =
