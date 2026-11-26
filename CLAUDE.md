@@ -171,16 +171,18 @@ steps 2 to 5, discuss with the user before starting.
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 
+- **Next time on Windows:** run `nim r tests/tsuggest.nim` and try the
+  definition popup once (so far only tested on macOS).
+
 - `nim check` problems live only in the page: a reload empties the list
   until the next save. Renamed or deleted files keep their problems until a
   check replaces them. Files Claude changes through Bash are not checked
   (only Edit/Write/MultiEdit/NotebookEdit report paths).
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved
-  edits in other open files. The definition popup and `tsuggest` were only
-  run on macOS; on Windows, run `nim r tests/tsuggest.nim` once (the
-  `K32GetProcessMemoryInfo` memory check, quoted `C:` paths, and finding the
-  real nimsuggest behind choosenim's shims through `nim dump`).
+  edits in other open files. Windows-only parts of `suggest.nim`, untested
+  so far: the `K32GetProcessMemoryInfo` memory check, quoted `C:` paths, and
+  finding the real nimsuggest behind choosenim's shims through `nim dump`.
   `nim check` still starts `nim` from PATH, which may be a choosenim shim
   there; whether killing a cancelled check leaves the real `nim` running is
   unchecked.
