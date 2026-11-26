@@ -17,6 +17,13 @@
 //                                 and the tree refreshed.
 // The same check runs when the window gets focus.
 //
+// Problems from `nim check` (problems.js) come in through
+// `nimiumEditor.setProblems(path, problems)` and are drawn with CodeMirror's
+// lint extension: underlines, gutter marks, the message on hover. They are
+// kept per path, so a file opened later gets its marks too. Edits move the
+// marks along; only the next check replaces them. After a save the editor
+// fires `nimium:file-saved` {path} (workspace-relative), which starts a check.
+//
 // The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
 // `nimium:stopped` once the user agreed to shut down, which turns off the
 // unsaved-changes warning on unload.
@@ -29,7 +36,7 @@ import {
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
   indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
   bracketMatching, searchKeymap, highlightSelectionMatches, closeBrackets,
-  closeBracketsKeymap, tags as t,
+  closeBracketsKeymap, setDiagnostics, lintGutter, tags as t,
 } from "./vendor/codemirror.js";
 import { nimLanguage } from "./nim-mode.js";
 
@@ -106,7 +113,26 @@ const theme = EditorView.theme({
   },
   ".cm-button": { backgroundImage: "none", backgroundColor: "var(--bg-input)", border: "1px solid var(--border)" },
   ".cm-tooltip": { backgroundColor: "var(--bg-raised)", border: "1px solid var(--border)" },
+  // nim check problems (see setProblems). The squiggles are SVG images, which
+  // cannot read CSS variables: the colors repeat --error and --warning.
+  ".cm-lintRange-error": { backgroundImage: squiggle("#e5727a") },
+  ".cm-lintRange-warning": { backgroundImage: squiggle("#d9a943") },
+  ".cm-tooltip-lint": { maxWidth: "min(640px, 80vw)", maxHeight: "320px", overflow: "auto" },
+  ".cm-diagnostic": { fontFamily: "var(--mono)", fontSize: "12px", padding: "4px 8px 4px 10px" },
+  ".cm-diagnostic-error": { borderLeft: "4px solid var(--error)" },
+  ".cm-diagnostic-warning": { borderLeft: "4px solid var(--warning)" },
+  ".cm-diagnosticSource": { display: "none" },
+  ".cm-lint-marker": { width: "0.9em", height: "0.9em" },
+  ".cm-gutter-lint": { width: "1.1em" },
+  ".cm-gutter-lint .cm-gutterElement": { padding: "0 0 0 4px" },
 }, { dark: true });
+
+// The wavy underline CodeMirror's lint theme uses, in our colors.
+function squiggle(color) {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="3">' +
+    `<path d="m0 2.5 l2 -1.5 l1 0 l2 1.5 l1 0" stroke="${color}" fill="none" stroke-width=".8"/></svg>`;
+  return `url('data:image/svg+xml;base64,${btoa(svg)}')`;
+}
 
 const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--syn-keyword)" },
@@ -146,6 +172,8 @@ class Doc {
     this.recheck = false;     // ... and another was asked for meanwhile
     this.missing = false;     // deleted on disk (reported once)
     this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path) });
+    const known = problemsFor(path);
+    if (known.length) this.state = this.state.update(setDiagnostics(this.state, toDiagnostics(this.state, known))).state;
     this.savedDoc = this.state.doc;
     this.dirty = false;
 
@@ -210,6 +238,7 @@ class Doc {
       this.savedDoc = state.doc;
       this.setDirty(!this.currentState.doc.eq(this.savedDoc));
       notice(`Saved ${this.path}`);
+      document.dispatchEvent(new CustomEvent("nimium:file-saved", { detail: { path: this.path } }));
     } catch (e) {
       notice(`Could not save ${this.path}: ${e.message}`, true);
     } finally {
@@ -220,6 +249,7 @@ class Doc {
 
 function extensionsFor(path) {
   return [
+    lintGutter(),
     lineNumbers(),
     highlightActiveLineGutter(),
     highlightSpecialChars(),
@@ -350,6 +380,83 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
+
+// --- problems (nim check) ----------------------------------------------------------
+
+const problemsByPath = new Map();   // path -> problems from problems.js
+
+function problemsFor(path) {
+  if (problemsByPath.has(path)) return problemsByPath.get(path);
+  if (!winPaths()) return [];
+  const lower = path.toLowerCase();
+  for (const [p, list] of problemsByPath) if (p.toLowerCase() === lower) return list;
+  return [];
+}
+
+// Index into `text` of nim's column `col` (1-based, counting UTF-8 bytes).
+function byteColumn(text, col) {
+  let bytes = 0, i = 0;
+  while (i < text.length && bytes < col - 1) {
+    const cp = text.codePointAt(i);
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return i;
+}
+
+// Document offset of a 1-based line and nim column, clamped to the document.
+function offsetOf(state, line, col) {
+  const l = state.doc.line(Math.min(Math.max(line, 1), state.doc.lines));
+  return l.from + byteColumn(l.text, col);
+}
+
+// The range to underline for a problem nim reports at `pos`. Nim points at
+// one spot: the word there (or just before it, as for the `(` of a call),
+// the string literal starting there, the name after a `.` (dotted calls),
+// else one character.
+function problemRange(state, pos) {
+  const line = state.doc.lineAt(pos);
+  const word = state.wordAt(pos);
+  if (word) return word;
+  const text = line.text, i = pos - line.from;
+  if (text[i] === '"') {
+    for (let j = i + 1; j < text.length; j++) {
+      if (text[j] === "\\") j++;
+      else if (text[j] === '"') return { from: pos, to: line.from + j + 1 };
+    }
+  }
+  if (text[i] === ".") {
+    const next = state.wordAt(pos + 1);
+    if (next && next.from === pos + 1) return next;
+  }
+  return { from: pos, to: Math.min(line.to, pos + 1) };
+}
+
+// CodeMirror diagnostics for nim check problems.
+function toDiagnostics(state, problems) {
+  return problems.map((p) => ({
+    ...problemRange(state, offsetOf(state, p.line, p.col)),
+    severity: p.severity === "error" ? "error" : "warning",
+    message: p.message, source: "nim check",
+  }));
+}
+
+// Replaces the problems shown for `path` (workspace-relative).
+function setProblems(path, problems) {
+  if (problems.length) problemsByPath.set(path, problems);
+  else problemsByPath.delete(path);
+  const doc = findDoc(path);
+  if (doc) doc.apply(setDiagnostics(doc.currentState, toDiagnostics(doc.currentState, problems)));
+}
+
+// Opens `path` with the cursor at a 1-based line and nim column.
+async function reveal(path, line, col = 1) {
+  const doc = await openFile(findDoc(path)?.path ?? path);
+  if (!doc || doc !== active) return;
+  const pos = offsetOf(view.state, line, col);
+  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  view.focus();
+}
 
 // --- file tree ---------------------------------------------------------------------
 
@@ -814,5 +921,8 @@ function unsavedPaths() {
   return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.path);
 }
 
-// For other parts of the page (app.js: clickable paths in chat; power.js).
-window.nimiumEditor = { openFile, refreshTree, syncWithDisk, unsavedPaths };
+// For other parts of the page (app.js: clickable paths in chat; power.js;
+// problems.js).
+window.nimiumEditor = {
+  openFile, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
+};

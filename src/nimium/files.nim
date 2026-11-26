@@ -136,7 +136,7 @@ proc mib(size: int64): string =
   let s = formatFloat(size.float / (1024 * 1024), ffDecimal, 1)
   (if s.endsWith(".0"): s[0 ..< ^2] else: s) & " MiB"
 
-proc relOf(root, rel: string): string =
+proc relOf*(root, rel: string): string =
   ## `rel` normalized: `/`-separated, no `.` / `..` parts, "" for the root.
   let absRoot = normalizedPath(absolutePath(root))
   let joined = normalizedPath(absRoot / rel.replace('\\', '/'))

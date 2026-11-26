@@ -18,15 +18,18 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
+| `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
+| `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude` and `nimcheck`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
 | `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module) |
-| `src/web/layout.js` | Splitters between the panels |
+| `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
+| `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance` (offline), `tclaude` (real Claude sessions) |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck` (offline), `tclaude` (real Claude sessions) |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -65,6 +68,11 @@ nim r tests/tfiles.nim                    # one file
   workspace so test chats and `.nimium/` don't land in the repo. If a nimium
   is already running on that folder, the preview's process exits at once and
   nothing listens on its port.
+- macOS, repo under `~/Desktop` or `~/Documents`: a binary built outside the
+  repo (`-o:<scratch>/...`) and started by the preview with the repo as its
+  working directory hangs in `getcwd` (a privacy prompt; `absolutePath`
+  always calls `getCurrentDir`). Start it through `/bin/sh` with
+  `["-c", "cd <scratch> && exec ./nimium-dev ws --port:8791 --no-open"]`.
 
 ## Neel
 
@@ -96,7 +104,9 @@ nim r tests/tfiles.nim                    # one file
   other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
 - The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
   `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
-  `nimium:file-changed` {path} and `nimium:turn-ended`. The power button
+  `nimium:file-changed` {path} and `nimium:turn-ended`. `problems.js` listens
+  to those and to the editor's `nimium:file-saved` {path}, and uses
+  `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
@@ -107,69 +117,49 @@ nim r tests/tfiles.nim                    # one file
 
 ## Product decisions
 
-- **No nimsuggest or language server.** The user finds nimsuggest heavy, and
-  agents write most of the code. Prioritise agent↔editor integration, file
-  management and UX polish. If code intelligence comes up, suggest something
-  lightweight and ask first.
-
-## Discuss first: lightweight code intelligence
-
-Raise this at the start of the next session, before other work. Once
-decided, delete this section: either work on it, or move it to Next up (and
-update Product decisions if nimsuggest is allowed).
-
-- **Why:** the user finds nimsuggest heavy (CPU) in VS Code, but would like
-  some code intelligence if it stays very light.
-- **ned** ([github.com/foxoman/ned](https://github.com/foxoman/ned), a Nim
-  IDE for Termux/Linux; see its `docs/guide/nim.md`) keeps nothing running:
-  - Its own engine (index of files, stdlib, nimble packages) answers
-    completion, hover, go to definition, references, rename, outline. Too
-    big to copy.
-  - Errors while typing: after a pause, `nim check` on the unsaved text via
-    stdin, run in the file's folder (same imports and config); again on save.
-  - nimsuggest is off by default. For what its engine can't answer it runs one
-    nimsuggest for all questions about the lines on screen, then quits. If
-    turned on: one resident process, restarted past 1500 MB.
-  - On Nim 2.4+ it uses `nim nif` (resolved names and types) instead. We're on
-    2.2.12; unverified here.
-- **Measured here** (2026-11-25, Nim 2.2.12 nimsuggest, `--stdin
-  src/nimium.nim`): start plus first answer about 3 s, 2.7 s CPU, peak
-  180 MB; later `def` queries about 0.25 s; idle uses no CPU but keeps the
-  memory. `def` on `jsSend` returned the right Neel location and doc comment.
-- **Why VS Code hogs CPU:** constant queries (completion per keystroke, checks
-  per change, highlighting), several instances, long-lived processes whose
-  memory grows. Idle nimsuggest itself is cheap.
-- **Options:**
-  1. `nim check` errors: on save and after about 1 s pause, one run at a
-     time, a new edit kills the old run, underlines in the editor plus a
-     list. No nimsuggest. Shares error-line parsing with the build/run panel.
-     Check whether Nim 2.2 reads stdin like ned; else use a temp copy.
-  2. nimsuggest on demand: at most one process, started on the first question,
-     project = the file asked about; only explicit questions (Ctrl+click go
-     to definition, maybe hover after a delay), no completion or checks;
-     unsaved text as a dirty file; killed after about 5 min idle or past a
-     memory cap. First question waits about 3 s, later ones about 0.25 s.
-  3. nimsuggest per question: 3 s and full CPU every time. Too slow.
-  4. Copy ned's engine: too much work; agents write most of the code anyway.
-- **Leaning toward:** 1 first, then 2. The user agreed this is likely the
-  direction.
+- **Light code intelligence only, never running in the background.**
+  Nothing runs unless the user asks or saves: no checks while typing, no
+  completion per keystroke, no hover queries. Agents write most of the code,
+  so agent↔editor integration, file management and UX polish come first.
+- **Errors come from `nim check`**, run on save and after each Claude turn
+  for the Nim files it changed, never while typing.
+- **nimsuggest only on demand** (decided 2026-11-26; the user finds a
+  resident nimsuggest heavy, as in VS Code). Only for explicit questions:
+  Cmd/Ctrl+click and Ctrl+Space. At most one process, started on the first
+  question (about 3 s, then about 0.25 s per question; measured 2026-11-25 on
+  Nim 2.2.12: 2.7 s CPU, peak 180 MB), project = the file asked about,
+  unsaved text sent as a dirty file, stopped after about 5 min without a
+  question or past a memory cap, and always on shutdown. No language server.
+- Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
+  Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight).
 
 ## Next up
 
-The plan as of 2026-11-25, in order. Remove an entry when it's done.
+The plan as of 2026-11-26, in order. Remove an entry when it's done. For
+steps 3 to 6, discuss with the user before starting.
 
-1. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
-   file or a chosen project file, output streamed into a bottom panel,
-   `file.nim(12, 5) Error:` lines clickable to open the file at that line.
-2. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
+1. Cmd/Ctrl+click popup (nimsuggest `def`): signature, doc comment, and the
+   definition's location as a link. Definitions outside the workspace open
+   in a read-only view. No find usages (find in files covers it).
+2. Ctrl+Space completion (nimsuggest `sug`), manual only: CodeMirror's
+   `autocompletion` with `activateOnTyping: false`.
+3. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
+4. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
    selection or current file to the chat, tool cards open the file at the
    edited line.
-3. Quick open (Ctrl+P) and find in files (Ctrl+Shift+F).
-4. The open ends below.
+5. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+   file or a chosen project file, output in a bottom panel, error lines
+   clickable (reuse `parseMessages` in `nimcheck.nim`).
+6. The open ends below.
 
 ## Open ends
 
-Known gaps as of 2026-11-25. Remove an entry when it's fixed.
+Known gaps as of 2026-11-26. Remove an entry when it's fixed.
+
+- `nim check` problems live only in the page: a reload empties the list
+  until the next save. Renamed or deleted files keep their problems until a
+  check replaces them. Files Claude changes through Bash are not checked
+  (only Edit/Write/MultiEdit/NotebookEdit report paths).
 
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. nimium

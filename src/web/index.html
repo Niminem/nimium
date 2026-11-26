@@ -43,8 +43,23 @@
         <p id="workspace"></p>
         <p class="muted">Open a file from the tree. <span class="mod-key">Ctrl</span>+S saves. Chat with Claude on the right.</p>
       </div>
+      <div id="split-problems" class="splitter splitter-h" role="separator" aria-orientation="horizontal"
+           aria-label="Resize the problems panel" tabindex="0" hidden></div>
+      <section id="problems" aria-label="Problems" hidden>
+        <header class="problems-head">
+          <span class="problems-title">Problems</span>
+          <span id="problems-counts" class="muted"></span>
+          <button id="problems-close" class="icon" title="Hide problems" aria-label="Hide problems">×</button>
+        </header>
+        <div id="problems-list"></div>
+      </section>
       <div id="notice" role="status" hidden></div>
       <footer id="statusbar">
+        <button id="sb-problems" type="button" aria-controls="problems" aria-expanded="false">
+          <span class="sb-icon-err" aria-hidden="true">✕</span><span class="sb-errors">0</span>
+          <span class="sb-icon-warn" aria-hidden="true">⚠</span><span class="sb-warnings">0</span>
+        </button>
+        <span id="sb-checking" class="muted" hidden></span>
         <span id="sb-path"></span>
         <span id="sb-info" class="muted"></span>
       </footer>
@@ -112,5 +127,6 @@
   <script type="module" src="/editor.js"></script>
   <script type="module" src="/layout.js"></script>
   <script type="module" src="/power.js"></script>
+  <script type="module" src="/problems.js"></script>
 </body>
 </html>

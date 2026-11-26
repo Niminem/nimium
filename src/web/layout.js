@@ -10,12 +10,18 @@
 //
 // Drag a splitter, or focus it and use the arrow keys (Shift: bigger steps).
 // Double-click resets it.
+//
+// The problems panel (problems.js) sits under the editor. Whether it is open
+// and its height are kept in layout.json too; `nimiumLayout.toggleProblems()`
+// opens or closes it, and its splitter works like the others, vertically.
 
 const DEFAULTS = { filesWidth: 240, chatWidth: 440 };
 const MIN = { files: 160, chat: 300, editor: 320 };
+const PROBLEMS = { height: 180, min: 72, editorMin: 120 };
 
 const css = document.documentElement.style;
 const widths = { ...DEFAULTS };
+const problems = { open: false, height: PROBLEMS.height };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
 
@@ -36,8 +42,68 @@ function apply() {
 }
 
 function save() {
-  neel.saveLayout.send({ filesWidth: Math.round(widths.filesWidth), chatWidth: Math.round(widths.chatWidth) });
+  neel.saveLayout.send({
+    filesWidth: Math.round(widths.filesWidth), chatWidth: Math.round(widths.chatWidth),
+    problemsHeight: Math.round(problems.height), problemsOpen: problems.open,
+  });
 }
+
+// --- problems panel ---
+
+const panel = document.getElementById("problems");
+const panelSplit = document.getElementById("split-problems");
+
+// The panel height that fits the editor column right now.
+function problemsFitted() {
+  const docs = document.getElementById("docs").clientHeight;
+  return clamp(problems.height, PROBLEMS.min, Math.max(PROBLEMS.min, docs - PROBLEMS.editorMin - 60));
+}
+
+function applyProblems() {
+  panel.hidden = !problems.open;
+  panelSplit.hidden = !problems.open;
+  document.getElementById("sb-problems").setAttribute("aria-expanded", String(problems.open));
+  const h = problemsFitted();
+  css.setProperty("--problems-height", `${h}px`);
+  panelSplit.setAttribute("aria-valuenow", String(Math.round(h)));
+}
+
+function toggleProblems(open = !problems.open) {
+  problems.open = open;
+  applyProblems();
+  save();
+}
+
+panelSplit.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  panelSplit.setPointerCapture(e.pointerId);
+  document.body.classList.add("resizing-v");
+  const bottom = panel.getBoundingClientRect().bottom;
+  const move = (ev) => { problems.height = bottom - ev.clientY; applyProblems(); problems.height = problemsFitted(); };
+  const up = () => {
+    panelSplit.removeEventListener("pointermove", move);
+    panelSplit.removeEventListener("pointerup", up);
+    panelSplit.removeEventListener("pointercancel", up);
+    document.body.classList.remove("resizing-v");
+    save();
+  };
+  panelSplit.addEventListener("pointermove", move);
+  panelSplit.addEventListener("pointerup", up);
+  panelSplit.addEventListener("pointercancel", up);
+});
+panelSplit.addEventListener("dblclick", () => { problems.height = PROBLEMS.height; applyProblems(); save(); });
+panelSplit.addEventListener("keydown", (e) => {
+  const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  problems.height = problemsFitted() + dir * (e.shiftKey ? 64 : 16);
+  applyProblems();
+  problems.height = problemsFitted();
+  save();
+});
+
+window.nimiumLayout = { toggleProblems };
 
 // `key` is the width a splitter controls; `fromPointer(x)` turns the
 // pointer's x position into that width.
@@ -87,8 +153,9 @@ function splitter(id, key, fromPointer, grows) {
 splitter("split-files", "filesWidth", (x) => x, 1);
 splitter("split-chat", "chatWidth", (x) => window.innerWidth - x, -1);
 
-window.addEventListener("resize", apply);
+window.addEventListener("resize", () => { apply(); applyProblems(); });
 apply();
+applyProblems();
 
 (async () => {
   try {
@@ -96,6 +163,9 @@ apply();
     for (const key of Object.keys(DEFAULTS)) {
       if (typeof saved?.[key] === "number" && saved[key] > 0) widths[key] = saved[key];
     }
+    if (typeof saved?.problemsHeight === "number" && saved.problemsHeight > 0) problems.height = saved.problemsHeight;
+    if (typeof saved?.problemsOpen === "boolean") problems.open = saved.problemsOpen;
   } catch (_) { /* keep the defaults */ }
   apply();
+  applyProblems();
 })();

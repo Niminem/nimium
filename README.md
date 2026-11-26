@@ -45,10 +45,16 @@ A file tree (create, rename, delete to the Recycle Bin or Trash) and CodeMirror 
 with Nim highlighting. Ctrl+S (Cmd+S on macOS) saves. Files that Claude edits reload in their
 tabs.
 
+Saving a `.nim` file runs `nim check` on it (`src/nimium/nimcheck.nim`), and
+so does the end of a Claude turn for the `.nim` files Claude changed. Errors
+are underlined in red and warnings in yellow, with the message on hover. The
+counts in the status bar open a problems list, where a click opens the file at
+the line. Nothing runs while you type.
+
 ## Tests
 
 ```
-nimble test         # the offline tests: tfiles, thistory, tinstance
+nimble test         # the offline tests: tfiles, thistory, tinstance, tnimcheck
 nimble testclaude   # tclaude: drives real Claude sessions (on Haiku, a few cents)
 ```
 

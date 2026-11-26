@@ -3,7 +3,7 @@
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 
-const pkgs = ["state", "view", "commands", "language", "search", "autocomplete"];
+const pkgs = ["state", "view", "commands", "language", "search", "autocomplete", "lint"];
 const versions = pkgs.map((p) => {
   const v = JSON.parse(readFileSync(`node_modules/@codemirror/${p}/package.json`, "utf8")).version;
   return `@codemirror/${p}@${v}`;

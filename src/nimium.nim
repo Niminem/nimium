@@ -26,7 +26,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history, instance]
+import nimium/[claude, files, history, instance, nimcheck]
 
 const
   DefaultPort = 8765
@@ -119,6 +119,14 @@ proc trashEntry(relPath: string) {.expose.} =
   ## Moves a file or folder to the Recycle Bin (Windows) or Trash (macOS).
   trashIn(root(), relPath)
 
+# --- nim check (see nimium/nimcheck) --------------------------------------------------
+
+proc nimCheck(relPath: string): CheckResult {.expose.} =
+  ## `nim check` on a workspace .nim file. Problems come with
+  ## workspace-relative paths; "cancelled" when a newer check of the same
+  ## file started.
+  checkIn(root(), relPath)
+
 # --- chat ----------------------------------------------------------------------------
 
 proc claudeStart(sessionId = ""; resume = false; model = ""): string {.expose.} =
@@ -168,7 +176,8 @@ proc chatTranscript(sessionId: string): JsonNode {.expose.} =
 
 proc quitNimium() {.expose.} =
   ## The power button. `startApp` returns and `main` stops every chat
-  ## (interrupt, then kill after a grace period). The page asks first.
+  ## (interrupt, then kill after a grace period) and every `nim check`.
+  ## The page asks first.
   quitApp()
 
 proc portFree(port: int): bool =
@@ -274,6 +283,7 @@ proc main() =
     startApp(webDir = "web", serve = true, port = port,
              maxMessageSize = 48 * 1024 * 1024)
   finally:
+    stopChecks()
     stopAll()
 
 when isMainModule:

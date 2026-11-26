@@ -21,4 +21,7 @@ export {
 export {
   closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
 } from "@codemirror/autocomplete";
+export {
+  setDiagnostics, lintGutter, forEachDiagnostic,
+} from "@codemirror/lint";
 export { tags, Tag } from "@lezer/highlight";

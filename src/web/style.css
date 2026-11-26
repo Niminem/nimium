@@ -9,6 +9,7 @@
   --accent-text: #16181d;
   --ok: #6cc788;
   --error: #e5727a;
+  --warning: #d9a943;      /* editor.js repeats --error and --warning in its squiggles */
   --tool: #8fb3e8;
   --radius: 6px;
   /* editor */
@@ -260,8 +261,8 @@ button.icon svg {
 
 #statusbar {
   display: flex;
+  align-items: center;
   gap: 16px;
-  justify-content: space-between;
   padding: 2px 12px;
   border-top: 1px solid var(--border);
   background: var(--bg-raised);
@@ -269,7 +270,83 @@ button.icon svg {
   min-height: 24px;
   white-space: pre;
 }
-#sb-path { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; }
+#sb-path { flex: 1; min-width: 0; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; }
+#sb-checking[hidden] { display: none; }
+
+/* nim check counts; toggles the problems panel (problems.js). */
+#sb-problems {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+#sb-problems:hover { background: var(--bg-input); color: var(--text); }
+#sb-problems .sb-icon-warn { margin-left: 6px; }
+#sb-problems.has-errors .sb-icon-err, #sb-problems.has-errors .sb-errors { color: var(--error); }
+#sb-problems.has-warnings .sb-icon-warn, #sb-problems.has-warnings .sb-warnings { color: var(--warning); }
+
+/* --- problems panel (problems.js; height and open state: layout.js) --- */
+#problems {
+  flex: none;
+  height: var(--problems-height, 180px);
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+  min-height: 0;
+}
+#problems[hidden] { display: none; }
+.problems-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 0 4px 0 12px;
+  font-size: 12px;
+}
+.problems-title {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+#problems-counts { flex: 1; }
+#problems-close { font-size: 16px; line-height: 1; }
+#problems-list { flex: 1; min-height: 0; overflow: auto; padding-bottom: 4px; font-size: 13px; }
+.problems-empty { margin: 4px 12px; font-size: 12px; }
+.problems-file {
+  display: flex;
+  gap: 8px;
+  padding: 3px 12px 1px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.problems-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problem-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 1px 12px 1px 26px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+.problem-item:hover { background: var(--bg-input); }
+.problem-item:focus-visible { outline-offset: -2px; }
+.problem-icon { flex: none; width: 1em; font-size: 11px; text-align: center; }
+.problem-item.error .problem-icon { color: var(--error); }
+.problem-item.warning .problem-icon { color: var(--warning); }
+.problem-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problem-pos { flex: none; font-family: var(--mono); font-size: 12px; }
 
 #notice {
   position: absolute;
@@ -486,6 +563,18 @@ button.icon svg {
 }
 body.resizing { cursor: col-resize; user-select: none; }
 body.resizing .cm-editor { pointer-events: none; }
+.splitter-h {
+  width: auto;
+  height: 6px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+.splitter-h[hidden] { display: none; }
+.splitter-h:hover, .splitter-h:focus-visible, body.resizing-v .splitter-h:active {
+  background: linear-gradient(to bottom, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+}
+body.resizing-v { cursor: row-resize; user-select: none; }
+body.resizing-v .cm-editor { pointer-events: none; }
 
 /* --- tree context menu --- */
 #tree-menu {
