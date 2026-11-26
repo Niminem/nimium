@@ -32,6 +32,15 @@ suite "parsing":
     check got[0].heading == "let win: Option[Window]"
     check got[0].doc == ""
 
+  test "the prompt in front of a line (nimsuggest on Windows)":
+    check stripPrompt("> def\tskProc\tm.p\r") == "def\tskProc\tm.p"
+    check stripPrompt("> ") == ""
+    check stripPrompt("> > ") == ""
+    check stripPrompt("\r") == ""
+    check stripPrompt("def\tskLet\tm.x") == "def\tskLet\tm.x"
+    var s: Suggestion
+    check parseSuggestion(stripPrompt("> def\tskLet\tm.win\tint\t/a.nim\t46\t8\t\"\"\t100"), s)
+
   test "a sug line: the trailing match kind is ignored":
     var s: Suggestion
     check parseSuggestion("sug\tskMacro\texpose.expose\tmacro (def: untyped): untyped\t" &
@@ -68,12 +77,14 @@ suite "parsing":
       discard commandLine("def", "/ws/a\"b.nim", "", 1, 1)
 
   test "the project stays for its folder and for files outside the workspace":
-    let ws = "/ws"
-    check chooseProject("", "/ws/src/a.nim", ws) == "/ws/src/a.nim"
-    check chooseProject("/ws/src/a.nim", "/ws/src/sub/b.nim", ws) == "/ws/src/a.nim"
-    check chooseProject("/ws/src/a.nim", "/nim/lib/system.nim", ws) == "/ws/src/a.nim"
-    check chooseProject("/ws/src/a.nim", "/ws/tests/t.nim", ws) == "/ws/tests/t.nim"
-    check chooseProject("/ws/src/sub/b.nim", "/ws/src/a.nim", ws) == "/ws/src/a.nim"
+    # Normalized like the real paths (`\` on Windows), as `parentDir` returns them.
+    proc n(p: string): string = normalizedPath(p)
+    let ws = n"/ws"
+    check chooseProject("", n"/ws/src/a.nim", ws) == n"/ws/src/a.nim"
+    check chooseProject(n"/ws/src/a.nim", n"/ws/src/sub/b.nim", ws) == n"/ws/src/a.nim"
+    check chooseProject(n"/ws/src/a.nim", n"/nim/lib/system.nim", ws) == n"/ws/src/a.nim"
+    check chooseProject(n"/ws/src/a.nim", n"/ws/tests/t.nim", ws) == n"/ws/tests/t.nim"
+    check chooseProject(n"/ws/src/sub/b.nim", n"/ws/src/a.nim", ws) == n"/ws/src/a.nim"
 
   test "display names":
     check displayName("/nim/lib/pure/strutils.nim", "/nim/lib") == "lib/pure/strutils.nim"

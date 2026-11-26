@@ -182,8 +182,9 @@ Discuss each step with the user before starting it.
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 
-- **Next time on Windows:** run `nim r tests/tsuggest.nim` and try the
-  definition popup and Ctrl+Space once (so far only tested on macOS).
+- **Next time on Windows:** try the definition popup and Ctrl+Space once in
+  the browser (`tsuggest` passes on Windows since 2026-11-26; the UI was
+  only tried on macOS).
 
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in
@@ -202,10 +203,8 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   edits in other open files. `sug` on a blank line needs a workaround
   (`blankStatementAt` in `suggest.nim`). nimsuggest leaves out locals and
   parameters in some places, with or without it: after `let x =`, or with
-  the cursor at the start of a word. Windows-only parts of `suggest.nim`, untested
-  so far: the `K32GetProcessMemoryInfo` memory check, quoted `C:` paths, and
-  finding the real nimsuggest behind choosenim's shims through `nim dump`.
-  `nim check` still starts `nim` from PATH, which may be a choosenim shim
+  the cursor at the start of a word. On Windows nimsuggest writes a `> `
+  prompt before each answer (`stripPrompt` in `suggest.nim`). `nim check` still starts `nim` from PATH, which may be a choosenim shim
   there; whether killing a cancelled check leaves the real `nim` running is
   unchecked.
 

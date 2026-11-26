@@ -54,6 +54,13 @@
 ## Only lines with a known section and enough fields count; anything else
 ## (banner, stray compiler output) is skipped.
 ##
+## On Windows (verified 2026-11-26, Windows 11, the same 2.2.12) the banner
+## has two more lines ("type 'debug' ...", "type 'terse' ...") and nimsuggest
+## writes a `> ` prompt before reading each command. The prompt lands in
+## front of the next answer's first line, so an empty answer arrives as
+## `> ` + newline. `stripPrompt` drops it from every line; answer lines start
+## with a section name, so nothing real is lost.
+##
 ## `sug` answers (completion) have the same line format; nimsuggest filters
 ## them by the identifier at the position (prefix, also substring and
 ## abbreviation matches) and appends a tenth field with the match kind
@@ -177,6 +184,13 @@ proc parseSuggestion*(line: string; s: var Suggestion): bool =
                  line: ln, col: col + 1, doc: unquoteDoc(f[7]), quality: quality)
   s.heading = formatHeading(s.kind, s.name, s.signature)
   true
+
+proc stripPrompt*(line: string): string =
+  ## One output line without its `\r` and the `> ` prompts in front of it
+  ## (see "Wire format"): "" means the answer ended.
+  result = line.strip(leading = false, chars = {'\r'})
+  while result.startsWith(">"):
+    result = result[1 .. ^1].strip(trailing = false, chars = {' '})
 
 proc parseAnswer*(lines: openArray[string]): seq[Suggestion] =
   for l in lines:
@@ -360,7 +374,7 @@ proc readAnswer(p: Process; timeoutMs: int; lines: var seq[string]): string =
     buf.add data
     var nl = buf.find('\n')
     while nl >= 0:
-      let line = buf[0 ..< nl].strip(leading = false, chars = {'\r'})
+      let line = stripPrompt(buf[0 ..< nl])
       buf = buf[nl + 1 .. ^1]
       if line.len == 0: return ""
       lines.add line

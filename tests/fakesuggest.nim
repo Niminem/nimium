@@ -24,7 +24,13 @@ proc crash() =
   stdout.flushFile()
   quit 1
 
+proc prompt() =
+  ## Like nimsuggest on Windows: a `> ` before reading each command.
+  stdout.write "> "
+  stdout.flushFile()
+
 var cmd: string
+prompt()
 while stdin.readLine(cmd):
   cmd = cmd.strip(leading = false, chars = {'\r'})
   if cmd == "quit": quit 0
@@ -37,4 +43,4 @@ while stdin.readLine(cmd):
     let file = if q1 >= 0 and q2 > q1: cmd[q1 + 1 ..< q2] else: ""
     if file != project: crash()
     stdout.write "sug\tskProc\tm.fake\tproc ()\t" & file & "\t1\t5\t\"\"\t100\n\n"
-    stdout.flushFile()
+  prompt()
