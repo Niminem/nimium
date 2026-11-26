@@ -26,7 +26,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history, instance, nimcheck]
+import nimium/[claude, files, history, instance, nimcheck, suggest]
 
 const
   DefaultPort = 8765
@@ -127,6 +127,34 @@ proc nimCheck(relPath: string): CheckResult {.expose.} =
   ## file started.
   checkIn(root(), relPath)
 
+# --- nimsuggest (see nimium/suggest) ------------------------------------------------
+# `path` is workspace-relative, or the absolute path of a file outside the
+# workspace that an earlier answer pointed to (the read-only tabs).
+
+proc nimSuggest(command, path: string; line, col: int; text = ""; dirty = false): SuggestResult {.expose.} =
+  ## nimsuggest's `command` ("def"; "sug" and "con" for completion) at a
+  ## 1-based line and byte column. With `dirty`, `text` stands in for the
+  ## file on disk.
+  if command notin ["def", "sug", "con"]:
+    return SuggestResult(status: "error", message: "unknown command: " & command)
+  if path.isAbsolute: askExternal(root(), path, command, line, col, text, dirty)
+  else: askIn(root(), path, command, line, col, text, dirty)
+
+proc pointedTo(path: string): string =
+  if not isPointedTo(path):
+    raise newException(PathError, "not a file nimsuggest pointed to: " & path)
+  path
+
+proc readExternalFile(path: string): TextFile {.expose.} =
+  readTextAt(pointedTo(path))
+
+proc statExternalFile(path: string): FileStat {.expose.} =
+  statAt(pointedTo(path))
+
+proc writeExternalFile(path, text: string; bom = false): FileStat {.expose.} =
+  ## Only after the user unlocked the tab (the page asks first).
+  writeTextAt(pointedTo(path), text, bom)
+
 # --- chat ----------------------------------------------------------------------------
 
 proc claudeStart(sessionId = ""; resume = false; model = ""): string {.expose.} =
@@ -176,7 +204,8 @@ proc chatTranscript(sessionId: string): JsonNode {.expose.} =
 
 proc quitNimium() {.expose.} =
   ## The power button. `startApp` returns and `main` stops every chat
-  ## (interrupt, then kill after a grace period) and every `nim check`.
+  ## (interrupt, then kill after a grace period), every `nim check` and
+  ## nimsuggest.
   ## The page asks first.
   quitApp()
 
@@ -284,6 +313,7 @@ proc main() =
              maxMessageSize = 48 * 1024 * 1024)
   finally:
     stopChecks()
+    stopSuggest()
     stopAll()
 
 when isMainModule:

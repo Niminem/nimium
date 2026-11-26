@@ -6,6 +6,10 @@
 ## outside the root. The procs here take the root as a parameter and touch no
 ## globals, so they are safe on Neel's worker threads and testable without
 ## Neel; `src/nimium.nim` wraps them as `{.expose.}` procs.
+##
+## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
+## with no workspace check. They are only for files outside the workspace
+## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
 
 import std/[os, strutils, algorithm, times, unicode]
 
@@ -177,8 +181,8 @@ proc listDirIn*(root, rel: string): seq[DirEntry] =
     if result == 0: result = cmpIgnoreCase(a.name, b.name)
     if result == 0: result = cmp(a.name, b.name))
 
-proc statIn*(root, rel: string): FileStat =
-  let path = resolveInside(root, rel)
+proc statAt*(path: string): FileStat =
+  ## `statIn` for an absolute path (no workspace check; see `suggest.nim`).
   if not (fileExists(path) or dirExists(path)): return
   result.exists = true
   result.isDir = dirExists(path)
@@ -186,22 +190,24 @@ proc statIn*(root, rel: string): FileStat =
   result.size = info.size
   result.mtime = info.lastWriteTime.toUnixFloat
 
-proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
-  ## A UTF-8 text file. Raises `TooLargeError` above `maxSize` bytes and
-  ## `BinaryFileError` for NUL bytes or invalid UTF-8.
-  let path = resolveInside(root, rel)
-  if dirExists(path): raise newException(IOError, "is a folder: " & rel)
-  if not fileExists(path): raise newException(IOError, "no such file: " & rel)
+proc statIn*(root, rel: string): FileStat =
+  statAt(resolveInside(root, rel))
+
+proc readTextAt*(path: string; label = path; maxSize = MaxTextFileSize): TextFile =
+  ## `readTextIn` for an absolute path, with no workspace check: the caller
+  ## decides which paths are allowed. `label` names the file in errors.
+  if dirExists(path): raise newException(IOError, "is a folder: " & label)
+  if not fileExists(path): raise newException(IOError, "no such file: " & label)
   let info = getFileInfo(path)
   if info.size > maxSize:
-    raise newException(TooLargeError, rel & " is " & mib(info.size) &
+    raise newException(TooLargeError, label & " is " & mib(info.size) &
       ". Files over " & mib(maxSize) & " aren't supported yet.")
   var data = readFile(path)
   if '\0' in data:
-    raise newException(BinaryFileError, rel &
+    raise newException(BinaryFileError, label &
       " looks like a binary file. Only text files can be opened.")
   if validateUtf8(data) >= 0:
-    raise newException(BinaryFileError, rel &
+    raise newException(BinaryFileError, label &
       " is not UTF-8 text. Only UTF-8 files can be opened.")
   result.bom = data.startsWith(Bom)
   if result.bom: data = data[Bom.len .. ^1]
@@ -209,15 +215,23 @@ proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
   result.size = info.size
   result.mtime = info.lastWriteTime.toUnixFloat
 
+proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
+  ## A UTF-8 text file. Raises `TooLargeError` above `maxSize` bytes and
+  ## `BinaryFileError` for NUL bytes or invalid UTF-8.
+  readTextAt(resolveInside(root, rel), rel, maxSize)
+
+proc writeTextAt*(path, text: string; bom = false; label = path): FileStat =
+  ## `writeTextIn` for an absolute path, with no workspace check.
+  if dirExists(path): raise newException(IOError, "is a folder: " & label)
+  if not dirExists(path.parentDir):
+    raise newException(IOError, "folder does not exist for: " & label)
+  writeFile(path, if bom: Bom & text else: text)
+  statAt(path)
+
 proc writeTextIn*(root, rel, text: string; bom = false): FileStat =
   ## Writes `text` (plus a BOM when `bom`) to an existing folder of the
   ## workspace and returns the file's new stat.
-  let path = resolveInside(root, rel)
-  if dirExists(path): raise newException(IOError, "is a folder: " & rel)
-  if not dirExists(path.parentDir):
-    raise newException(IOError, "folder does not exist for: " & rel)
-  writeFile(path, if bom: Bom & text else: text)
-  statIn(root, rel)
+  writeTextAt(resolveInside(root, rel), text, bom, rel)
 
 # --- create, rename, delete ------------------------------------------------------
 # Every source and destination goes through `resolveEntry` (and so through

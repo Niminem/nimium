@@ -24,6 +24,13 @@
 // marks along; only the next check replaces them. After a save the editor
 // fires `nimium:file-saved` {path} (workspace-relative), which starts a check.
 //
+// Cmd/Ctrl+click and Mod+I show a definition popup (definition.js, backed by
+// nimsuggest). Definitions outside the workspace (stdlib, nimble packages)
+// open in an external tab: keyed by the absolute path, read and written
+// through `readExternalFile` / `writeExternalFile`, which only accept files a
+// nimsuggest answer pointed to. External tabs start read-only; the lock on
+// the tab unlocks them after a confirm. Alt+click adds a cursor.
+//
 // The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
 // `nimium:stopped` once the user agreed to shut down, which turns off the
 // unsaved-changes warning on unload.
@@ -39,6 +46,7 @@ import {
   closeBracketsKeymap, setDiagnostics, lintGutter, tags as t,
 } from "./vendor/codemirror.js";
 import { nimLanguage } from "./nim-mode.js";
+import { definitionExtension, closeDefinition } from "./definition.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -159,10 +167,21 @@ let view = null;
 
 const isNim = (path) => /\.(nim|nims|nimble)$/i.test(path);
 const language = new Compartment();   // swapped when a rename changes the extension
+const readOnly = new Compartment();   // external tabs, until unlocked
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const LOCK_PATHS = {
+  closed: "M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v7h-9z",
+  open: "M4.5 7V5a3.5 3.5 0 0 1 6.9-.8M3.5 7h9v7h-9z",
+};
 
 class Doc {
-  constructor(path, file) {
+  // `external`: {file, display} for a file outside the workspace; `path` is
+  // then its absolute path.
+  constructor(path, file, external = null) {
     this.path = path;
+    this.external = external;
+    this.locked = external !== null;
     this.bom = file.bom;
     this.eol = file.text.includes("\r\n") ? "\r\n" : "\n";
     this.mtime = file.mtime;
@@ -171,7 +190,7 @@ class Doc {
     this.checking = false;    // a disk check is running (see checkDoc)
     this.recheck = false;     // ... and another was asked for meanwhile
     this.missing = false;     // deleted on disk (reported once)
-    this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path) });
+    this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path, this.locked) });
     const known = problemsFor(path);
     if (known.length) this.state = this.state.update(setDiagnostics(this.state, toDiagnostics(this.state, known))).state;
     this.savedDoc = this.state.doc;
@@ -181,6 +200,18 @@ class Doc {
     this.tab.setAttribute("role", "tab");
     this.tab.append(this.nameEl = el("span", "name"), this.closeBtn = el("button", "close", "×"));
     this.closeBtn.title = "Close";
+    if (external) {
+      this.tab.classList.add("external");
+      this.lockBtn = el("button", "lock");
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 16 16");
+      svg.setAttribute("aria-hidden", "true");
+      svg.append(this.lockPath = document.createElementNS(SVG_NS, "path"));
+      this.lockBtn.append(svg);
+      this.lockBtn.addEventListener("click", (e) => { e.stopPropagation(); this.toggleLock(); });
+      this.tab.prepend(this.lockBtn);
+      this.showLock();
+    }
     this.showPath();
     this.closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeDoc(this); });
     this.tab.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
@@ -193,6 +224,36 @@ class Doc {
 
   isDirty() { return !this.currentState.doc.eq(this.savedDoc); }
 
+  // The name to show: workspace path, or the short name of an external file.
+  get label() { return this.external ? this.external.display : this.path; }
+
+  stat() { return this.external ? neel.statExternalFile(this.path) : neel.statFile(this.path); }
+  read() { return this.external ? neel.readExternalFile(this.path) : neel.readTextFile(this.path); }
+  write(text, bom) {
+    return this.external ? neel.writeExternalFile(this.path, text, bom)
+                         : neel.writeTextFile(this.path, text, bom);
+  }
+
+  showLock() {
+    this.lockPath.setAttribute("d", this.locked ? LOCK_PATHS.closed : LOCK_PATHS.open);
+    this.lockBtn.classList.toggle("unlocked", !this.locked);
+    const what = this.locked ? "Read-only (outside the workspace). Click to edit." : "Editable. Click to make read-only again.";
+    this.lockBtn.title = what;
+    this.lockBtn.setAttribute("aria-label", what);
+  }
+
+  toggleLock() {
+    if (this.locked && !confirm(
+        `Edit ${this.external.display}?\n\nIt is outside the workspace:\n${this.path}\n\n` +
+        "Saving changes it for every project that uses it.")) {
+      return;
+    }
+    this.locked = !this.locked;
+    this.apply({ effects: readOnly.reconfigure(EditorState.readOnly.of(this.locked)) });
+    this.showLock();
+    if (this === active) { updateStatus(); view.focus(); }
+  }
+
   // Applies a transaction spec to this doc, in the view if it is shown.
   apply(spec) {
     if (this === active) view.dispatch(spec);
@@ -201,8 +262,8 @@ class Doc {
 
   showPath() {
     this.tab.title = this.path;
-    this.nameEl.textContent = baseName(this.path);
-    this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.path)}`);
+    this.nameEl.textContent = baseName(this.label);
+    this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.label)}`);
   }
 
   // After a rename on disk: new path, title and (maybe) language.
@@ -225,30 +286,46 @@ class Doc {
 
   async save() {
     if (this.saving) return;
+    if (this.locked) {
+      notice(`${this.label} is read-only. Click the lock on its tab to edit it.`);
+      return;
+    }
     const state = this.currentState;
     this.saving = true;
     try {
-      const disk = await neel.statFile(this.path);
+      const disk = await this.stat();
       if (disk.exists && disk.mtime !== this.mtime &&
-          !confirm(`${this.path} changed on disk since it was opened. Overwrite it?`)) {
+          !confirm(`${this.label} changed on disk since it was opened. Overwrite it?`)) {
         return;
       }
-      const stat = await neel.writeTextFile(this.path, state.doc.toJSON().join(this.eol), this.bom);
+      const stat = await this.write(state.doc.toJSON().join(this.eol), this.bom);
       this.mtime = stat.mtime;
       this.savedDoc = state.doc;
       this.setDirty(!this.currentState.doc.eq(this.savedDoc));
-      notice(`Saved ${this.path}`);
-      document.dispatchEvent(new CustomEvent("nimium:file-saved", { detail: { path: this.path } }));
+      notice(`Saved ${this.label}`);
+      if (!this.external) {
+        document.dispatchEvent(new CustomEvent("nimium:file-saved", { detail: { path: this.path } }));
+      }
     } catch (e) {
-      notice(`Could not save ${this.path}: ${e.message}`, true);
+      notice(`Could not save ${this.label}: ${e.message}`, true);
     } finally {
       this.saving = false;
     }
   }
 }
 
-function extensionsFor(path) {
+// For the definition popup: the active doc's path and whether it has unsaved
+// text; null for files nimsuggest can't read.
+const definitionOptions = {
+  context: () => (active && /\.nims?$/i.test(active.path) ? { path: active.path, dirty: active.isDirty() } : null),
+  open: (s) => (s.path ? reveal(s.path, s.line, s.col) : openExternal(s.file, s.display, s.line, s.col)),
+};
+
+function extensionsFor(path, locked = false) {
   return [
+    definitionExtension(definitionOptions),
+    EditorView.clickAddsSelectionRange.of((e) => e.altKey),
+    readOnly.of(EditorState.readOnly.of(locked)),
     lintGutter(),
     lineNumbers(),
     highlightActiveLineGutter(),
@@ -288,6 +365,7 @@ function ensureView() {
 }
 
 function activateDoc(doc) {
+  closeDefinition();
   if (active === doc && doc) { view?.focus(); return; }
   if (active) {
     active.state = view.state;
@@ -330,7 +408,7 @@ async function openFile(path) {
 
 function closeDoc(doc, force = false) {
   if (!force && doc.isDirty() &&
-      !confirm(`${doc.path} has unsaved changes. Close it anyway?`)) {
+      !confirm(`${doc.label} has unsaved changes. Close it anyway?`)) {
     return;
   }
   const paths = [...docs.keys()];
@@ -353,8 +431,10 @@ function updateStatus() {
   const state = view.state;
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
-  $("#sb-path").textContent = active.path + (active.dirty ? " •" : "");
+  $("#sb-path").textContent = active.label + (active.dirty ? " •" : "");
+  $("#sb-path").title = active.external ? active.path : "";
   $("#sb-info").textContent = [
+    ...(active.external ? [active.locked ? "Read-only" : "Editing outside the workspace"] : []),
     `Ln ${line.number}, Col ${head - line.from + 1}`,
     isNim(active.path) ? "Nim" : "Plain text",
     active.eol === "\r\n" ? "CRLF" : "LF",
@@ -451,11 +531,40 @@ function setProblems(path, problems) {
 
 // Opens `path` with the cursor at a 1-based line and nim column.
 async function reveal(path, line, col = 1) {
-  const doc = await openFile(findDoc(path)?.path ?? path);
+  goTo(await openFile(findDoc(path)?.path ?? path), line, col);
+}
+
+function goTo(doc, line, col) {
   if (!doc || doc !== active) return;
   const pos = offsetOf(view.state, line, col);
-  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  view.dispatch({ selection: { anchor: pos } });
   view.focus();
+  // After activateDoc's frame, which restores the tab's old scroll position.
+  requestAnimationFrame(() => {
+    if (doc === active) view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  });
+}
+
+// Opens a file outside the workspace that nimsuggest pointed to, read-only,
+// at a 1-based line and nim column. `display` is its short name.
+async function openExternal(file, display, line, col = 1) {
+  let doc = docs.get(file);
+  if (!doc) {
+    let text;
+    try {
+      text = await neel.readExternalFile(file);
+    } catch (e) {
+      showRefusal(display, e.message);
+      return;
+    }
+    doc = docs.get(file);
+    if (!doc) {
+      doc = new Doc(file, text, { file, display });
+      docs.set(file, doc);
+    }
+  }
+  activateDoc(doc);
+  goTo(doc, line, col);
 }
 
 // --- file tree ---------------------------------------------------------------------
@@ -865,20 +974,20 @@ async function checkDoc(doc) {
     do {
       doc.recheck = false;
       if (doc.saving || docs.get(doc.path) !== doc) return;
-      const stat = await neel.statFile(doc.path);
+      const stat = await doc.stat();
       if (docs.get(doc.path) !== doc) return;
       if (!stat.exists) {
-        if (!doc.missing) notice(`${doc.path} was deleted on disk. ${MOD}+S saves it again.`, true);
+        if (!doc.missing) notice(`${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
         doc.missing = true;
         continue;
       }
       doc.missing = false;
       if (stat.mtime === doc.mtime) continue;
-      const file = await neel.readTextFile(doc.path);
+      const file = await doc.read();
       if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) continue;
       const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
       if (doc.isDirty() && !same && !confirm(
-          `${doc.path} was changed on disk, and it has unsaved changes here.\n\n` +
+          `${doc.label} was changed on disk, and it has unsaved changes here.\n\n` +
           `OK: load the version on disk (${MOD}+Z brings your changes back).\n` +
           "Cancel: keep the editor's version (saving will overwrite the file).")) {
         doc.mtime = file.mtime;   // decided: don't ask again for this version
@@ -887,7 +996,7 @@ async function checkDoc(doc) {
       loadFromDisk(doc, file);
     } while (doc.recheck);
   } catch (e) {
-    notice(`Could not reload ${doc.path}: ${e.message}`, true);
+    notice(`Could not reload ${doc.label}: ${e.message}`, true);
   } finally {
     doc.checking = false;
   }
@@ -918,11 +1027,11 @@ window.addEventListener("focus", syncWithDisk);
 
 // Paths of the open files with unsaved changes (for the power button).
 function unsavedPaths() {
-  return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.path);
+  return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.label);
 }
 
 // For other parts of the page (app.js: clickable paths in chat; power.js;
 // problems.js).
 window.nimiumEditor = {
-  openFile, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
+  openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
 };

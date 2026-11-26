@@ -217,6 +217,28 @@ button.icon svg {
 .doc-tab.dirty .close::before { content: "●"; font-size: 11px; color: var(--accent); }
 .doc-tab.dirty .close:hover { font-size: inherit; }
 .doc-tab.dirty .close:hover::before { content: none; }
+/* files outside the workspace (stdlib, nimble packages), see editor.js */
+.doc-tab.external { padding-left: 4px; }
+.doc-tab.external .name { font-style: italic; }
+.doc-tab .lock {
+  display: flex;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.doc-tab .lock:hover { color: var(--text); background: var(--bg-input); }
+.doc-tab .lock.unlocked { color: var(--warning); }
+.doc-tab .lock svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 #doc-refusal {
   display: flex;
@@ -602,6 +624,53 @@ body.resizing-v .cm-editor { pointer-events: none; }
   text-align: left;
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--selection); outline: none; }
+
+/* --- definition popup (see definition.js) --- */
+.def-popup {
+  position: fixed;
+  z-index: 25;
+  max-width: min(640px, calc(100vw - 16px));
+  min-width: 200px;
+  padding: 6px 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+  font-size: 13px;
+}
+.def-item + .def-item { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.def-heading {
+  padding: 0 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--syn-function);
+}
+.def-pragmas { color: var(--muted); }
+.def-doc {
+  margin-top: 6px;
+  padding: 0 12px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.def-loc {
+  display: block;
+  margin: 6px 8px 0;
+  padding: 1px 4px;
+  border: none;
+  background: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--tool);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.def-loc:hover { text-decoration: underline; }
+.def-status { padding: 0 12px; color: var(--muted); }
+.def-error { color: var(--error); white-space: pre-wrap; }
 
 /* --- clickable paths in chat tool cards (see app.js) --- */
 .path-link {

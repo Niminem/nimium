@@ -19,17 +19,19 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
-| `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude` and `nimcheck`) |
+| `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
+| `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
-| `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module) |
+| `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
+| `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck` (offline), `tclaude` (real Claude sessions) |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest` (offline), `tclaude` (real Claude sessions) |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -68,10 +70,13 @@ nim r tests/tfiles.nim                    # one file
   workspace so test chats and `.nimium/` don't land in the repo. If a nimium
   is already running on that folder, the preview's process exits at once and
   nothing listens on its port.
-- macOS, repo under `~/Desktop` or `~/Documents`: a binary built outside the
-  repo (`-o:<scratch>/...`) and started by the preview with the repo as its
-  working directory hangs in `getcwd` (a privacy prompt; `absolutePath`
-  always calls `getCurrentDir`). Start it through `/bin/sh` with
+- macOS, repo under `~/Desktop` or `~/Documents`: a binary started by the
+  preview may not read the repo at all (a privacy prompt): it hangs in
+  `getcwd` with the repo as its working directory (`absolutePath` always
+  calls `getCurrentDir`), and when serving `src/web/` files (seen
+  2026-11-26). Copy `src/` to the scratch folder (`rsync -a --delete src/
+  <scratch>/src/`), build from the copy so Neel's `webDir` points there,
+  re-sync after each web edit, and start it through `/bin/sh` with
   `["-c", "cd <scratch> && exec ./nimium-dev ws --port:8791 --no-open"]`.
 
 ## Neel
@@ -106,7 +111,9 @@ nim r tests/tfiles.nim                    # one file
   `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
   `nimium:file-changed` {path} and `nimium:turn-ended`. `problems.js` listens
   to those and to the editor's `nimium:file-saved` {path}, and uses
-  `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`. The power button
+  `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
+  `definition.js` is imported by `editor.js`, which hands it the active
+  doc and a way to open a location (`reveal`, `openExternal`). The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
@@ -125,32 +132,40 @@ nim r tests/tfiles.nim                    # one file
   for the Nim files it changed, never while typing.
 - **nimsuggest only on demand** (decided 2026-11-26; the user finds a
   resident nimsuggest heavy, as in VS Code). Only for explicit questions:
-  Cmd/Ctrl+click and Ctrl+Space. At most one process, started on the first
-  question (about 3 s, then about 0.25 s per question; measured 2026-11-25 on
-  Nim 2.2.12: 2.7 s CPU, peak 180 MB), project = the file asked about,
-  unsaved text sent as a dirty file, stopped after about 5 min without a
-  question or past a memory cap, and always on shutdown. No language server.
+  Cmd/Ctrl+click or Mod+I (definition popup) and Ctrl+Space. At most one
+  process, started on the first question (measured 2026-11-26, macOS Intel,
+  Nim 2.2.12: 1.8 s and 65 MB for a small file, 3.2-4.5 s and 180 MB for
+  nimium itself, then about 0.25 s per question, about +1 MB per question
+  while editing). Project = the file asked about, kept for files in its
+  folder or below and outside the workspace. Unsaved text goes as a dirty
+  file in the temp folder, only when the tab is unsaved. Stopped after 5 min
+  without a question, past 500 MB after an answer, on no answer in 30 s (first
+  question) / 10 s, and always on shutdown. No language server.
+- **Definitions outside the workspace** (stdlib, nimble packages) open in a
+  read-only tab with a lock; clicking the lock unlocks editing after a
+  confirm. The server reads and writes only files a nimsuggest answer
+  pointed to in this run. Cmd/Ctrl+click took over from CodeMirror's
+  add-a-cursor, which is now Alt+click (as in VS Code).
 - Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
   Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight).
 
 ## Next up
 
 The plan as of 2026-11-26, in order. Remove an entry when it's done. For
-steps 3 to 6, discuss with the user before starting.
+steps 2 to 5, discuss with the user before starting.
 
-1. Cmd/Ctrl+click popup (nimsuggest `def`): signature, doc comment, and the
-   definition's location as a link. Definitions outside the workspace open
-   in a read-only view. No find usages (find in files covers it).
-2. Ctrl+Space completion (nimsuggest `sug`), manual only: CodeMirror's
-   `autocompletion` with `activateOnTyping: false`.
-3. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
-4. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
+1. Ctrl+Space completion (nimsuggest `sug`), manual only: CodeMirror's
+   `autocompletion` with `activateOnTyping: false`, asking through the
+   existing `neel.nimSuggest("sug", ...)` (same process and limits as the
+   definition popup).
+2. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
+3. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
    selection or current file to the chat, tool cards open the file at the
    edited line.
-5. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+4. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`).
-6. The open ends below.
+5. The open ends below.
 
 ## Open ends
 
@@ -160,6 +175,15 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   until the next save. Renamed or deleted files keep their problems until a
   check replaces them. Files Claude changes through Bash are not checked
   (only Edit/Write/MultiEdit/NotebookEdit report paths).
+
+- nimsuggest sees unsaved text only for the file asked about, not unsaved
+  edits in other open files. The definition popup and `tsuggest` were only
+  run on macOS; on Windows, run `nim r tests/tsuggest.nim` once (the
+  `K32GetProcessMemoryInfo` memory check, quoted `C:` paths, and finding the
+  real nimsuggest behind choosenim's shims through `nim dump`).
+  `nim check` still starts `nim` from PATH, which may be a choosenim shim
+  there; whether killing a cancelled check leaves the real `nim` running is
+  unchecked.
 
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. nimium
