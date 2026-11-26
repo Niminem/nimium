@@ -132,7 +132,7 @@ proc nimCheck(relPath: string): CheckResult {.expose.} =
 # workspace that an earlier answer pointed to (the read-only tabs).
 
 proc nimSuggest(command, path: string; line, col: int; text = ""; dirty = false): SuggestResult {.expose.} =
-  ## nimsuggest's `command` ("def"; "sug" and "con" for completion) at a
+  ## nimsuggest's `command` ("def"; "sug" for completion; "con" unused) at a
   ## 1-based line and byte column. With `dirty`, `text` stands in for the
   ## file on disk.
   if command notin ["def", "sug", "con"]:

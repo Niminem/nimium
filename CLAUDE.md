@@ -25,6 +25,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
 | `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
+| `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
@@ -113,7 +114,9 @@ nim r tests/tfiles.nim                    # one file
   to those and to the editor's `nimium:file-saved` {path}, and uses
   `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
   `definition.js` is imported by `editor.js`, which hands it the active
-  doc and a way to open a location (`reveal`, `openExternal`). The power button
+  doc and a way to open a location (`reveal`, `openExternal`).
+  `completion.js` is imported by `editor.js` too and shares the definition
+  popup for its notes (`showNote`). The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
@@ -141,6 +144,13 @@ nim r tests/tfiles.nim                    # one file
   file in the temp folder, only when the tab is unsaved. Stopped after 5 min
   without a question, past 500 MB after an answer, on no answer in 30 s (first
   question) / 10 s, and always on shutdown. No language server.
+- **Completion** (decided 2026-11-26): Ctrl+Space only, one `sug` question
+  at the cursor. Rows show kind, name and signature; the info panel beside
+  the list shows heading, module and doc. Lists are never capped (2086
+  entries for an empty prefix in nimium.nim) and keep nimsuggest's order.
+  Typing filters on the page; backspacing past the asked prefix asks once
+  more; any other character closes it. Enter or Tab accepts. Parameter hints
+  (`con`) are left for later.
 - **Definitions outside the workspace** (stdlib, nimble packages) open in a
   read-only tab with a lock; clicking the lock unlocks editing after a
   confirm. The server reads and writes only files a nimsuggest answer
@@ -151,28 +161,32 @@ nim r tests/tfiles.nim                    # one file
 
 ## Next up
 
-The plan as of 2026-11-26, in order. Remove an entry when it's done. For
-steps 2 to 5, discuss with the user before starting.
+The plan as of 2026-11-26, in order. Remove an entry when it's done.
+Discuss each step with the user before starting it.
 
-1. Ctrl+Space completion (nimsuggest `sug`), manual only: CodeMirror's
-   `autocompletion` with `activateOnTyping: false`, asking through the
-   existing `neel.nimSuggest("sug", ...)` (same process and limits as the
-   definition popup).
-2. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
-3. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
+1. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
+2. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
    selection or current file to the chat, tool cards open the file at the
    edited line.
-4. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+3. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`).
-5. The open ends below.
+4. The open ends below.
 
 ## Open ends
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 
 - **Next time on Windows:** run `nim r tests/tsuggest.nim` and try the
-  definition popup once (so far only tested on macOS).
+  definition popup and Ctrl+Space once (so far only tested on macOS).
+
+- nimsuggest can crash (SIGSEGV) when asked about a file in the project's
+  folder or below that the project doesn't import, e.g. `sub/big.nim` with
+  heavy imports while `a.nim` is the project (seen 2026-11-26 with a copy of
+  nimium's sources). The page shows "nimsuggest exited"; the next question
+  restarts it with that file as the project and works. Retrying once
+  automatically, or a different project rule, would change the lifecycle:
+  ask the user first. Parameter hints (`con`) are not built yet.
 
 - `nim check` problems live only in the page: a reload empties the list
   until the next save. Renamed or deleted files keep their problems until a
@@ -180,7 +194,10 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   (only Edit/Write/MultiEdit/NotebookEdit report paths).
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved
-  edits in other open files. Windows-only parts of `suggest.nim`, untested
+  edits in other open files. `sug` on a blank line needs a workaround
+  (`blankStatementAt` in `suggest.nim`). nimsuggest leaves out locals and
+  parameters in some places, with or without it: after `let x =`, or with
+  the cursor at the start of a word. Windows-only parts of `suggest.nim`, untested
   so far: the `K32GetProcessMemoryInfo` memory check, quoted `C:` paths, and
   finding the real nimsuggest behind choosenim's shims through `nim dump`.
   `nim check` still starts `nim` from PATH, which may be a choosenim shim

@@ -19,7 +19,8 @@ export {
   searchKeymap, highlightSelectionMatches, search, openSearchPanel,
 } from "@codemirror/search";
 export {
-  closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
+  closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, acceptCompletion,
+  startCompletion,
 } from "@codemirror/autocomplete";
 export {
   setDiagnostics, lintGutter, forEachDiagnostic,

@@ -672,6 +672,14 @@ body.resizing-v .cm-editor { pointer-events: none; }
 .def-status { padding: 0 12px; color: var(--muted); }
 .def-error { color: var(--error); white-space: pre-wrap; }
 
+/* --- completion list (see completion.js; the rest is its editor theme) --- */
+.cm-completionIcon-iterator::after { content: "↻"; }
+.cm-completionIcon-template::after, .cm-completionIcon-macro::after { content: "#"; }
+.cmp-info { font-size: 13px; }
+.cmp-info .def-heading { padding: 0; }
+.cmp-info-loc { margin-top: 4px; font-family: var(--mono); font-size: 12px; color: var(--tool); overflow-wrap: anywhere; }
+.cmp-info-doc { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* --- clickable paths in chat tool cards (see app.js) --- */
 .path-link {
   border: none;

@@ -31,6 +31,26 @@ suite "parsing":
     check got[0].heading == "let win: Option[Window]"
     check got[0].doc == ""
 
+  test "a sug line: the trailing match kind is ignored":
+    var s: Suggestion
+    check parseSuggestion("sug\tskMacro\texpose.expose\tmacro (def: untyped): untyped\t" &
+      "/pk/expose.nim\t12\t6\t\"\"\t50\tPrefix", s)
+    check s.section == "sug"
+    check s.quality == 50
+    check s.heading == "macro expose(def: untyped): untyped"
+
+  test "blank lines where a statement starts":
+    let text = "proc p() =\n  echo o.count\n  \n\nfoo(a,\n   \n  x\r\n\r\n"
+    check blankStatementAt(text, 3, 3)       # indented blank line after a statement
+    check blankStatementAt(text, 3, 1)
+    check blankStatementAt(text, 4, 1)       # empty line, the line above is blank too
+    check not blankStatementAt(text, 6, 4)   # after `foo(a,`: inside the call
+    check not blankStatementAt(text, 7, 3)   # not blank
+    check blankStatementAt(text, 8, 1)       # CRLF
+    check not blankStatementAt(text, 3, 9)   # past the line's end
+    check not blankStatementAt(text, 20, 1)
+    check blankStatementAt("", 1, 1)
+
   test "headings":
     check formatHeading("skMacro", "neel.startApp", "macro (args: varargs[untyped]): untyped") ==
       "macro startApp(args: varargs[untyped]): untyped"
@@ -79,6 +99,16 @@ echo double(bar())
 writeFile(ws / "b.nim", "proc bar*(): int = 1\n")
 writeFile(ws / "sub" / "c.nim", "import ../b\necho bar()\n")
 writeFile(ws / "other" / "d.nim", "import ../b\necho bar()\n")
+writeFile(ws / "e.nim", """type Obj* = object
+  count*: int
+  name: string
+
+proc grow*(o: var Obj) = inc o.count
+proc greet*(o: Obj): string = "hi " & o.name
+
+var o = Obj()
+echo o.count
+""")
 
 proc waitFor(cond: proc (): bool; ms = 3000): bool =
   let deadline = epochTime() + ms / 1000
@@ -129,6 +159,51 @@ suite "nimsuggest":
     # Without it, the saved file has no such line.
     check askIn(ws, "a.nim", "def", 9, 6).suggestions.len == 0
     check toSeq(walkFiles(dirtyDir() / "*")).len == 0
+
+  test "sug after a dot: fields and procs that take it, filtered by the prefix":
+    proc names(r: SuggestResult): seq[string] =
+      for s in r.suggestions: result.add s.name
+    let text = readFile(ws / "e.nim") & "o.\n"
+    let r = askIn(ws, "e.nim", "sug", 10, 3, text, dirty = true)
+    check r.status == "done"
+    let all = names(r)
+    for n in ["count", "name", "e.grow", "e.greet"]:   # fields come unqualified
+      check n in all
+    check r.suggestions.allIt(it.section == "sug")
+    let field = r.suggestions.filterIt(it.name == "count")[0]
+    check field.kind == "skField" and field.path == "e.nim" and field.line == 2
+    # Entries from the stdlib don't make their files readable (only `def` does).
+    let outside = r.suggestions.filterIt(it.path == "")
+    check outside.len > 0
+    check outside.allIt(it.display.len > 0 and not isPointedTo(it.file))
+    # A prefix filters on nimsuggest's side.
+    let gr = askIn(ws, "e.nim", "sug", 10, 5, text.replace("o.\n", "o.gr\n"), dirty = true)
+    check gr.status == "done"
+    check "e.grow" in names(gr) and "e.greet" in names(gr)
+    check "count" notin names(gr)
+
+  test "sug sees unsaved procs, and a bare prefix lists what's in scope":
+    let text = readFile(ws / "e.nim") & "proc grind*(o: Obj) = discard\no.gri\n"
+    let r = askIn(ws, "e.nim", "sug", 11, 6, text, dirty = true)
+    check r.status == "done"
+    check r.suggestions.anyIt(it.name == "e.grind" and it.line == 10)
+    let bare = askIn(ws, "e.nim", "sug", 10, 3, readFile(ws / "e.nim") & "Ob\n", dirty = true)
+    check bare.status == "done"
+    check bare.suggestions.anyIt(it.name == "e.Obj" and it.kind == "skType")
+    check not bare.suggestions.anyIt(it.name == "count")
+
+  test "sug on a blank line lists the scope, not the last dot expression's members":
+    let text = readFile(ws / "e.nim") & "proc q(param: int) =\n  let local = 1\n  echo o.count\n  \n"
+    let r = askIn(ws, "e.nim", "sug", 13, 3, text, dirty = true)
+    check r.status == "done"
+    check r.suggestions.anyIt(it.name == "local") and r.suggestions.anyIt(it.name == "param")
+    check r.suggestions.anyIt(it.name == "e.Obj")
+    check not r.suggestions.anyIt(it.name == "count")
+    # The same on the saved file: the placeholder goes into a copy.
+    writeFile(ws / "f.nim", text)
+    let saved = askIn(ws, "f.nim", "sug", 13, 3)
+    check saved.suggestions.anyIt(it.name == "local")
+    check readFile(ws / "f.nim") == text
 
   test "one process per project folder":
     check askIn(ws, "sub/c.nim", "def", 2, 6).status == "done"

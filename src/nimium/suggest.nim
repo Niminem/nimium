@@ -1,7 +1,7 @@
-## nimium/suggest.nim - nimsuggest on demand: definitions now, completion next.
+## nimium/suggest.nim - nimsuggest on demand: definitions and completion.
 ##
 ## The product rule (CLAUDE.md): nimsuggest runs only for an explicit
-## question (Cmd/Ctrl+click and Mod+I for `def`, later Ctrl+Space for `sug`),
+## question (Cmd/Ctrl+click and Mod+I for `def`, Ctrl+Space for `sug`),
 ## never in the background. Measured on 2026-11-26 (macOS 13, Intel i7, Nim
 ## 2.2.12): the first answer takes 1.8 s for a small stdlib-only file and
 ## 3.2-4.5 s for nimium's own sources (180 MB), then about 0.25 s per question.
@@ -47,9 +47,27 @@
 ## Only lines with a known section and enough fields count; anything else
 ## (banner, stray compiler output) is skipped.
 ##
+## `sug` answers (completion) have the same line format; nimsuggest filters
+## them by the identifier at the position (prefix, also substring and
+## abbreviation matches) and appends a tenth field with the match kind
+## ("Prefix"), which is ignored. Field docs are always "". Measured
+## 2026-11-26: 19 entries after `r.` on an object, 254-361 after `s.` on a
+## string, 2086 (~600 KB as JSON) for an empty prefix in nimium.nim, 0.25-0.4 s.
+##
 ## External files. Answers may point outside the workspace. `files.nim`
 ## refuses those on purpose, so the page may only read (and, after unlocking,
-## write) the exact paths an answer pointed to in this run: `pointedTo`.
+## write) the exact paths a `def` answer pointed to in this run: `pointedTo`.
+## Completion entries don't open files, so `sug` answers add none.
+##
+## Blank lines. A `sug` with nothing but whitespace on its line, after a
+## statement that ends in a dot expression (`echo o.count`), answers with the
+## members of `o` instead of what's in scope (nimsuggest 2.2.12, verified
+## 2026-11-26). Asking after `discard ` at the cursor gives the scope with
+## locals and parameters, inside a routine and at the top level. So for such a
+## line (`blankStatementAt`) the question goes to a copy of the text with
+## `discard ` inserted at the cursor. Not after a line ending in `,` `(` `[`
+## `{`: inside brackets `discard` would lose the locals, and nimsuggest
+## answers right there anyway.
 ##
 ## Executable. choosenim puts proxy shims on PATH; killing a shim on Windows
 ## would leave the real nimsuggest running, and its memory would be the
@@ -166,6 +184,28 @@ proc commandLine*(command, file, dirty: string; line, col: int): string =
   result = command & " \"" & file & "\""
   if dirty.len > 0: result.add ";\"" & dirty & "\""
   result.add ":" & $line & ":" & $max(0, col - 1)
+
+const Placeholder = "discard "
+
+proc blankStatementAt*(text: string; line, col: int): bool =
+  ## Whether a 1-based line and byte column is on a blank line where a
+  ## statement starts (see "Blank lines" above).
+  var start = 0
+  for i in 1 ..< line:
+    start = text.find('\n', start)
+    if start < 0: return false
+    inc start
+  var stop = text.find('\n', start)
+  if stop < 0: stop = text.len
+  let here = text[start ..< stop]
+  if here.strip.len > 0 or col - 1 > here.len: return false
+  var lineEnd = start - 1        # the '\n' that ends the line above
+  while lineEnd > 0:
+    let lineStart = text.rfind('\n', last = lineEnd - 1) + 1
+    let above = text[lineStart ..< lineEnd].strip
+    if above.len > 0: return above[^1] notin {',', '(', '[', '{'}
+    lineEnd = lineStart - 1
+  true
 
 proc samePath(a, b: string): bool =
   when defined(windows) or defined(macosx): cmpIgnoreCase(a, b) == 0
@@ -458,6 +498,16 @@ proc dirtyDir*(): string =
 proc ask(command, file, project, root: string; line, col: int; text: string;
          dirty: bool; opts: SuggestOptions): SuggestResult {.gcsafe.} =
   if isStopping(): return SuggestResult(status: "stopped")
+  var (text, dirty, col) = (text, dirty, col)
+  if command == "sug":
+    if not dirty:
+      try: text = readFile(file)
+      except CatchableError, IOError: text = ""
+    if blankStatementAt(text, line, col):
+      var at = 0
+      for i in 1 ..< line: at = text.find('\n', at) + 1
+      text.insert(Placeholder, at + col - 1)
+      (dirty, col) = (true, col + Placeholder.len)
   var dirtyFile = ""
   if dirty:
     let n = block:
@@ -491,8 +541,9 @@ proc ask(command, file, project, root: string; line, col: int; text: string;
         break
     if s.path.len == 0 and s.file.len > 0:
       s.display = displayName(s.file, lib)
-      {.cast(gcsafe).}:
-        withLock pointLock: pointed.incl s.file
+      if command == "def":
+        {.cast(gcsafe).}:
+          withLock pointLock: pointed.incl s.file
 
 var lastProject: string  ## guarded by ownerLock: the project last asked for
 

@@ -30,6 +30,8 @@
 // through `readExternalFile` / `writeExternalFile`, which only accept files a
 // nimsuggest answer pointed to. External tabs start read-only; the lock on
 // the tab unlocks them after a confirm. Alt+click adds a cursor.
+// Ctrl+Space (every platform) opens a completion list (completion.js, nimsuggest
+// `sug`), never by itself.
 //
 // The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
 // `nimium:stopped` once the user agreed to shut down, which turns off the
@@ -47,6 +49,7 @@ import {
 } from "./vendor/codemirror.js";
 import { nimLanguage } from "./nim-mode.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
+import { completionExtension } from "./completion.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -314,7 +317,7 @@ class Doc {
   }
 }
 
-// For the definition popup: the active doc's path and whether it has unsaved
+// For the definition popup and completion: the active doc's path and whether it has unsaved
 // text; null for files nimsuggest can't read.
 const definitionOptions = {
   context: () => (active && /\.nims?$/i.test(active.path) ? { path: active.path, dirty: active.isDirty() } : null),
@@ -324,6 +327,7 @@ const definitionOptions = {
 function extensionsFor(path, locked = false) {
   return [
     definitionExtension(definitionOptions),
+    completionExtension(definitionOptions),
     EditorView.clickAddsSelectionRange.of((e) => e.altKey),
     readOnly.of(EditorState.readOnly.of(locked)),
     lintGutter(),

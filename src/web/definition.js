@@ -7,7 +7,8 @@
 // doc (scrolls past a max height), then the location as a link. Nothing runs
 // until the user asks: no hover queries.
 //
-// The popup closes on Esc, a click outside it, scrolling, an edit or a tab
+// The popup closes on Esc, a click outside it, scrolling (more than a few
+// pixels: CodeMirror nudges the scroll position itself), an edit or a tab
 // switch (`closeDefinition`). An answer that arrives after it closed, or
 // after a newer question, is dropped.
 //
@@ -16,14 +17,21 @@
 //
 // editor.js owns the documents; it passes `context(view)` (the doc's path,
 // and its text when unsaved) and `open(suggestion)` (jump to a location).
+//
+// completion.js shares the popup for its own short notes ("Asking
+// nimsuggest…", "No completions."): `showNote`, `closeNote`, `noteOpen`,
+// and uses `byteColumn` and `headingEl`.
 
 import { EditorView, keymap } from "./vendor/codemirror.js";
 
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform);
 const MAX_ITEMS = 5;
 
+const SCROLL_SLACK = 8;  // px of scrolling that move the popup instead of closing it
+
 let popup = null;     // the open popup element
 let token = 0;        // bumps with every question and every close
+let anchor = null;    // {pos, top, left}: where it points, and the scroll position then
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -33,7 +41,7 @@ function el(tag, className, text) {
 }
 
 // nim's 1-based column, counting UTF-8 bytes, of index `i` in `text`.
-function byteColumn(text, i) {
+export function byteColumn(text, i) {
   let bytes = 0;
   for (let j = 0; j < i; j++) {
     const cp = text.codePointAt(j);
@@ -61,18 +69,19 @@ function place(view, pos) {
   popup.style.left = `${Math.max(8, Math.min(at.left, innerWidth - r.width - 8))}px`;
 }
 
-function show(view, pos, children) {
+function show(view, pos, children, label = "Definition") {
   popup?.remove();
+  anchor = { pos, top: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft };
   popup = el("div", "def-popup");
   popup.setAttribute("role", "dialog");
-  popup.setAttribute("aria-label", "Definition");
+  popup.setAttribute("aria-label", label);
   popup.append(...children);
   document.body.append(popup);
   place(view, pos);
 }
 
 // "proc f(x: int){.gcsafe.}" -> the heading with its pragma block dimmed.
-function headingEl(text) {
+export function headingEl(text) {
   const pre = el("div", "def-heading");
   const i = text.lastIndexOf("{.");
   if (i > 0 && text.endsWith(".}")) {
@@ -94,6 +103,22 @@ function itemEl(s, open) {
   link.addEventListener("click", () => { closeDefinition(); open(s); });
   item.append(link);
   return item;
+}
+
+// A one-line note in the popup at `pos`; closes like the popup. Returns a
+// handle for `closeNote`, which closes it only if nothing replaced it since.
+export function showNote(view, pos, text, { error = false, label = "Note" } = {}) {
+  closeDefinition();
+  show(view, pos, [el("div", error ? "def-status def-error" : "def-status", text)], label);
+  return token;
+}
+
+export function closeNote(handle) {
+  if (noteOpen(handle)) closeDefinition();
+}
+
+export function noteOpen(handle) {
+  return handle === token && popup !== null;
 }
 
 // Asks for the definition of the identifier at `pos` and shows the popup.
@@ -148,7 +173,16 @@ export function definitionExtension(opts) {
         showDefinition(view, pos, opts);
         return true;
       },
-      scroll() { if (popup) closeDefinition(); return false; },
+      // CodeMirror nudges the scroll position by a few pixels after some
+      // updates (measuring lines); only a real scroll closes the popup.
+      scroll(e, view) {
+        if (!popup || !anchor) return false;
+        const moved = Math.abs(view.scrollDOM.scrollTop - anchor.top) +
+                      Math.abs(view.scrollDOM.scrollLeft - anchor.left);
+        if (moved > SCROLL_SLACK) closeDefinition();
+        else place(view, anchor.pos);
+        return false;
+      },
     }),
     keymap.of([{
       key: "Mod-i", preventDefault: true,
