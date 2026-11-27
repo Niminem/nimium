@@ -172,6 +172,12 @@ nim r tests/tfiles.nim                    # one file
   add-a-cursor, which is now Alt+click (as in VS Code).
 - Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
   Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight).
+- **Find in files** (decided 2026-11-27): Enter only, never while typing.
+  Plain text, case insensitive unless Match case (Aa) is on; Whole word
+  (ab). Capped at 2,000 matches. **No regex, not planned**: complex
+  lookups go to an agent. (`std/re` would need a PCRE DLL that most
+  machines lack; if it ever comes back, use the pure-Nim nim-regex
+  package, not `std/pegs`, whose syntax isn't regex.)
 
 ## Next up
 
@@ -229,12 +235,8 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   etc. show up). The `listFiles` link test in `tfiles` only covers file symlinks where the OS
   lets the user make them (not on Windows without Developer Mode); folder
   links (junctions on Windows) are covered everywhere.
-- Find in files (2026-11-27) has no regex yet: `std/re` loads a PCRE DLL at
-  startup, which isn't on `PATH` on Windows and is missing on many
-  Linux/macOS machines, so regex would need the pure-Nim `regex` package
-  (decided with the user to leave it for later). No replace across files,
-  no include/exclude globs. Results don't follow later edits (⟳ searches
-  again).
+- Find in files has no replace across files and no include/exclude globs.
+  Results don't follow later edits (⟳ searches again).
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio

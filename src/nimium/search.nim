@@ -7,12 +7,12 @@
 ## nearest the root). Files over `MaxTextFileSize`, with a NUL byte, not
 ## valid UTF-8, or unreadable are skipped and counted.
 ##
-## Matching. The query is plain text (no regex yet) and never spans a line
-## (it may not contain a line break). Case insensitive unless `matchCase`:
-## both sides are lowercased rune by rune (`unicode.toLower`, simple
-## mappings), and a map from the lowered text back to the file keeps the
-## columns right when lowering changes a rune's length. `wholeWord`: a match
-## must not touch a word character (ASCII letters, digits, `_` and any
+## Matching. The query is plain text (no regex, by choice) and never spans
+## a line (it may not contain a line break). Case insensitive unless
+## `matchCase`: both sides are lowercased rune by rune (`unicode.toLower`,
+## simple mappings), and a map from the lowered text back to the file keeps
+## the columns right when lowering changes a rune's length. `wholeWord`: a
+## match must not touch a word character (ASCII letters, digits, `_` and any
 ## non-ASCII rune, as in Nim identifiers) at an edge where the query itself
 ## has one. Matches on a line don't overlap.
 ##
