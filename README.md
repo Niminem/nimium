@@ -6,9 +6,9 @@ together with [Neel](https://github.com/Niminem/Neel).
 
 ## Running
 
-Needs Nim >= 2.2.12 and Neel 2.2. The chat panel needs
-[Claude Code](https://code.claude.com) on `PATH`, signed in with
-`claude auth login`.
+Needs Nim >= 2.2.12 (with `nimsuggest`, which comes with Nim) and Neel 2.2.
+The chat panel needs [Claude Code](https://code.claude.com) on `PATH`,
+signed in with `claude auth login`.
 
 ```
 nim c -o:nimium.exe src/nimium.nim   # -o:nimium on Linux and macOS
@@ -17,48 +17,111 @@ nim c -o:nimium.exe src/nimium.nim   # -o:nimium on Linux and macOS
 
 nimium runs as a local server on http://127.0.0.1:8765 (or the next free
 port) and opens that URL in your default browser. `folder` defaults to the
-current directory. Closing the tab doesn't stop nimium, so running chats
-keep going. Stop it with the power button at the bottom left of the file
-tree, Ctrl-C, or by closing the terminal. `--port:N` pins the port, and
-`--no-open` skips opening the browser. Use `127.0.0.1`, not `localhost`.
+current directory. `--port:N` pins the port, and `--no-open` skips opening
+the browser. Use `127.0.0.1`, not `localhost`.
+
+Closing the tab doesn't stop nimium, so running chats keep going. Stop it
+with the power button at the bottom left of the file tree (it asks first,
+and names any unsaved files and chats still working), Ctrl-C, or by closing
+the terminal.
 
 Only one nimium runs per folder. Starting it again on the same folder opens
-the running one instead (and `--port` is ignored).
-
-## Claude chat
-
-Each chat tab runs one `claude -p` process in stream-json mode, managed by
-`src/nimium/claude.nim`. Claude asks before using tools, and you answer with
-Allow / Deny in the chat. Stop interrupts the current reply. Tabs are saved in
-`<folder>/.nimium/chats.json` and resume their sessions after a restart. The
-wire format is documented in `spikes/claude-headless/FINDINGS.md`.
-
-The clock button next to **+** lists earlier chats for the folder. The list
-includes chats started outside nimium (terminal, VS Code, desktop app), read
-from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows its
-earlier messages, and sending a message continues it. If the page reloads
-while Claude is waiting for an approval, the Allow / Deny card comes back.
+the running one instead (and `--port` is ignored). Only one browser tab can
+use it at a time: opening it in a second tab or on another device takes it
+over, and the first one shows a notice.
 
 ## Editor
 
-A file tree (create, rename, delete to the Recycle Bin or Trash) and CodeMirror 6 tabs
-with Nim highlighting. Ctrl+S (Cmd+S on macOS) saves. Files that Claude edits reload in their
-tabs.
+**File tree.** The buttons above the tree make a new file or folder; type
+the name and press Enter (Esc cancels). Right-click a file or folder for New
+File, New Folder, Rename (F2) and Delete (Del, or Cmd+Backspace on macOS).
+Delete asks first and moves it to the Recycle Bin (Windows) or the Trash
+(macOS). A rename that only changes capital letters (`notes.md` to
+`Notes.md`) works on Windows too.
 
-Saving a `.nim` file runs `nim check` on it (`src/nimium/nimcheck.nim`), and
-so does the end of a Claude turn for the `.nim` files Claude changed. Errors
-are underlined in red and warnings in yellow, with the message on hover. The
-counts in the status bar open a problems list, where a click opens the file at
-the line. Nothing runs while you type.
+**Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
+Ctrl+S (Cmd+S on macOS) saves. Ctrl+F finds and replaces in the file. When
+Claude edits an open file, its tab reloads.
+
+**Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
+does the end of a Claude turn for the `.nim` files Claude changed. Errors are
+underlined in red and warnings in yellow, with the message on hover. The
+counts at the bottom left open the problems list (Esc closes it), where a
+click opens the file at the line. Nothing runs while you type.
+
+## Definitions and completion
+
+Both ask `nimsuggest`, and only when you do: nothing runs in the background.
+The first question takes a few seconds while nimsuggest reads the project;
+later ones take a fraction of a second. nimsuggest stops by itself after 5
+minutes without a question.
+
+**Go to definition.** Ctrl+click a name (Cmd+click on macOS), or put the
+cursor on it and press Ctrl+I (Cmd+I). A popup shows its declaration, its
+doc comment and where it is; click the location to go there. Esc closes the
+popup. Ctrl+click no longer adds a cursor: use Alt+click for that.
+
+Definitions in the standard library or a nimble package open in a read-only
+tab with a lock. To edit one anyway, click the lock and confirm; saving then
+changes that file for every project that uses it.
+
+**Completion.** Press Ctrl+Space (on macOS too) for a list of what fits at
+the cursor: after `obj.` its fields and the procs that take it, elsewhere
+what's in scope. Each entry shows its kind, name and signature, with the
+doc beside the list. Keep typing to filter it; Enter or Tab inserts the
+selected entry, Esc closes it. The list never opens by itself.
+
+Unsaved changes count for the file you ask about, but not for other open
+files until they're saved.
+
+## Claude chat
+
+Press **+** for a new chat. Pick a model before the first message (Default,
+Opus, Sonnet or Haiku), then type and press Enter to send (Shift+Enter for a
+new line). Stop interrupts the current reply.
+
+Claude asks before using tools, and you answer with Allow / Deny in the
+chat. A file named in a tool card opens in the editor when you click it.
+Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left
+off after a restart. If the page reloads while Claude is working or waiting
+for an approval, the chat and the Allow / Deny card come back.
+
+The clock button next to **+** lists earlier chats for the folder,
+including ones started outside nimium (terminal, VS Code, desktop app), read
+from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
+its earlier messages, and sending a message continues it.
+
+Each chat tab runs one `claude -p` process in stream-json mode, managed by
+`src/nimium/claude.nim`; the wire format is documented in
+`spikes/claude-headless/FINDINGS.md`.
+
+## Keyboard shortcuts
+
+On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
+
+| Keys | Where | Does |
+|---|---|---|
+| Ctrl+S | editor | Save |
+| Ctrl+F | editor | Find and replace |
+| Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
+| Alt+click | editor | Add a cursor |
+| Ctrl+Space | editor | Completion list |
+| Enter / Tab | completion list | Insert the selected entry |
+| Esc | popup, list, problems | Close it |
+| F2 | file tree | Rename |
+| Del (Cmd+Backspace on macOS) | file tree | Delete to the Recycle Bin / Trash |
+| Enter / Shift+Enter | chat | Send / new line |
 
 ## Tests
 
 ```
-nimble test         # the offline tests: tfiles, thistory, tinstance, tnimcheck
-nimble testclaude   # tclaude: drives real Claude sessions (on Haiku, a few cents)
+nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsuggest, ttoolchain
+nimble testclaude   # tclaude: real Claude sessions on Haiku, with your own login
 ```
 
-One file at a time: `nim r tests/tfiles.nim`.
+One file at a time: `nim r tests/tfiles.nim`. `tsuggest` and `ttoolchain`
+run the real `nimsuggest` that comes with the `nim` on `PATH`. `tclaude`
+removes its temporary folder and its transcripts when it's done.
 
 ## Developing
 
