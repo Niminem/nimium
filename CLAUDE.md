@@ -226,6 +226,16 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   browser check passed (editor, Cmd+S, Haiku chat with approval, history,
   reload, second launch, power button, delete to the Trash). Still to check
   on Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
+  Windows 11 was verified on 2026-11-27 (Nim 2.2.12, Claude Code 2.1.325):
+  `nimble test` and `nimble testclaude` pass, the build has no warnings, and
+  the full browser check passed by hand: editor and Ctrl+S; tree create,
+  rename (also case-only), delete to the Recycle Bin; `nim check` on save and
+  after a Claude turn, the problems panel; definition popup, read-only stdlib
+  tab; Ctrl+Space, the crash retry on a file that imports Neel; dark
+  scrollbars; Haiku chat with approve and deny, reload mid-turn, history;
+  takeover by a second tab, second launch, power button. The features from
+  2026-11-26 (problems, definitions, completion) haven't had that full pass
+  on macOS yet.
 - **Next time on macOS and Linux:** after `nimble testclaude`, check that no
   `*nimium-tclaude-*` folder is left in `~/.claude/projects/` (its cleanup
   was only run on Windows, 2026-11-26). On macOS the temp folder
