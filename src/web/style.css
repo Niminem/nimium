@@ -695,3 +695,50 @@ body.resizing-v .cm-editor { pointer-events: none; }
   cursor: pointer;
 }
 .path-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+/* --- quick open, Ctrl/Cmd+P (see quickopen.js) --- */
+.qo-box {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(640px, calc(100% - 24px));
+  max-height: min(60vh, 520px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5);
+}
+.qo-box[hidden] { display: none; }
+.qo-input {
+  margin: 8px;
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  outline: none;
+}
+.qo-list { list-style: none; margin: 0; padding: 0 4px 4px; overflow-y: auto; }
+.qo-list:empty { display: none; }
+.qo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qo-row:hover { background: var(--bg-input); }
+.qo-row.qo-selected { background: var(--selection); }
+.qo-name { flex: none; color: var(--text); }
+.qo-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+.qo-hit { color: var(--accent); font-weight: 600; }
+.qo-note { padding: 0 12px 8px; font-size: 12px; color: var(--muted); }
+.qo-note[hidden] { display: none; }
+.qo-note.error { color: var(--error); }

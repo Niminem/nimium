@@ -7,6 +7,10 @@
 ## globals, so they are safe on Neel's worker threads and testable without
 ## Neel; `src/nimium.nim` wraps them as `{.expose.}` procs.
 ##
+## `listFilesIn` walks the whole workspace for quick open, only when the page
+## asks (no index kept, no watcher). It skips dot-folders and `nimcache`,
+## doesn't read `.gitignore`, and stops at `MaxListedFiles`.
+##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace
 ## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
@@ -23,6 +27,11 @@ const
     ## Larger files are refused by `readTextIn` (a windowed viewer comes later).
   HiddenNames* = [".git", ".nimium"]
     ## Never listed by `listDirIn`.
+  MaxListedFiles* = 20_000
+    ## `listFilesIn` stops here, and says so.
+  SkippedFolders* = ["nimcache"]
+    ## Never walked by `listFilesIn`, besides every folder whose name starts
+    ## with a dot (`.git`, `.nimium`, ...).
   Bom = "\xEF\xBB\xBF"
 
 type
@@ -47,6 +56,10 @@ type
     bom*: bool
     size*: int64
     mtime*: float
+
+  FileList* = object
+    paths*: seq[string]   ## relative to the root, `/`-separated
+    truncated*: bool      ## the walk stopped at the cap: there are more files
 
 # --- path safety -------------------------------------------------------------------
 
@@ -180,6 +193,46 @@ proc listDirIn*(root, rel: string): seq[DirEntry] =
     result = cmp(b.isDir, a.isDir)
     if result == 0: result = cmpIgnoreCase(a.name, b.name)
     if result == 0: result = cmp(a.name, b.name))
+
+proc cmpName(a, b: string): int =
+  result = cmpIgnoreCase(a, b)
+  if result == 0: result = cmp(a, b)
+
+proc listFilesIn*(root: string; maxFiles = MaxListedFiles): FileList =
+  ## Every file in the workspace, for quick open. Breadth first (a folder's
+  ## files by name, case insensitive, then its subfolders), so a list cut at
+  ## `maxFiles` keeps the files nearest the root; `truncated` says it was
+  ## cut. Folders whose name starts with a dot and `SkippedFolders` are not
+  ## walked. Links to folders are not followed (no loops, nothing outside);
+  ## links to files are listed when they resolve inside the workspace.
+  let top = resolveInside(root, "")
+  var queue = @[""]
+  var head = 0
+  while head < queue.len:
+    let rel = queue[head]
+    inc head
+    var files, dirs: seq[string]
+    for kind, name in walkDir(if rel.len == 0: top else: top / rel, relative = true):
+      let path = if rel.len == 0: name else: rel & "/" & name
+      case kind
+      of pcFile: files.add name
+      of pcDir:
+        if not name.startsWith('.') and name notin SkippedFolders: dirs.add name
+      of pcLinkToFile:
+        try:
+          discard resolveInside(root, path)
+          files.add name
+        except PathError: discard
+      of pcLinkToDir: discard
+    files.sort(cmpName)
+    dirs.sort(cmpName)
+    for name in files:
+      if result.paths.len >= maxFiles:
+        result.truncated = true
+        return
+      result.paths.add(if rel.len == 0: name else: rel & "/" & name)
+    for name in dirs:
+      queue.add(if rel.len == 0: name else: rel & "/" & name)
 
 proc statAt*(path: string): FileStat =
   ## `statIn` for an absolute path (no workspace check; see `suggest.nim`).

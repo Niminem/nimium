@@ -17,7 +17,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
@@ -27,6 +27,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
+| `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
@@ -122,7 +123,8 @@ nim r tests/tfiles.nim                    # one file
   `definition.js` is imported by `editor.js`, which hands it the active
   doc and a way to open a location (`reveal`, `openExternal`).
   `completion.js` is imported by `editor.js` too and shares the definition
-  popup for its notes (`showNote`). The power button
+  popup for its notes (`showNote`). So is `quickopen.js`: `setupQuickOpen`
+  gets the host element, `open(path)` (`openFile`) and the open tabs' paths. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
@@ -170,7 +172,7 @@ nim r tests/tfiles.nim                    # one file
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Find in files (Cmd/Ctrl+Shift+F) and quick open (Cmd/Ctrl+P).
+1. Find in files (Cmd/Ctrl+Shift+F).
 2. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
    selection or current file to the chat, tool cards open the file at the
    edited line.
@@ -245,7 +247,15 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   (2026-11-27, only checked on Windows): in Safari and Chrome, a click on a
   tree file then F2 / Cmd+Backspace (real Trash prompt) / Shift+F10 act on
   the row; double-click or Enter focuses the editor; counts click, Esc
-  returns focus.
+  returns focus. And quick open (2026-11-27, only checked on Windows 11 in
+  the Claude desktop browser pane): Cmd+P from the editor, the tree and the
+  chat input opens the box and not the print dialog (Safari too), Enter
+  focuses the editor, Esc puts the focus back.
+- Quick open lists every file but dot-folders and `nimcache`; it doesn't
+  read `.gitignore` yet (`node_modules`, `build/` etc. show up). The
+  `listFiles` link test in `tfiles` only covers file symlinks where the OS
+  lets the user make them (not on Windows without Developer Mode); folder
+  links (junctions on Windows) are covered everywhere.
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio

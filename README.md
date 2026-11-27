@@ -43,6 +43,19 @@ you clicked last, or one you moved to with Tab. Delete asks first and moves
 it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 
+**Quick open.** Ctrl+P (Cmd+P on macOS) opens a search box at the top of
+the editor from anywhere on the page, instead of the browser's print
+dialog. Type a few letters of the file's path in order: `nimchk` finds
+`src/nimium/nimcheck.nim`. Files whose name matches come before files
+that only match with their folders, and the matching letters are
+highlighted. Up and Down pick a file, Enter opens it in the editor, and
+Esc or a click outside closes the box and puts the keyboard focus back
+where it was. With nothing typed, the files open in tabs come first. The
+list is read from disk each time the box opens. It leaves out folders
+whose name starts with a dot (`.git`, `.nimium`, ...) and `nimcache`
+folders, doesn't read `.gitignore`, and stops at 20,000 files (the box
+says so when it does).
+
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. Ctrl+F finds and replaces in the file. When
 Claude edits an open file, its tab reloads.
@@ -108,6 +121,9 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 
 | Keys | Where | Does |
 |---|---|---|
+| Ctrl+P | anywhere | Quick open: find a file by name |
+| Up / Down, Enter | quick open | Pick a file / open it in the editor |
+| Esc | quick open | Close it, focus back where it was |
 | Ctrl+S | editor | Save |
 | Ctrl+F | editor | Find and replace |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |

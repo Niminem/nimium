@@ -42,6 +42,10 @@
 // Ctrl+Space (every platform) opens a completion list (completion.js, nimsuggest
 // `sug`), never by itself.
 //
+// Ctrl+P (Cmd+P on macOS), anywhere on the page, opens quick open
+// (quickopen.js): a box at the top of the editor area that finds a workspace
+// file by a fuzzy match on its path and opens it with `openFile`.
+//
 // The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
 // `nimium:stopped` once the user agreed to shut down, which turns off the
 // unsaved-changes warning on unload.
@@ -59,6 +63,7 @@ import {
 import { nimLanguage } from "./nim-mode.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
 import { completionExtension } from "./completion.js";
+import { setupQuickOpen } from "./quickopen.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -1077,6 +1082,14 @@ window.addEventListener("focus", syncWithDisk);
 function unsavedPaths() {
   return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.label);
 }
+
+// Ctrl/Cmd+P (quickopen.js). Opening focuses the editor; the open tabs
+// (workspace files only) come first in the empty list.
+setupQuickOpen({
+  host: $("#docs"),
+  open: (path) => openFile(path),
+  openPaths: () => [...docs.values()].filter((d) => !d.external).map((d) => d.path),
+});
 
 // For other parts of the page (app.js: clickable paths in chat; power.js;
 // problems.js).

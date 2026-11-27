@@ -93,6 +93,11 @@ proc saveLayout(layout: JsonNode) {.expose.} =
 proc listDir(relPath: string): seq[DirEntry] {.expose.} =
   listDirIn(root(), relPath)
 
+proc listFiles(): FileList {.expose.} =
+  ## Every file in the workspace for quick open, walked when it opens (see
+  ## `listFilesIn`: no dot-folders or nimcache, capped at `MaxListedFiles`).
+  listFilesIn(root())
+
 proc statFile(relPath: string): FileStat {.expose.} =
   statIn(root(), relPath)
 

@@ -31,7 +31,8 @@ proc tryLink(target, link: string; dir: bool): bool =
 
 proc cleanup() =
   # Remove links first: removeDir must never recurse through a junction.
-  for link in [ws / "escape", ws / "inner", ws / "secret-link.txt"]:
+  for link in [ws / "escape", ws / "inner", ws / "secret-link.txt",
+               base / "walk" / "srclink", base / "walk" / "outlink.txt", base / "walk" / "inlink.nim"]:
     if symlinkExists(link):
       when defined(windows):
         if dirExists(link): discard execCmdEx("cmd /c rmdir \"" & link & "\"")
@@ -106,6 +107,37 @@ suite "operations":
     check src[0].name == "sub" and src[0].isDir and src[0].path == "src/sub"
     check src[1].name == "a.nim" and src[2].name == "Zeta.nim"
     expect PathError: discard listDirIn(ws, "..")
+
+  test "listFiles walks breadth first, skips dot-folders and nimcache":
+    # Its own folder, since the other tests keep changing `ws`.
+    let walk = base / "walk"
+    for dir in [".git", ".nimium", ".hidden", "nimcache", "src/nimcache",
+                "src/nimium", "docs/deep/er", "empty"]:
+      createDir(walk / dir)
+    for file in ["b.txt", "A.nim", ".git/config", ".nimium/chats.json", ".hidden/x.nim",
+                 "nimcache/x.c", "src/nimcache/y.c", "src/main.nim", "src/.gitignore",
+                 "src/nimium/nimcheck.nim", "docs/deep/er/z.md"]:
+      writeFile(walk / file, "")
+    let all = @["A.nim", "b.txt", "src/.gitignore", "src/main.nim",
+                "src/nimium/nimcheck.nim", "docs/deep/er/z.md"]
+    var r = listFilesIn(walk)
+    check r.paths == all
+    check not r.truncated
+    r = listFilesIn(walk, maxFiles = all.len)
+    check r.paths == all and not r.truncated
+    r = listFilesIn(walk, maxFiles = 3)
+    check r.paths == all[0 ..< 3] and r.truncated
+    check listFilesIn(walk / "src").paths == @[".gitignore", "main.nim", "nimium/nimcheck.nim"]
+
+    # Links: a folder link isn't followed, a file link only inside the workspace.
+    var expected = all
+    if tryLink(walk / "src", walk / "srclink", dir = true):
+      check listFilesIn(walk).paths == expected
+    if tryLink(walk / "A.nim", walk / "inlink.nim", dir = false):
+      expected.insert("inlink.nim", 2)
+      check listFilesIn(walk).paths == expected
+      discard tryLink(outside / "secret.txt", walk / "outlink.txt", dir = false)
+      check listFilesIn(walk).paths == expected
 
   test "read and write text":
     let s = writeTextIn(ws, "src/b.nim", "let x = 1\n")
