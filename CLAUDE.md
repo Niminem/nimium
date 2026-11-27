@@ -183,10 +183,6 @@ Discuss each step with the user before starting it.
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 
-- Native scrollbars are white on Windows (the editor, the completion list):
-  the page sets no `color-scheme: dark`. macOS hides them, so it was not
-  seen there.
-
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in
   `neel/browser.nim`'s code (found 2026-11-26). `suggest.nim` retries such a

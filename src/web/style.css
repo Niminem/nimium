@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;      /* native scrollbars and controls in dark (Windows shows them) */
   --bg: #16181d;
   --bg-raised: #1d2027;
   --bg-input: #23272f;
