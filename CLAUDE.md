@@ -35,6 +35,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
+| `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
 | `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
 
@@ -187,7 +188,9 @@ Discuss each step with the user before starting it.
 
 ## Open ends
 
-Known gaps as of 2026-11-26. Remove an entry when it's fixed.
+Known gaps as of 2026-11-26. Remove an entry when it's fixed. What still
+needs a check by hand on each OS (Windows, macOS, Linux), and when each last
+passed, is in [CHECKS.md](CHECKS.md), not here.
 
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in
@@ -207,10 +210,7 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   (`blankStatementAt` in `suggest.nim`). nimsuggest leaves out locals and
   parameters in some places, with or without it: after `let x =`, or with
   the cursor at the start of a word. On Windows nimsuggest writes a `> `
-  prompt before each answer (`stripPrompt` in `suggest.nim`). The browser
-  check passed on Windows 11 on 2026-11-26: Ctrl+click, Ctrl+I, a stdlib
-  definition in a read-only tab (unlock and save work), Ctrl+Space with
-  filtering and Enter, Alt+click for a second cursor. `def` on an object
+  prompt before each answer (`stripPrompt` in `suggest.nim`). `def` on an object
   type shows `type Obj = Obj`: nimsuggest gives the type's own name as its
   signature there.
 
@@ -224,41 +224,9 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
-- Nothing has run on Linux yet, only `nim check`. On the first run there,
-  run `nimble test`: `tfiles` and `tinstance` cover the `renameat2` call in
-  `files.nim` and the `flock` lock in `instance.nim`. macOS was verified on
-  2026-11-25 (macOS 13, Intel, Nim 2.2.12, Claude Code 2.1.330): `nimble
-  test` and `nimble testclaude` pass, the build has no warnings, and the
-  browser check passed (editor, Cmd+S, Haiku chat with approval, history,
-  reload, second launch, power button, delete to the Trash). Still to check
-  on Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
-  Windows 11 was verified on 2026-11-27 (Nim 2.2.12, Claude Code 2.1.325):
-  `nimble test` and `nimble testclaude` pass, the build has no warnings, and
-  the full browser check passed by hand: editor and Ctrl+S; tree create,
-  rename (also case-only), delete to the Recycle Bin; `nim check` on save and
-  after a Claude turn, the problems panel; definition popup, read-only stdlib
-  tab; Ctrl+Space, the crash retry on a file that imports Neel; dark
-  scrollbars; Haiku chat with approve and deny, reload mid-turn, history;
-  takeover by a second tab, second launch, power button. The features from
-  2026-11-26 (problems, definitions, completion) haven't had that full pass
-  on macOS yet.
-- **Next time on macOS and Linux:** after `nimble testclaude`, check that no
-  `*nimium-tclaude-*` folder is left in `~/.claude/projects/` (its cleanup
-  was only run on Windows, 2026-11-26). On macOS the temp folder
-  `/var/folders/...` is really `/private/var/folders/...`, and Claude Code
-  may name the transcript folder after either; `cleanUp` in
-  `tests/tclaude.nim` tries both. Also check the keyboard focus changes
-  (2026-11-27, only checked on Windows): in Safari and Chrome, a click on a
-  tree file then F2 / Cmd+Backspace (real Trash prompt) / Shift+F10 act on
-  the row; double-click or Enter focuses the editor; counts click, Esc
-  returns focus. And quick open (2026-11-27, only checked on Windows 11 in
-  the Claude desktop browser pane): Cmd+P from the editor, the tree and the
-  chat input opens the box and not the print dialog (Safari too), Enter
-  focuses the editor, Esc puts the focus back.
 - Quick open and find in files list every file but dot-folders and
   `nimcache`; they don't read `.gitignore` yet (`node_modules`, `build/`
-  etc. show up). The
-  `listFiles` link test in `tfiles` only covers file symlinks where the OS
+  etc. show up). The `listFiles` link test in `tfiles` only covers file symlinks where the OS
   lets the user make them (not on Windows without Developer Mode); folder
   links (junctions on Windows) are covered everywhere.
 - Find in files (2026-11-27) has no regex yet: `std/re` loads a PCRE DLL at
@@ -266,19 +234,19 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   Linux/macOS machines, so regex would need the pure-Nim `regex` package
   (decided with the user to leave it for later). No replace across files,
   no include/exclude globs. Results don't follow later edits (⟳ searches
-  again). Checked only on Windows 11, in the Claude desktop browser pane.
+  again).
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio
   trash`, or the spec's `~/.local/share/Trash` layout).
 - The stream-json protocol and transcript format were only verified on Claude
-  Code 2.1.330. After a CLI upgrade, run `nimble testclaude` and open an old
-  chat from the history list. `nimble testclaude` also passes on Windows 11
-  with Claude Code 2.1.325 (2026-11-26).
+  Code 2.1.330 and 2.1.325; what to run after a CLI upgrade is in `CHECKS.md`.
 
 ## Working with the user
 
 - They work directly on `main`.
 - Ask before committing and before pushing.
 - Verify UI changes in the browser preview (`127.0.0.1`) before calling them done.
+- What you couldn't check (other OSes, other browsers, by hand) goes into
+  `CHECKS.md` under that OS; keep it out of this file.
 - Use Haiku for any real Claude test chats, with harmless prompts.
