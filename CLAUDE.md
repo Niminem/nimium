@@ -184,9 +184,17 @@ nim r tests/tfiles.nim                    # one file
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
-   selection or current file to the chat, tool cards open the file at the
-   edited line.
+1. Agent↔editor, in this order (suggested 2026-11-27):
+   - Tool cards open the file at the edited line (Edit's input has the old
+     and new text; `reveal` can select a range). Small.
+   - Send the selection or the current file to the chat. Small; to decide:
+     a `path:12-30` reference only, or the code pasted in.
+   - Diff of each file Claude edits, with Accept / Revert. To discuss with
+     the user before building: inline in the editor or side by side; one
+     edit or everything a turn changed in the file; Revert needs the file
+     as it was, so nimium must keep a copy when the tool request arrives,
+     before the edit runs; edits through Bash are never seen (the same gap
+     as `nim check`).
 2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`).
