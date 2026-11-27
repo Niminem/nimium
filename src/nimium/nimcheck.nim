@@ -34,11 +34,13 @@
 ## folder. Each file has at most one check: starting one marks any older
 ## check of the same file as superseded, and the older one kills its
 ## process and returns "cancelled". The child is polled (`pipes`), so a
-## check also gives up after `CheckTimeoutMs` and on `stopChecks`. The procs
-## take the workspace root and are safe on Neel's worker threads.
+## check also gives up after `CheckTimeoutMs` and on `stopChecks`. `nim` is
+## the real compiler, not choosenim's shim on PATH: killing the shim would
+## leave the real one running (`toolchain.nim`). The procs take the
+## workspace root and are safe on Neel's worker threads.
 
 import std/[os, osproc, strutils, parseutils, sequtils, locks, tables, times, atomics]
-import files, pipes
+import files, pipes, toolchain
 
 const
   CheckTimeoutMs* = 60_000
@@ -211,7 +213,7 @@ proc checkIn*(root, rel: string; nimPath = ""; timeoutMs = CheckTimeoutMs): Chec
     return CheckResult(status: "error", message: "only .nim files are checked: " & rel)
   if not fileExists(path):
     return CheckResult(status: "error", message: "no such file: " & rel)
-  let exe = if nimPath.len > 0: nimPath else: findExe("nim")
+  let exe = if nimPath.len > 0: nimPath else: toolExe("nim")
   if exe.len == 0:
     return CheckResult(status: "error", message: "nim not found on PATH")
   var gen: int

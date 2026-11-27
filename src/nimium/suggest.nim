@@ -83,13 +83,11 @@
 ## `{`: inside brackets `discard` would lose the locals, and nimsuggest
 ## answers right there anyway.
 ##
-## Executable. choosenim puts proxy shims on PATH; killing a shim on Windows
-## would leave the real nimsuggest running, and its memory would be the
-## shim's. So the binary comes from `nim dump`'s prefix dir when it has one
-## (`toolchain`), else from PATH.
+## Executable. The real nimsuggest, not choosenim's shim on PATH, so that
+## stopping it stops it and its memory is its own (`toolchain.nim`).
 
-import std/[os, osproc, streams, strutils, json, locks, sets, times, atomics]
-import files, pipes
+import std/[os, osproc, streams, strutils, locks, sets, times, atomics]
+import files, pipes, toolchain
 
 when defined(windows):
   import std/winlean
@@ -265,37 +263,6 @@ proc displayName*(file, libPath: string): string =
         return pkg & rest[slash .. ^1]
   file
 
-# --- toolchain ---------------------------------------------------------------------
-
-var
-  toolLock: Lock
-  toolKnown: bool          ## guarded by toolLock
-  toolExe, toolLib: string ## guarded by toolLock
-
-initLock(toolLock)
-
-proc toolchain(): tuple[exe, lib: string] {.gcsafe.} =
-  ## The real nimsuggest and the stdlib folder, from `nim dump` (once).
-  {.cast(gcsafe).}:
-    withLock toolLock:
-      if not toolKnown:
-        toolKnown = true
-        let nim = findExe("nim")
-        if nim.len > 0:
-          try:
-            let (output, code) = execCmdEx(quoteShell(nim) &
-              " dump --dump.format:json --hints:off --colors:off .", options = {poUsePath})
-            let start = output.find('{')
-            if code == 0 and start >= 0:
-              let j = parseJson(output[start .. ^1])
-              toolLib = j{"libpath"}.getStr
-              let exe = j{"prefixdir"}.getStr / "bin" / addFileExt("nimsuggest", ExeExt)
-              if j{"prefixdir"}.getStr.len > 0 and fileExists(exe): toolExe = exe
-          except CatchableError, OSError:
-            discard
-        if toolExe.len == 0: toolExe = findExe("nimsuggest")
-      result = (toolExe, toolLib)
-
 # --- memory ------------------------------------------------------------------------
 
 when defined(windows):
@@ -450,7 +417,7 @@ proc ownerLoop(o: ptr Owner) {.thread.} =
         stopProcess(p)
       if p == nil:
         let exe = if req.opts.nimsuggestPath.len > 0: req.opts.nimsuggestPath
-                  else: toolchain().exe
+                  else: toolExe("nimsuggest")
         if exe.len == 0:
           answer(SuggestResult(status: "error", message: "nimsuggest not found on PATH"))
           continue
@@ -553,7 +520,7 @@ proc ask(command, file, project, root: string; line, col: int; text: string;
                line: line, col: col, opts: opts, reply: reply))
   result = reply[].recv()
   # Remember external files the answer points to, and place the others.
-  let (_, lib) = toolchain()
+  let lib = libPath()
   let absRoot = normalizedPath(absolutePath(root))
   let realRoot = try: realPath(absRoot) except OSError: absRoot
   for s in result.suggestions.mitems:
