@@ -8,6 +8,15 @@
 // create, rename and delete (to the Recycle Bin or Trash) through `createFile`,
 // `createFolder`, `renameEntry` and `trashEntry`.
 //
+// Keyboard focus, as in VS Code: a click on a file in the tree opens it but
+// leaves the focus on the row, so the tree keys (F2 rename, Del or
+// Cmd+Backspace delete, Shift+F10 / the menu key) act on it; a double-click
+// or Enter on the row moves the focus into the editor. Every other way a
+// file opens (`openFile` / `reveal` from other modules, the definition popup,
+// tabs) focuses the editor. The tree keys are listened for on the tree only,
+// never globally. A row keeps its focus across tree refreshes; after a
+// delete it moves to the row that took the deleted one's place.
+//
 // The chat (app.js) stays loosely coupled: it calls `window.nimiumEditor`
 // and fires DOM events on `document`:
 //   nimium:file-changed  {path}  Claude's Edit/Write/... tool changed a file
@@ -368,9 +377,11 @@ function ensureView() {
   return view;
 }
 
-function activateDoc(doc) {
+// `focus`: move keyboard focus into the editor (everything but a single
+// click in the tree, which keeps it on the tree row).
+function activateDoc(doc, focus = true) {
   closeDefinition();
-  if (active === doc && doc) { view?.focus(); return; }
+  if (active === doc && doc) { if (focus) view?.focus(); return; }
   if (active) {
     active.state = view.state;
     active.scrollTop = view.scrollDOM.scrollTop;
@@ -387,15 +398,15 @@ function activateDoc(doc) {
     doc.tab.setAttribute("aria-selected", "true");
     doc.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     requestAnimationFrame(() => { view.scrollDOM.scrollTop = doc.scrollTop; });
-    view.focus();
+    if (focus) view.focus();
   }
   markActiveInTree();
   updateStatus();
 }
 
-async function openFile(path) {
+async function openFile(path, { focus = true } = {}) {
   const open = docs.get(path);
-  if (open) { activateDoc(open); return open; }
+  if (open) { activateDoc(open, focus); return open; }
   let file;
   try {
     file = await neel.readTextFile(path);
@@ -403,14 +414,14 @@ async function openFile(path) {
     showRefusal(path, e.message);
     return null;
   }
-  if (docs.has(path)) { activateDoc(docs.get(path)); return docs.get(path); }  // opened twice at once
+  if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
   const doc = new Doc(path, file);
   docs.set(path, doc);
-  activateDoc(doc);
+  activateDoc(doc, focus);
   return doc;
 }
 
-function closeDoc(doc, force = false) {
+function closeDoc(doc, force = false, focus = true) {
   if (!force && doc.isDirty() &&
       !confirm(`${doc.label} has unsaved changes. Close it anyway?`)) {
     return;
@@ -422,7 +433,7 @@ function closeDoc(doc, force = false) {
   if (active === doc) {
     active = null;
     const next = docs.get(paths[i + 1]) ?? docs.get(paths[i - 1]) ?? null;
-    activateDoc(next);
+    activateDoc(next, focus);
   }
 }
 
@@ -608,13 +619,23 @@ async function treeRow(entry, depth) {
       await fillDir(children, entry.path, depth + 1);
     }
   } else {
-    row.addEventListener("click", () => { select(entry.path); openFile(entry.path); });
+    // A click opens the file and leaves focus on the row (so F2 / Del work);
+    // a double-click (or Enter, see the tree's keydown) moves on into the
+    // editor. Safari doesn't focus buttons on click, hence row.focus().
+    row.addEventListener("click", () => {
+      select(entry.path);
+      row.focus();
+      openFile(entry.path, { focus: false });
+    });
+    row.addEventListener("dblclick", () => openFile(entry.path));
   }
   return li;
 }
 
 // Lists a folder into `ul`, including its open subfolders, and swaps the rows
-// in at once (no flicker, and the tree keeps its scroll position).
+// in at once (no flicker, and the tree keeps its scroll position). A row
+// that had keyboard focus gets it back (a refresh runs whenever the window
+// gets focus, often right after a click on a row).
 async function fillDir(ul, path, depth) {
   let entries;
   try {
@@ -623,7 +644,11 @@ async function fillDir(ul, path, depth) {
     ul.replaceChildren(el("li", "tree-error", e.message));
     return;
   }
-  ul.replaceChildren(...await Promise.all(entries.map((entry) => treeRow(entry, depth))));
+  const rows = await Promise.all(entries.map((entry) => treeRow(entry, depth)));
+  const focused = ul.contains(document.activeElement) && document.activeElement.matches(".row")
+    ? document.activeElement.closest("li[data-path]").dataset.path : null;
+  ul.replaceChildren(...rows);
+  if (focused !== null) rowOf(focused)?.focus({ preventScroll: true });
   markActiveInTree();
 }
 
@@ -755,17 +780,19 @@ async function startRename(path) {
   button.hidden = false;
   if (!name || name === baseName(path)) { button.focus(); return; }
   const dst = parentOf(path) ? `${parentOf(path)}/${name}` : name;
-  await renamePath(path, dst);
+  const to = await renamePath(path, dst);
+  (rowOf(to ?? path) ?? button).focus();
 }
 
 // Renames on disk; open tabs, open folders and the selection follow.
+// Returns the new path, or null if the rename failed.
 async function renamePath(src, dst) {
   let entry;
   try {
     entry = await neel.renameEntry(src, dst);
   } catch (e) {
     notice(`Could not rename ${src}: ${e.message}`, true);
-    return;
+    return null;
   }
   const to = entry.path;
   const moved = (p) => (isUnder(p, src) ? to + p.slice(src.length) : p);
@@ -780,10 +807,15 @@ async function renamePath(src, dst) {
   }
   selected = moved(selected);
   await expandTo(parentOf(to));
+  return to;
 }
 
-// Moves a file or folder to the Recycle Bin / Trash after asking; closes its tabs.
+// Moves a file or folder to the Recycle Bin / Trash after asking; closes its
+// tabs. The focus stays in the tree, on the row that takes the deleted one's
+// place (or the one above it, at the end).
 async function deletePath(path, isDir) {
+  const visible = () => [...document.querySelectorAll("#tree .row:not([hidden])")];
+  const index = visible().indexOf(rowOf(path));
   const affected = [...docs.values()].filter((d) => isUnder(d.path, path));
   const unsaved = affected.filter((d) => d.isDirty()).map((d) => d.path);
   let question = isDir
@@ -792,17 +824,21 @@ async function deletePath(path, isDir) {
   if (unsaved.length) {
     question += `\n\nUnsaved changes will be lost in: ${unsaved.join(", ")}`;
   }
-  if (!confirm(question)) return;
+  if (!confirm(question)) { rowOf(path)?.focus(); return; }
   try {
     await neel.trashEntry(path);
   } catch (e) {
     notice(`Could not delete ${path}: ${e.message}`, true);
+    rowOf(path)?.focus();
     return;
   }
-  for (const doc of affected) closeDoc(doc, true);
+  // Listed again: a click opens the file and Del may follow before it has.
+  for (const doc of [...docs.values()].filter((d) => isUnder(d.path, path))) closeDoc(doc, true, false);
   for (const p of [...expanded]) if (isUnder(p, path)) expanded.delete(p);
   if (isUnder(selected, path)) selected = parentOf(path);
   await refreshTree();
+  const rows = visible();
+  if (index >= 0 && rows.length) rows[Math.min(index, rows.length - 1)].focus();
   notice(`Moved ${path} to the ${BIN}`);
 }
 
@@ -858,12 +894,20 @@ $("#tree").addEventListener("contextmenu", (e) => {
 });
 
 // F2 renames, Delete (or Cmd+Backspace on macOS, as in Finder) deletes the
-// focused row; the menu key opens the menu.
+// focused row; the menu key opens the menu. Enter on a file opens it in the
+// editor with the focus (a button's Enter would click it, which keeps the
+// focus on the row; Space still does that). These keys only reach rows, so
+// in the editor Del deletes text as usual.
 $("#tree").addEventListener("keydown", (e) => {
   const li = e.target.closest?.("li[data-path]");
   if (!li || !e.target.matches(".row")) return;
   const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
-  if (e.key === "F2") { e.preventDefault(); startRename(entry.path); }
+  if (e.key === "Enter" && !entry.isDir && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    select(entry.path);
+    openFile(entry.path);
+  }
+  else if (e.key === "F2") { e.preventDefault(); startRename(entry.path); }
   else if (e.key === "Delete" || (IS_MAC && e.metaKey && e.key === "Backspace")) {
     e.preventDefault();
     deletePath(entry.path, entry.isDir);

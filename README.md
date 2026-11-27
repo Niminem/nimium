@@ -34,12 +34,14 @@ over, and the first one shows a notice.
 
 **File tree.** The buttons above the tree make a new file or folder; type
 the name and press Enter (Esc cancels). Right-click a file or folder for New
-File, New Folder, Rename and Delete. The keys F2 (rename) and Del (delete;
-Cmd+Backspace on macOS) work on the row that has keyboard focus: after you
-click a folder, or move to a row with Tab. Clicking a file opens it and
-moves the focus to the editor, so use right-click for files. Delete asks
-first and moves it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only changes capital letters (`notes.md` to
-`Notes.md`) works on Windows too.
+File, New Folder, Rename and Delete. Clicking a file opens it and keeps
+the keyboard focus in the tree, as in VS Code; double-click it, or press
+Enter on it, to open it and start typing in the editor. The keys F2
+(rename), Del (delete; Cmd+Backspace on macOS) and Shift+F10 or the Menu
+key (the right-click menu) work on the row that has keyboard focus: the one
+you clicked last, or one you moved to with Tab. Delete asks first and moves
+it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
+changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. Ctrl+F finds and replaces in the file. When
@@ -48,9 +50,11 @@ Claude edits an open file, its tab reloads.
 **Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
 does the end of a Claude turn for the `.nim` files Claude changed. Errors are
 underlined in red and warnings in yellow, with the message on hover. The
-counts at the bottom left open and close the problems list (so does the ×
-on the list), where a click opens the file at the line. Nothing runs while
-you type.
+counts at the bottom left open and close the problems list. Opening it puts
+the keyboard focus on the first problem: Up and Down move between problems,
+and Enter or a click opens the file at the line. Esc (or the × on the list)
+closes it and puts the focus back where it was. Nothing runs while you
+type.
 
 ## Definitions and completion
 
@@ -111,8 +115,12 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 | Ctrl+Space | editor | Completion list |
 | Enter / Tab | completion list | Insert the selected entry |
 | Esc | definition popup, completion list | Close it |
-| F2 | focused row in the file tree | Rename |
-| Del (Cmd+Backspace on macOS) | focused row in the file tree | Delete to the Recycle Bin / Trash |
+| Up / Down, Enter | problems list | Move between problems / open one |
+| Esc | problems list | Close it, focus back where it was |
+| Enter, double-click | file in the file tree | Open it and focus the editor |
+| F2 | clicked or focused row in the file tree | Rename |
+| Del (Cmd+Backspace on macOS) | clicked or focused row in the file tree | Delete to the Recycle Bin / Trash |
+| Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
 | Enter / Shift+Enter | chat | Send / new line |
 
 ## Tests

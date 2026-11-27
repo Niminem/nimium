@@ -326,6 +326,7 @@ button.icon svg {
   min-height: 0;
 }
 #problems[hidden] { display: none; }
+#problems:focus-visible { outline-offset: -2px; }
 .problems-head {
   display: flex;
   align-items: center;

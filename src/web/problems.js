@@ -20,7 +20,9 @@
 // Marks in the editor go through `nimiumEditor.setProblems`; clicking an
 // entry in the panel calls `nimiumEditor.reveal`. The panel's height and
 // whether it is open belong to layout.js (`nimiumLayout`). It never opens by
-// itself: the status bar counts toggle it.
+// itself: the status bar counts toggle it. Opening it from the counts moves
+// the keyboard focus into it; Esc closes it and gives the focus back to what
+// had it before (see "focus" below).
 //
 // Loaded as a module after editor.js and layout.js (see index.html).
 
@@ -121,6 +123,9 @@ function render() {
       : "Errors and warnings from nim check show here. A .nim file is checked when you save it, and after Claude changes it."));
     return;
   }
+  // A re-render (a check finished) keeps the focus on the same place in the list.
+  const old = [...list.querySelectorAll(".problem-item")];
+  const focusedAt = old.indexOf(document.activeElement);
   const rows = [];
   for (const path of paths) {
     const items = problems.get(path);
@@ -143,12 +148,59 @@ function render() {
     }
   }
   list.replaceChildren(...rows);
+  if (focusedAt >= 0) focusRow(focusedAt);
 }
 
-sbButton.addEventListener("click", () => nimiumLayout.toggleProblems());
-$("#problems-close").addEventListener("click", () => nimiumLayout.toggleProblems(false));
+// --- focus ---
+// Opening the panel from the counts moves the focus to the first problem (or
+// the panel itself when there are none); closing it puts the focus back where
+// it was before, if the focus was in the panel (Esc, the ×). Up/Down (and
+// Home/End) move between problems; Enter opens one.
+
+const items = () => [...list.querySelectorAll(".problem-item")];
+
+// Focuses the problem at index `i` (clamped), or the panel when there are none.
+function focusRow(i) {
+  const all = items();
+  (all.length ? all[Math.max(0, Math.min(i, all.length - 1))] : panel).focus();
+}
+
+let returnTo = null;           // where the focus goes when the panel closes
+let beforePointer = null;      // the focus just before a click on the counts
+
+function openPanel(from) {
+  returnTo = from && from !== document.body ? from : sbButton;
+  nimiumLayout.toggleProblems(true);
+  focusRow(0);
+}
+
+function closePanel() {
+  const hadFocus = panel.contains(document.activeElement);
+  nimiumLayout.toggleProblems(false);
+  if (hadFocus || document.activeElement === document.body) {
+    (returnTo?.isConnected ? returnTo : sbButton).focus();
+  }
+  returnTo = null;
+}
+
+// The pointer moves the focus to the button before its click: remember what
+// had it.
+sbButton.addEventListener("pointerdown", () => { beforePointer = document.activeElement; });
+sbButton.addEventListener("click", () => {
+  const from = beforePointer ?? document.activeElement;
+  beforePointer = null;
+  if (panel.hidden) openPanel(from);
+  else closePanel();
+});
+$("#problems-close").addEventListener("click", closePanel);
 panel.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { e.preventDefault(); nimiumLayout.toggleProblems(false); }
+  if (e.key === "Escape") { e.preventDefault(); closePanel(); return; }
+  const all = items();
+  const i = all.indexOf(document.activeElement);
+  const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, Home: 0, End: all.length - 1 }[e.key];
+  if (to === undefined || !all.length || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  focusRow(to);
 });
 
 // --- triggers ----------------------------------------------------------------------
