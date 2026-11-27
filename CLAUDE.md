@@ -241,7 +241,11 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   was only run on Windows, 2026-11-26). On macOS the temp folder
   `/var/folders/...` is really `/private/var/folders/...`, and Claude Code
   may name the transcript folder after either; `cleanUp` in
-  `tests/tclaude.nim` tries both.
+  `tests/tclaude.nim` tries both. Also check the keyboard focus changes
+  (2026-11-27, only checked on Windows): in Safari and Chrome, a click on a
+  tree file then F2 / Cmd+Backspace (real Trash prompt) / Shift+F10 act on
+  the row; double-click or Enter focuses the editor; counts click, Esc
+  returns focus.
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio
