@@ -56,6 +56,21 @@ whose name starts with a dot (`.git`, `.nimium`, ...) and `nimcache`
 folders, doesn't read `.gitignore`, and stops at 20,000 files (the box
 says so when it does).
 
+**Find in files.** Ctrl+Shift+F (Cmd+Shift+F on macOS) from anywhere on
+the page, or the magnifier above the file tree, swaps the tree for a
+search view; the × at its top brings the tree back. Type the text and press
+Enter: nothing is searched while you type. Aa matches case and ab matches
+whole words only; toggling one, or ⟳, searches again. If the editor has a
+selection on one line, the box starts with it. Results are grouped by file,
+one row per match with its line number and the match highlighted. Click a
+match (or press Space on it) to open the file with the match selected and
+keep the keyboard focus in the results; press Enter or double-click to go
+to the editor. Up and Down move between rows, Left and Right collapse and
+expand a file, and Esc puts the focus back where it was. It searches the
+same files as quick open, skips binary files, files that aren't UTF-8 and
+files over 10 MiB, and stops at 2,000 matches (it says so for each). The
+results show the files as they were when you searched; ⟳ refreshes them.
+
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. Ctrl+F finds and replaces in the file. When
 Claude edits an open file, its tab reloads.
@@ -124,6 +139,11 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 | Ctrl+P | anywhere | Quick open: find a file by name |
 | Up / Down, Enter | quick open | Pick a file / open it in the editor |
 | Esc | quick open | Close it, focus back where it was |
+| Ctrl+Shift+F | anywhere | Find in files: search the workspace's files |
+| Enter | find in files box | Search |
+| Click / Space, Enter | match in find in files | Open it, focus stays / open it and focus the editor |
+| Up / Down, Left / Right | find in files results | Move between rows / collapse, expand a file |
+| Esc | find in files | Focus back where it was |
 | Ctrl+S | editor | Save |
 | Ctrl+F | editor | Find and replace |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
@@ -142,7 +162,7 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 ## Tests
 
 ```
-nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsuggest, ttoolchain
+nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsearch, tsuggest, ttoolchain
 nimble testclaude   # tclaude: real Claude sessions on Haiku, with your own login
 ```
 

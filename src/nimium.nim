@@ -26,7 +26,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history, instance, nimcheck, suggest]
+import nimium/[claude, files, history, instance, nimcheck, search, suggest]
 
 const
   DefaultPort = 8765
@@ -97,6 +97,12 @@ proc listFiles(): FileList {.expose.} =
   ## Every file in the workspace for quick open, walked when it opens (see
   ## `listFilesIn`: no dot-folders or nimcache, capped at `MaxListedFiles`).
   listFilesIn(root())
+
+proc findInFiles(query: string; matchCase = false; wholeWord = false; seq = 0): SearchResult {.expose.} =
+  ## Find in files (see nimium/search): every match of `query` in the
+  ## files quick open lists, at most `MaxSearchMatches`; "cancelled" once a
+  ## search with a higher `seq` started.
+  searchIn(root(), query, matchCase, wholeWord, seq)
 
 proc statFile(relPath: string): FileStat {.expose.} =
   statIn(root(), relPath)
@@ -318,6 +324,7 @@ proc main() =
              maxMessageSize = 48 * 1024 * 1024)
   finally:
     stopChecks()
+    stopSearches()
     stopSuggest()
     stopAll()
 

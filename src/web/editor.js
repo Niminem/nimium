@@ -46,6 +46,10 @@
 // (quickopen.js): a box at the top of the editor area that finds a workspace
 // file by a fuzzy match on its path and opens it with `openFile`.
 //
+// Ctrl+Shift+F (Cmd+Shift+F) is find in files (search.js, its own module):
+// it opens matches with `reveal` (selecting the match, and with `focus: false`
+// leaving the focus in its results) and fills its box from `selectedText()`.
+//
 // The power button (power.js) reads `nimiumEditor.unsavedPaths()` and fires
 // `nimium:stopped` once the user agreed to shut down, which turns off the
 // unsaved-changes warning on unload.
@@ -549,16 +553,20 @@ function setProblems(path, problems) {
   if (doc) doc.apply(setDiagnostics(doc.currentState, toDiagnostics(doc.currentState, problems)));
 }
 
-// Opens `path` with the cursor at a 1-based line and nim column.
-async function reveal(path, line, col = 1) {
-  goTo(await openFile(findDoc(path)?.path ?? path), line, col);
+// Opens `path` with the cursor at a 1-based line and nim column. With
+// `toCol` (a nim column on the same line) the text up to it is selected;
+// `focus: false` opens the file but leaves the keyboard focus where it is
+// (find in files, search.js).
+async function reveal(path, line, col = 1, { toCol, focus = true } = {}) {
+  goTo(await openFile(findDoc(path)?.path ?? path, { focus }), line, col, toCol, focus);
 }
 
-function goTo(doc, line, col) {
+function goTo(doc, line, col, toCol, focus = true) {
   if (!doc || doc !== active) return;
   const pos = offsetOf(view.state, line, col);
-  view.dispatch({ selection: { anchor: pos } });
-  view.focus();
+  const head = toCol ? offsetOf(view.state, line, toCol) : pos;
+  view.dispatch({ selection: { anchor: pos, head } });
+  if (focus) view.focus();
   // After activateDoc's frame, which restores the tab's old scroll position.
   requestAnimationFrame(() => {
     if (doc === active) view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "center" }) });
@@ -1078,6 +1086,15 @@ window.addEventListener("focus", syncWithDisk);
   await refreshTree();
 })();
 
+// The active editor's selected text when it lies on one line (find in files
+// fills its box with it), else "".
+function selectedText() {
+  if (!active || !view) return "";
+  const sel = view.state.selection.main;
+  const text = view.state.sliceDoc(sel.from, sel.to);
+  return text.includes("\n") ? "" : text;
+}
+
 // Paths of the open files with unsaved changes (for the power button).
 function unsavedPaths() {
   return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.label);
@@ -1092,7 +1109,8 @@ setupQuickOpen({
 });
 
 // For other parts of the page (app.js: clickable paths in chat; power.js;
-// problems.js).
+// problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
+  selectedText,
 };

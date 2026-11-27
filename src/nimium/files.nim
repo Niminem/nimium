@@ -7,9 +7,10 @@
 ## globals, so they are safe on Neel's worker threads and testable without
 ## Neel; `src/nimium.nim` wraps them as `{.expose.}` procs.
 ##
-## `listFilesIn` walks the whole workspace for quick open, only when the page
-## asks (no index kept, no watcher). It skips dot-folders and `nimcache`,
-## doesn't read `.gitignore`, and stops at `MaxListedFiles`.
+## `listFilesIn` walks the whole workspace for quick open and find in files
+## (`search.nim`), only when the page asks (no index kept, no watcher). It
+## skips dot-folders and `nimcache`, doesn't read `.gitignore`, and stops at
+## `MaxListedFiles`.
 ##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace

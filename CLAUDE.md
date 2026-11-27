@@ -18,6 +18,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open |
+| `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
@@ -28,13 +29,14 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
+| `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -124,7 +126,10 @@ nim r tests/tfiles.nim                    # one file
   doc and a way to open a location (`reveal`, `openExternal`).
   `completion.js` is imported by `editor.js` too and shares the definition
   popup for its notes (`showNote`). So is `quickopen.js`: `setupQuickOpen`
-  gets the host element, `open(path)` (`openFile`) and the open tabs' paths. The power button
+  gets the host element, `open(path)` (`openFile`) and the open tabs' paths.
+  `search.js` (find in files) stands alone, like `problems.js`: it uses
+  `nimiumEditor.reveal(path, line, col, {toCol, focus})` and
+  `nimiumEditor.selectedText()`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
@@ -172,14 +177,13 @@ nim r tests/tfiles.nim                    # one file
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Find in files (Cmd/Ctrl+Shift+F).
-2. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
+1. Agent↔editor: diff of each file Claude edits (Accept / Revert), send the
    selection or current file to the chat, tool cards open the file at the
    edited line.
-3. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`).
-4. The open ends below.
+3. The open ends below.
 
 ## Open ends
 
@@ -251,11 +255,18 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   the Claude desktop browser pane): Cmd+P from the editor, the tree and the
   chat input opens the box and not the print dialog (Safari too), Enter
   focuses the editor, Esc puts the focus back.
-- Quick open lists every file but dot-folders and `nimcache`; it doesn't
-  read `.gitignore` yet (`node_modules`, `build/` etc. show up). The
+- Quick open and find in files list every file but dot-folders and
+  `nimcache`; they don't read `.gitignore` yet (`node_modules`, `build/`
+  etc. show up). The
   `listFiles` link test in `tfiles` only covers file symlinks where the OS
   lets the user make them (not on Windows without Developer Mode); folder
   links (junctions on Windows) are covered everywhere.
+- Find in files (2026-11-27) has no regex yet: `std/re` loads a PCRE DLL at
+  startup, which isn't on `PATH` on Windows and is missing on many
+  Linux/macOS machines, so regex would need the pure-Nim `regex` package
+  (decided with the user to leave it for later). No replace across files,
+  no include/exclude globs. Results don't follow later edits (⟳ searches
+  again). Checked only on Windows 11, in the Claude desktop browser pane.
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio
