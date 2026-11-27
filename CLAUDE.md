@@ -20,6 +20,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside) |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
+| `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
@@ -32,7 +33,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/nim-mode.js` | Nim syntax highlighting |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -182,9 +183,9 @@ Discuss each step with the user before starting it.
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed.
 
-- **Next time on Windows:** try the definition popup and Ctrl+Space once in
-  the browser (`tsuggest` passes on Windows since 2026-11-26; the UI was
-  only tried on macOS).
+- Native scrollbars are white on Windows (the editor, the completion list):
+  the page sets no `color-scheme: dark`. macOS hides them, so it was not
+  seen there.
 
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in
@@ -204,18 +205,18 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   (`blankStatementAt` in `suggest.nim`). nimsuggest leaves out locals and
   parameters in some places, with or without it: after `let x =`, or with
   the cursor at the start of a word. On Windows nimsuggest writes a `> `
-  prompt before each answer (`stripPrompt` in `suggest.nim`). `nim check` still starts `nim` from PATH, which may be a choosenim shim
-  there; whether killing a cancelled check leaves the real `nim` running is
-  unchecked.
+  prompt before each answer (`stripPrompt` in `suggest.nim`). The browser
+  check passed on Windows 11 on 2026-11-26: Ctrl+click, Ctrl+I, a stdlib
+  definition in a read-only tab (unlock and save work), Ctrl+Space with
+  filtering and Enter, Alt+click for a second cursor. `def` on an object
+  type shows `type Obj = Obj`: nimsuggest gives the type's own name as its
+  signature there.
 
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. nimium
   only shows a warning when the transcript changed in the last 10 minutes.
   `--fork-session` would avoid this, but nimium would then need to adopt the
   new session id from the `init` event.
-- `--resume` may not find a session that was started from the same folder
-  with a different drive-letter case (`c:\` vs `C:\`). The history list shows
-  it, because it matches project folders case-insensitively.
 - Chat history has no way to hide or delete entries. Long chats show only the
   last 1500 events.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
@@ -229,13 +230,20 @@ Known gaps as of 2026-11-26. Remove an entry when it's fixed.
   browser check passed (editor, Cmd+S, Haiku chat with approval, history,
   reload, second launch, power button, delete to the Trash). Still to check
   on Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
+- **Next time on macOS and Linux:** after `nimble testclaude`, check that no
+  `*nimium-tclaude-*` folder is left in `~/.claude/projects/` (its cleanup
+  was only run on Windows, 2026-11-26). On macOS the temp folder
+  `/var/folders/...` is really `/private/var/folders/...`, and Claude Code
+  may name the transcript folder after either; `cleanUp` in
+  `tests/tclaude.nim` tries both.
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio
   trash`, or the spec's `~/.local/share/Trash` layout).
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330. After a CLI upgrade, run `nimble testclaude` and open an old
-  chat from the history list.
+  chat from the history list. `nimble testclaude` also passes on Windows 11
+  with Claude Code 2.1.325 (2026-11-26).
 
 ## Working with the user
 

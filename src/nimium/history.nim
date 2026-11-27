@@ -7,6 +7,8 @@
 ## are matched by prefix and confirmed with the records' `cwd`). The drive
 ## letter keeps the case it was started with, so on Windows `c--Users-...`
 ## and `C--Users-...` can both exist and both belong to the workspace.
+## `--resume` finds a session started with the other case and keeps writing
+## to its folder (Claude Code 2.1.325, Windows 11, verified 2026-11-26).
 ##
 ## The format is Claude Code's own and undocumented (notes for 2.1.330 in
 ## `spikes/claude-headless/FINDINGS.md`). This module reads it defensively:

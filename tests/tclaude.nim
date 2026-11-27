@@ -1,10 +1,13 @@
 ## Drives real Claude Code sessions through nimium/claude, without Neel.
 ## Needs `claude` on PATH and signed in. Uses Haiku; costs a few cents.
+## When it exits, passed or failed, it stops its sessions and removes its
+## temporary folder and the transcript folder Claude Code made for it in
+## `~/.claude/projects/`.
 ##
 ##   nim r tests/tclaude.nim
 
-import std/[os, json, locks, strutils, sequtils, times]
-import ../src/nimium/claude
+import std/[os, json, locks, strutils, sequtils, times, exitprocs]
+import ../src/nimium/[claude, history]
 
 var
   evLock: Lock
@@ -50,78 +53,106 @@ let work = getTempDir() / "nimium-tclaude-" & $getCurrentProcessId()
 createDir work
 let opts = SessionOptions(cwd: work, model: "haiku")
 
-echo "missing binary"
-block:
+proc cleanUp() =
+  ## The work folder and its transcripts. Claude Code names the transcript
+  ## folder after the cwd it sees, which may be the resolved path (macOS:
+  ## `/var/folders/...` is `/private/var/folders/...`), so both are tried.
+  stopAll()
+  var cwds = @[work]
+  try:
+    let real = expandFilename(work)
+    if real != work: cwds.add real
+  except OSError: discard
+  for cwd in cwds:
+    for (dir, exact) in transcriptDirs(defaultProjectsDir(), cwd):
+      if exact:
+        try: removeDir(dir)
+        except OSError: echo "could not remove ", dir, ": ", getCurrentExceptionMsg()
+  try: removeDir(work)
+  except OSError: echo "could not remove ", work, ": ", getCurrentExceptionMsg()
+
+# `check` quits, which runs exit procs. An uncaught exception (a `waitFor`
+# timeout) doesn't, and cleaning up from `onUnhandledException` is too late
+# (`stopAll` dies there), so the `finally` below cleans up for those.
+var cleaned = false
+addExitProc(proc () =
+  if not cleaned: cleanUp())
+
+try:
+  echo "missing binary"
+  block:
+    let id = newSessionId()
+    startSession(id, SessionOptions(claudePath: work / "nope.exe"), collect, 42)
+    let (err, _) = waitFor(id, "error", isType("nimium", "error"))
+    check "reports error", "not found" in err["message"].getStr, err["message"].getStr
+    discard waitFor(id, "exited", isType("nimium", "exited"))
+    check "not running", not isRunning(id)
+
   let id = newSessionId()
-  startSession(id, SessionOptions(claudePath: work / "nope.exe"), collect, 42)
-  let (err, _) = waitFor(id, "error", isType("nimium", "error"))
-  check "reports error", "not found" in err["message"].getStr, err["message"].getStr
-  discard waitFor(id, "exited", isType("nimium", "exited"))
-  check "not running", not isRunning(id)
+  echo "session ", id
+  startSession(id, opts, collect, 42)
+  discard waitFor(id, "started", isType("nimium", "started"))
+  check "listed", id in sessionIds()
 
-let id = newSessionId()
-echo "session ", id
-startSession(id, opts, collect, 42)
-discard waitFor(id, "started", isType("nimium", "started"))
-check "listed", id in sessionIds()
+  echo "plain turn"
+  sendUserMessage(id, "Reply with exactly the word: pong")
+  var (res, at) = waitFor(id, "result 1", isType("result"))
+  check "pong", res["result"].getStr.strip == "pong", res["result"].getStr
+  check "streamed", snapshot(id).anyIt(it{"type"}.getStr == "stream_event")
 
-echo "plain turn"
-sendUserMessage(id, "Reply with exactly the word: pong")
-var (res, at) = waitFor(id, "result 1", isType("result"))
-check "pong", res["result"].getStr.strip == "pong", res["result"].getStr
-check "streamed", snapshot(id).anyIt(it{"type"}.getStr == "stream_event")
+  echo "approve a tool"
+  sendUserMessage(id, "Use the Write tool to create hello.txt containing hi. Do nothing else.")
+  var (req, reqAt) = waitFor(id, "permission request", isPermissionRequest, at + 1)
+  respondPermission(id, req["request_id"].getStr, allow = true)
+  (res, at) = waitFor(id, "result 2", isType("result"), reqAt + 1)
+  check "file written", fileExists(work / "hello.txt") and
+    readFile(work / "hello.txt").strip == "hi"
 
-echo "approve a tool"
-sendUserMessage(id, "Use the Write tool to create hello.txt containing hi. Do nothing else.")
-var (req, reqAt) = waitFor(id, "permission request", isPermissionRequest, at + 1)
-respondPermission(id, req["request_id"].getStr, allow = true)
-(res, at) = waitFor(id, "result 2", isType("result"), reqAt + 1)
-check "file written", fileExists(work / "hello.txt") and
-  readFile(work / "hello.txt").strip == "hi"
+  echo "deny a tool"
+  sendUserMessage(id, "Use the Write tool to create bye.txt containing bye. Do nothing else.")
+  (req, reqAt) = waitFor(id, "permission request", isPermissionRequest, at + 1)
+  respondPermission(id, req["request_id"].getStr, allow = false, message = "Declined in test.")
+  (res, at) = waitFor(id, "result 3", isType("result"), reqAt + 1)
+  check "file not written", not fileExists(work / "bye.txt")
+  check "denial recorded", res["permission_denials"].len == 1
 
-echo "deny a tool"
-sendUserMessage(id, "Use the Write tool to create bye.txt containing bye. Do nothing else.")
-(req, reqAt) = waitFor(id, "permission request", isPermissionRequest, at + 1)
-respondPermission(id, req["request_id"].getStr, allow = false, message = "Declined in test.")
-(res, at) = waitFor(id, "result 3", isType("result"), reqAt + 1)
-check "file not written", not fileExists(work / "bye.txt")
-check "denial recorded", res["permission_denials"].len == 1
+  echo "interrupt"
+  sendUserMessage(id, "Count from 1 to 400, one number per line, no other text.")
+  discard waitFor(id, "streaming", isType("stream_event"), at + 1)
+  sleep 1000
+  interrupt(id)
+  (res, at) = waitFor(id, "interrupted result", isType("result"), at + 1)
+  check "aborted", res["subtype"].getStr == "error_during_execution", res["subtype"].getStr
+  sendUserMessage(id, "Reply with exactly the word: alive")
+  (res, at) = waitFor(id, "result after interrupt", isType("result"), at + 1)
+  check "still usable", res["result"].getStr.strip == "alive", res["result"].getStr
 
-echo "interrupt"
-sendUserMessage(id, "Count from 1 to 400, one number per line, no other text.")
-discard waitFor(id, "streaming", isType("stream_event"), at + 1)
-sleep 1000
-interrupt(id)
-(res, at) = waitFor(id, "interrupted result", isType("result"), at + 1)
-check "aborted", res["subtype"].getStr == "error_during_execution", res["subtype"].getStr
-sendUserMessage(id, "Reply with exactly the word: alive")
-(res, at) = waitFor(id, "result after interrupt", isType("result"), at + 1)
-check "still usable", res["result"].getStr.strip == "alive", res["result"].getStr
+  echo "stop"
+  let t0 = epochTime()
+  stopSession(id)
+  let evs = snapshot(id)
+  check "exited is last", evs[^1]{"subtype"}.getStr == "exited", $evs[^1]
+  check "exit code 0", evs[^1]["code"].getInt == 0, $evs[^1]["code"]
+  check "stopped quickly", epochTime() - t0 < 5, $(epochTime() - t0) & "s"
+  check "not listed", id notin sessionIds()
 
-echo "stop"
-let t0 = epochTime()
-stopSession(id)
-let evs = snapshot(id)
-check "exited is last", evs[^1]{"subtype"}.getStr == "exited", $evs[^1]
-check "exit code 0", evs[^1]["code"].getInt == 0, $evs[^1]["code"]
-check "stopped quickly", epochTime() - t0 < 5, $(epochTime() - t0) & "s"
-check "not listed", id notin sessionIds()
+  echo "resume"
+  let before = snapshot(id).len
+  startSession(id, SessionOptions(cwd: work, model: "haiku", resume: true), collect, 42)
+  sendUserMessage(id, "What exact word did you reply with first in this conversation? Answer with just that word.")
+  (res, at) = waitFor(id, "resumed result", isType("result"), before)
+  check "remembers", "pong" in res["result"].getStr.toLowerAscii, res["result"].getStr
 
-echo "resume"
-let before = snapshot(id).len
-startSession(id, SessionOptions(cwd: work, model: "haiku", resume: true), collect, 42)
-sendUserMessage(id, "What exact word did you reply with first in this conversation? Answer with just that word.")
-(res, at) = waitFor(id, "resumed result", isType("result"), before)
-check "remembers", "pong" in res["result"].getStr.toLowerAscii, res["result"].getStr
+  echo "stop while a turn is running"
+  sendUserMessage(id, "Count from 1 to 400, one number per line, no other text.")
+  discard waitFor(id, "streaming", isType("stream_event"), at + 1)
+  let t1 = epochTime()
+  stopAll()
+  check "stopAll returns", sessionIds().len == 0
+  check "stopped quickly", epochTime() - t1 < 6, $(epochTime() - t1) & "s"
+  check "exited", snapshot(id)[^1]{"subtype"}.getStr == "exited"
 
-echo "stop while a turn is running"
-sendUserMessage(id, "Count from 1 to 400, one number per line, no other text.")
-discard waitFor(id, "streaming", isType("stream_event"), at + 1)
-let t1 = epochTime()
-stopAll()
-check "stopAll returns", sessionIds().len == 0
-check "stopped quickly", epochTime() - t1 < 6, $(epochTime() - t1) & "s"
-check "exited", snapshot(id)[^1]{"subtype"}.getStr == "exited"
-
-removeDir work
-echo "all passed"
+  echo "all passed"
+finally:
+  cleanUp()
+  cleaned = true
