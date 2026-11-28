@@ -5,7 +5,12 @@
 //   - after a save (`nimium:file-saved` from editor.js);
 //   - after a Claude turn, once for each .nim file its Edit/Write tools
 //     changed during the turn (`nimium:file-changed`, then `nimium:turn-ended`).
-//     Changes made through Bash are not seen.
+//     Changes made through Bash are not seen;
+//   - after a move, rename or delete in the tree (`nimium:path-moved`,
+//     `nimium:path-deleted`): the moved file, and every file whose problems
+//     involved a moved or deleted one (see `pathChanged`). A file that
+//     imports a moved one but had no problems is not checked: nothing here
+//     knows who imports what.
 // Only .nim files are checked. `neel.nimCheck` (src/nimium/nimcheck.nim) runs
 // `nim check` on the file alone, in its folder; a newer check of the same file
 // cancels the older one, and the page ignores answers that are not the newest.
@@ -219,5 +224,62 @@ document.addEventListener("nimium:turn-ended", () => {
   changedThisTurn.clear();
   for (const path of paths) check(path);
 });
+
+// A file or folder moved, renamed or deleted in the tree (editor.js).
+document.addEventListener("nimium:path-moved", (e) => {
+  const { from, to, isDir } = e.detail;
+  pathChanged(from, to, isDir ? [] : [to]);   // a moved file's imports may have broken
+});
+document.addEventListener("nimium:path-deleted", (e) => pathChanged(e.detail.path, null));
+
+// Problems in a moved file go with it; those in a deleted file, or found by
+// checking one, are dropped. Every file whose last check reported problems in
+// (or from) a moved or deleted file is checked again at its current path: an
+// import may have broken, or the error be gone. Checks still running for a
+// path under `from` are ignored when they finish, and run again at the new
+// path. A moved file is checked too (`alsoCheck`; only .nim files are), with
+// or without problems. `to` is null for a delete.
+function pathChanged(from, to, alsoCheck = []) {
+  const isUnder = (p, dir) => p === dir || p.startsWith(dir + "/");
+  const at = (p) => (!isUnder(p, from) ? p : to === null ? null : to + p.slice(from.length));
+  const again = new Set(alsoCheck);
+  const touched = new Set();
+  const moved = [];
+  for (const [path, list] of [...problems]) {
+    const keep = [];
+    for (const p of list) {
+      const place = at(p.path), source = at(p.source);
+      if (place === p.path && source === p.source) { keep.push(p); continue; }
+      touched.add(path);
+      if (source !== null) again.add(source);
+      if (place !== null && source !== null) moved.push({ ...p, path: place, source });
+    }
+    if (keep.length === list.length) continue;
+    if (keep.length) problems.set(path, keep);
+    else problems.delete(path);
+  }
+  for (const p of moved) {
+    touched.add(p.path);
+    if (!problems.has(p.path)) problems.set(p.path, []);
+    problems.get(p.path).push(p);
+  }
+  for (const path of [...newest.keys()]) {
+    if (!isUnder(path, from)) continue;
+    newest.delete(path);
+    if (at(path) !== null) again.add(at(path));
+  }
+  for (const path of [...changedThisTurn]) {
+    if (!isUnder(path, from)) continue;
+    changedThisTurn.delete(path);
+    if (at(path) !== null) changedThisTurn.add(at(path));
+  }
+  for (const path of touched) {
+    const list = problems.get(path) ?? [];
+    list.sort(byPosition);
+    nimiumEditor.setProblems(path, list);
+  }
+  render();
+  for (const path of again) check(path);
+}
 
 render();

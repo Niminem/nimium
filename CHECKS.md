@@ -19,7 +19,9 @@ when someone runs into them.
 - `nimble testclaude` passes (Haiku, a few cents). Afterwards no
   `*nimium-tclaude-*` folder is left in `~/.claude/projects/`.
 - The full browser pass: editor and Mod+S; tree create, rename (also
-  case-only), delete to the Recycle Bin / Trash; `nim check` on save and
+  case-only), delete to the Recycle Bin / Trash, drag and drop (into a
+  folder, onto a file, to the top level, a held closed folder opens) and
+  Mod+Z in the tree; `nim check` on save and
   after a Claude turn, the problems panel; definition popup, read-only
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
@@ -56,7 +58,10 @@ focus back in the chat input, ⟳ shows the results after an edit; a click
 on a problem opens the file at its line. The editor's compact find bar
 (Ctrl+F) passed by hand the same day: at the top, Enter / Shift+Enter, the
 toggles, the replace row, Esc; its counter ("3 of 12", "No results",
-"N matches" after an edit) in the Claude desktop browser pane.
+"N matches" after an edit) in the Claude desktop browser pane. Drag and
+drop in the tree and Ctrl+Z undoing moves passed by hand in Chrome the same
+day (and in the browser pane: a folder with an open tab, a name clash,
+problems following a move and a delete).
 
 ## macOS
 
@@ -73,6 +78,8 @@ toggles, the replace row, Esc; its counter ("3 of 12", "No results",
   Cmd+G / Cmd+Shift+G step through matches, Option+Enter selects them
   all, Cmd+Option+Enter in Replace replaces all.
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
+- Drag and drop in the tree in Chrome, and Cmd+Z in the tree undoing a
+  move (not Chrome's or the editor's undo).
 
 ### Last verified
 

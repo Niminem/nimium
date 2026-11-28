@@ -25,7 +25,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
-| `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -122,7 +122,8 @@ nim r tests/tfiles.nim                    # one file
 - The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
   `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
   `nimium:file-changed` {path} and `nimium:turn-ended`. `problems.js` listens
-  to those and to the editor's `nimium:file-saved` {path}, and uses
+  to those and to the editor's `nimium:file-saved` {path},
+  `nimium:path-moved` {from, to, isDir} and `nimium:path-deleted` {path}, and uses
   `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
   `definition.js` is imported by `editor.js`, which hands it the active
   doc and a way to open a location (`reveal`, `openExternal`).
@@ -216,8 +217,7 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   Parameter hints (`con`) are not built yet.
 
 - `nim check` problems live only in the page: a reload empties the list
-  until the next save. Renamed or deleted files keep their problems until a
-  check replaces them. Files Claude changes through Bash are not checked
+  until the next save. Files Claude changes through Bash are not checked
   (only Edit/Write/MultiEdit/NotebookEdit report paths).
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved

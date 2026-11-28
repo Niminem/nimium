@@ -5,8 +5,9 @@
 // `view.setState`. Files go through the Nim procs in src/nimium/files.nim
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
 // relative to the workspace and refuse anything that leaves it. The tree can
-// create, rename and delete (to the Recycle Bin or Trash) through `createFile`,
-// `createFolder`, `renameEntry` and `trashEntry`.
+// create, rename, move (drag and drop) and delete (to the Recycle Bin or
+// Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
+// Ctrl/Cmd+Z in the tree undoes moves and renames, newest first.
 //
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
@@ -32,7 +33,9 @@
 // lint extension: underlines, gutter marks, the message on hover. They are
 // kept per path, so a file opened later gets its marks too. Edits move the
 // marks along; only the next check replaces them. After a save the editor
-// fires `nimium:file-saved` {path} (workspace-relative), which starts a check.
+// fires `nimium:file-saved` {path} (workspace-relative), which starts a check;
+// after a move or rename in the tree `nimium:path-moved` {from, to, isDir},
+// after a delete `nimium:path-deleted` {path}, so the problems follow.
 //
 // Cmd/Ctrl+click and Mod+I show a definition popup (definition.js, backed by
 // nimsuggest). Definitions outside the workspace (stdlib, nimble packages)
@@ -620,6 +623,8 @@ async function treeRow(entry, depth) {
   const row = el("button", entry.isDir ? "row dir" : "row file");
   row.style.paddingLeft = `${8 + depth * 14}px`;
   row.title = entry.path;
+  row.draggable = true;
+  row.addEventListener("dragstart", (e) => startDrag(e, entry));
   row.append(el("span", "caret", entry.isDir ? "›" : ""), el("span", "name", entry.name));
   row.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -801,17 +806,19 @@ async function startRename(path) {
   if (!name || name === baseName(path)) { button.focus(); return; }
   const dst = parentOf(path) ? `${parentOf(path)}/${name}` : name;
   const to = await renamePath(path, dst);
+  if (to) remember(path, to);
   (rowOf(to ?? path) ?? button).focus();
 }
 
-// Renames on disk; open tabs, open folders and the selection follow.
-// Returns the new path, or null if the rename failed.
-async function renamePath(src, dst) {
+// Renames (or moves) on disk; open tabs, open folders and the selection
+// follow, and problems.js hears of it (`nimium:path-moved`). Returns the new
+// path, or null if the rename failed.
+async function renamePath(src, dst, what = "rename") {
   let entry;
   try {
     entry = await neel.renameEntry(src, dst);
   } catch (e) {
-    notice(`Could not rename ${src}: ${e.message}`, true);
+    notice(`Could not ${what} ${src}: ${e.message}`, true);
     return null;
   }
   const to = entry.path;
@@ -826,6 +833,8 @@ async function renamePath(src, dst) {
     if (isUnder(p, src)) { expanded.delete(p); expanded.add(moved(p)); }
   }
   selected = moved(selected);
+  // After the tabs moved: problems.js re-marks them at their new paths.
+  document.dispatchEvent(new CustomEvent("nimium:path-moved", { detail: { from: src, to, isDir: entry.isDir } }));
   await expandTo(parentOf(to));
   return to;
 }
@@ -852,6 +861,7 @@ async function deletePath(path, isDir) {
     rowOf(path)?.focus();
     return;
   }
+  document.dispatchEvent(new CustomEvent("nimium:path-deleted", { detail: { path } }));
   // Listed again: a click opens the file and Del may follow before it has.
   for (const doc of [...docs.values()].filter((d) => isUnder(d.path, path))) closeDoc(doc, true, false);
   for (const p of [...expanded]) if (isUnder(p, path)) expanded.delete(p);
@@ -921,6 +931,12 @@ $("#tree").addEventListener("contextmenu", (e) => {
 // without fn. These keys only reach rows, so in the editor Del deletes text
 // as usual.
 $("#tree").addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() === "z" && (IS_MAC ? e.metaKey : e.ctrlKey) &&
+      !e.shiftKey && !e.altKey && !(IS_MAC ? e.ctrlKey : e.metaKey)) {
+    e.preventDefault();
+    undoMove();
+    return;
+  }
   const li = e.target.closest?.("li[data-path]");
   if (!li || !e.target.matches(".row")) return;
   const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
@@ -948,6 +964,127 @@ $("#tree").addEventListener("keydown", (e) => {
     showMenu(r.left + 24, r.bottom, entry);
   }
 });
+
+// --- drag and drop ---
+// A row dropped on a folder moves into it; on a file, into that file's
+// folder; on the empty part of the tree, to the top level. The folder that
+// would take it is outlined (the whole folder, open contents included). Where
+// a drop would move nothing (the folder it is already in) or is refused (a
+// folder into itself), the tree doesn't accept it and the cursor says so.
+// Holding over a closed folder opens it. No confirm: Ctrl/Cmd+Z undoes (see
+// below). Only rows dragged from the tree count: files dragged in from the OS
+// are not handled.
+
+const DRAG_TYPE = "application/x-nimium-path";
+const OPEN_DELAY = 600;   // ms over a closed folder before it opens
+let dragged = null;       // {path, isDir} while a row is dragged
+let openTimer = 0;
+let openTarget = null;    // the closed folder's li waiting to open
+
+function startDrag(e, entry) {
+  if (editing) { e.preventDefault(); return; }
+  dragged = { path: entry.path, isDir: entry.isDir };
+  e.dataTransfer.setData(DRAG_TYPE, entry.path);
+  e.dataTransfer.effectAllowed = "move";
+  hideMenu();
+}
+
+// The folder ("" = top level) a drop on `target` moves the dragged entry
+// into, or null if it would move nothing or is not allowed.
+function dropFolderAt(target) {
+  const li = target?.closest?.("li[data-path]");
+  const folder = !li ? "" : "dir" in li.dataset ? li.dataset.path : parentOf(li.dataset.path);
+  if (folder === parentOf(dragged.path)) return null;
+  if (dragged.isDir && isUnder(folder, dragged.path)) return null;
+  return folder;
+}
+
+// Done on every dragover, not only on a change: a tree refresh (a folder
+// opening) replaces the rows.
+function outlineDrop(folder) {
+  for (const n of document.querySelectorAll("#tree .drop-into, #tree.drop-into")) n.classList.remove("drop-into");
+  if (folder !== null) (folder ? findLi(folder) : $("#tree"))?.classList.add("drop-into");
+}
+
+// Opens the closed folder under the pointer after OPEN_DELAY, if the pointer
+// stays on it (`target` null: none).
+function openLater(target) {
+  const li = target?.closest?.("li[data-dir]");
+  const closed = li && li.getAttribute("aria-expanded") !== "true" ? li : null;
+  if (closed === openTarget) return;
+  clearTimeout(openTimer);
+  openTarget = closed;
+  if (!closed) return;
+  openTimer = setTimeout(() => {
+    openTarget = null;
+    if (closed.isConnected && dragged) toggleDir(closed);
+  }, OPEN_DELAY);
+}
+
+function endDrag() {
+  dragged = null;
+  outlineDrop(null);
+  openLater(null);
+}
+
+$("#tree").addEventListener("dragover", (e) => {
+  if (!dragged || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+  const folder = dropFolderAt(e.target);
+  outlineDrop(folder);
+  openLater(folder === null ? null : e.target);
+  if (folder === null) return;   // not accepted: the "not allowed" cursor
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+});
+
+$("#tree").addEventListener("dragleave", (e) => {
+  if (dragged && !$("#tree").contains(e.relatedTarget)) { outlineDrop(null); openLater(null); }
+});
+
+$("#tree").addEventListener("drop", async (e) => {
+  if (!dragged) return;
+  e.preventDefault();
+  const folder = dropFolderAt(e.target);
+  const src = dragged.path;
+  endDrag();
+  if (folder === null) return;
+  const name = baseName(src);
+  const to = await renamePath(src, folder ? `${folder}/${name}` : name, "move");
+  if (!to) return;
+  remember(src, to);
+  select(to);
+  rowOf(to)?.focus();
+  notice(`Moved ${src} to ${folder || "the top level"} (${MOD}+Z moves it back)`);
+});
+
+// The dragged row itself gets dragend (also after Escape or a drop outside
+// the tree); it bubbles to the document unless the row was replaced meanwhile.
+document.addEventListener("dragend", endDrag);
+
+// --- undo ---
+// Ctrl/Cmd+Z with the focus in the tree undoes the last move or rename (drag
+// and drop, F2 / the menu), and pressed again the one before, up to
+// UNDO_LIMIT. It is the same rename backwards, so it never overwrites: if
+// something took the old name meanwhile, it fails with a notice and that step
+// is dropped. Deletes are not undone here (the Recycle Bin / Trash has them).
+
+const UNDO_LIMIT = 50;
+const undoMoves = [];   // {from, to}, newest last
+
+function remember(from, to) {
+  undoMoves.push({ from, to });
+  if (undoMoves.length > UNDO_LIMIT) undoMoves.shift();
+}
+
+async function undoMove() {
+  const last = undoMoves.pop();
+  if (!last) { notice("Nothing to undo in the file tree"); return; }
+  const back = await renamePath(last.to, last.from, "move back");
+  if (!back) return;
+  select(back);
+  rowOf(back)?.focus();
+  notice(`Moved ${last.to} back to ${back}`);
+}
 
 $("#tree-refresh").addEventListener("click", refreshTree);
 $("#tree-new-file").addEventListener("click", () => startCreate(false));
