@@ -762,7 +762,7 @@ body.resizing-v .cm-editor { pointer-events: none; }
   letter-spacing: .04em;
   color: var(--muted);
 }
-.find-head button.icon { padding: 4px 5px; font-size: 15px; line-height: 1; }
+.find-head button.icon { padding: 4px 5px; }
 .find-query {
   display: flex;
   align-items: center;
