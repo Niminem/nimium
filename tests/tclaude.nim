@@ -79,15 +79,7 @@ addExitProc(proc () =
   if not cleaned: cleanUp())
 
 try:
-  echo "missing binary"
-  block:
-    let id = newSessionId()
-    startSession(id, SessionOptions(claudePath: work / "nope.exe"), collect, 42)
-    let (err, _) = waitFor(id, "error", isType("nimium", "error"))
-    check "reports error", "not found" in err["message"].getStr, err["message"].getStr
-    discard waitFor(id, "exited", isType("nimium", "exited"))
-    check "not running", not isRunning(id)
-
+  # A missing binary is covered offline by tests/tclaudestatus.nim.
   let id = newSessionId()
   echo "session ", id
   startSession(id, opts, collect, 42)

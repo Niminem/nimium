@@ -87,6 +87,18 @@ Outcomes that were observed:
 | Tool denied (no prompt tool) | `system`/`permission_denied`, an error `tool_result`, and the denial listed in `result.permission_denials` |
 | Tool denied in-band | the `message` you sent comes back as the error `tool_result`, and is also listed in `permission_denials` |
 | Sign-in expired | `assistant` with `"error":"authentication_failed"` and `is_api_error_message:true`, then `result` with `is_error:true`, `terminal_reason:"api_error"`. Process exit code 1. |
+| Never signed in (2.1.325) | The same, with no tokens spent: `init` has `apiKeySource:"none"`, the `assistant` has `model:"<synthetic>"` and the text "Not logged in · Please run /login", the `result` has `subtype:"success"` but `is_error:true`. The process stays up until stdin closes. A transcript is written, and `--resume` of it is accepted later. |
+
+## Is claude usable? (2.1.325)
+
+- `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.
+- `claude auth status` prints JSON (`--text` for a sentence) in about
+  0.3 s, with no network call or tokens: `loggedIn`, `authMethod`
+  (`claude.ai`, `api_key`, `none`), `apiProvider`, `subscriptionType`,
+  `loginExpiresAt`, and the account's `email`. Exit 0 when signed in, 1
+  when not. An `ANTHROPIC_API_KEY` counts as signed in (`api_key`).
+- `CLAUDE_CONFIG_DIR=<empty folder>` simulates a signed-out user without
+  touching the real login.
 
 ## Implications for nimium
 
@@ -97,7 +109,8 @@ Outcomes that were observed:
 - **Reloading open files:** watch `tool_use` blocks for `Edit`/`Write`/
   `NotebookEdit` and reload those paths in the editor once the matching
   `tool_result` arrives.
-- **Sign-in:** show a "run `claude auth login`" banner on `authentication_failed`.
+- **Sign-in:** show a "run `claude auth login`" banner on `authentication_failed`
+  (built: `claudeBanner` in `app.js`, also from `claude auth status` when the page loads).
 - **Token streaming:** text deltas arrive in small chunks, so batch them before
   pushing to the page.
 

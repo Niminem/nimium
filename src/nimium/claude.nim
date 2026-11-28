@@ -30,6 +30,19 @@
 ## from the transcript on disk: whether a turn is in progress and the
 ## `can_use_tool` requests still waiting for an answer (their original
 ## lines, to be handled like fresh events).
+##
+## Environment. A chat's claude should behave like `claude` typed in the
+## user's own terminal, so it gets nimium's whole environment. The exception
+## is a nimium started by a Claude app (a Claude Code shell sets
+## `CLAUDECODE`, the desktop app's preview `CLAUDE_AGENT_SDK_VERSION`): that
+## app's own `CLAUDE*` / `ANTHROPIC*` variables would make the child act as
+## part of the app's session, so every such variable is dropped, the user's
+## own ones (`ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR`) included.
+##
+## Availability. `claudeStatus` checks without spending tokens whether claude
+## can be used at all: `claude --version` (installed) and `claude auth
+## status` (signed in), both with the chats' environment. A missing
+## executable also makes `startSession` raise, before any thread starts.
 
 import std/[os, osproc, streams, strtabs, strutils, sequtils, json, locks,
             tables, times, atomics, sysrand]
@@ -49,7 +62,7 @@ type
     approvals*: bool = true  ## send approval requests to the page
     extraArgs*: seq[string]  ## appended to the claude command line
     claudePath*: string      ## "" = find `claude` on PATH
-    keepHostEnv*: bool       ## false: drop CLAUDE* / ANTHROPIC* variables
+    keepHostEnv*: bool       ## true: never drop CLAUDE* / ANTHROPIC* (see `childEnv`)
 
   ClaudeSessionError* = object of CatchableError
 
@@ -82,6 +95,14 @@ type
     running*: bool         ## the process is up
     openTurns*: int        ## turns sent and not yet finished
     pending*: seq[string]  ## unanswered `can_use_tool` request lines, oldest first
+
+  ClaudeStatus* = object
+    installed*: bool       ## `claude --version` ran and exited 0
+    version*: string       ## "2.1.325"; "" when not installed
+    authKnown*: bool       ## `claude auth status` gave a JSON answer
+    loggedIn*: bool        ## ... and it says signed in
+    authMethod*: string    ## "claude.ai", "api_key", "none", ...
+    error*: string         ## why not installed, or why the sign-in is unknown
 
 const
   PollMs = 10            ## longest wait for output before re-checking commands
@@ -148,16 +169,91 @@ proc claudeArgs(id: string; opts: SessionOptions): seq[string] =
     result.add ["--permission-mode", opts.permissionMode]
   result.add opts.extraArgs
 
-proc childEnv(keepHost: bool): StringTableRef =
-  ## nil (inherit everything) or this process's environment without the
-  ## variables a host Claude app injects, so the child uses the user's own
-  ## `claude auth login` like a claude started from a plain terminal.
-  if keepHost: return nil
+proc startedByClaudeApp*(): bool =
+  ## nimium itself runs under a Claude app (a Claude Code shell, the desktop
+  ## app's preview), whose variables must not reach the chats.
+  existsEnv("CLAUDECODE") or existsEnv("CLAUDE_AGENT_SDK_VERSION")
+
+proc childEnv*(keepHost = false): StringTableRef =
+  ## The environment for a claude child: nil (inherit everything, as a
+  ## terminal would) unless nimium was started by a Claude app; then this
+  ## process's environment without any CLAUDE* / ANTHROPIC* variable, so the
+  ## child uses the user's own `claude auth login`.
+  if keepHost or not startedByClaudeApp(): return nil
   result = newStringTable(modeCaseSensitive)
   for k, v in envPairs():
     let u = k.toUpperAscii
     if not (u.startsWith("CLAUDE") or u.startsWith("ANTHROPIC")):
       result[k] = v
+
+proc runQuick(cmd: tuple[exe: string; pre: seq[string]]; args: seq[string];
+              env: StringTableRef; timeoutMs: int): tuple[output: string; code: int] =
+  ## Runs a short claude command to the end; code -1 when it had to be killed.
+  let p = startProcess(cmd.exe, args = cmd.pre & args, env = env,
+                       options = {poStdErrToStdOut})
+  defer: p.close()
+  let deadline = epochTime() + timeoutMs / 1000
+  while true:
+    let (chunk, eof) = readAvailable(p, 20)
+    result.output.add chunk
+    if eof: break
+    if chunk.len == 0 and not p.running:
+      while true:  # drain what it wrote before exiting
+        let (rest, restEof) = readAvailable(p, 0)
+        result.output.add rest
+        if restEof or rest.len == 0: break
+      break
+    if epochTime() > deadline:
+      p.kill()
+      discard p.waitForExit(2_000)
+      return (result.output, -1)
+  result.code = p.waitForExit(2_000)
+
+proc claudeStatus*(claudePath = ""; keepHostEnv = false;
+                   timeoutMs = 10_000): ClaudeStatus {.gcsafe.} =
+  ## Whether claude can be used, without spending tokens: `claude --version`,
+  ## then `claude auth status` (JSON; exit 1 when signed out). About 0.3 s
+  ## on Windows. An unreadable auth answer (an older CLI without the command)
+  ## leaves `authKnown` false, so the page doesn't claim a missing sign-in.
+  ## The account's email in that answer is never kept.
+  let opts = SessionOptions(claudePath: claudePath)
+  var cmd: tuple[exe: string; pre: seq[string]]
+  try:
+    cmd = claudeCommand(opts)
+  except ClaudeSessionError as e:
+    return ClaudeStatus(error: e.msg)
+  proc gist(output: string): string =
+    ## The output's first line, short enough for a banner.
+    let lines = output.strip.splitLines
+    result = if lines.len > 0: lines[0] else: ""
+    if result.len > 200: result = result[0 ..< 200] & "…"
+  let env = childEnv(keepHostEnv)
+  try:
+    let (output, code) = runQuick(cmd, @["--version"], env, timeoutMs)
+    if code != 0:
+      return ClaudeStatus(error: "`claude --version` failed (" &
+        (if code == -1: "no answer" else: "exit " & $code) & "): " & gist(output))
+    result.installed = true
+    let words = output.splitWhitespace
+    if words.len > 0: result.version = words[0]
+  except CatchableError as e:
+    return ClaudeStatus(error: "could not run claude: " & e.msg)
+  try:
+    let (output, _) = runQuick(cmd, @["auth", "status", "--json"], env, timeoutMs)
+    let a = output.find('{')
+    let b = output.rfind('}')
+    if a < 0 or b < a:
+      result.error = "`claude auth status` gave no answer: " & gist(output)
+      return
+    let n = parseJson(output[a .. b])
+    if n{"loggedIn"}.isNil or n{"loggedIn"}.kind != JBool:
+      result.error = "`claude auth status` has no loggedIn field"
+      return
+    result.authKnown = true
+    result.loggedIn = n["loggedIn"].getBool
+    result.authMethod = n{"authMethod"}.getStr
+  except CatchableError as e:
+    result.error = "`claude auth status`: " & e.msg
 
 # --- owner thread ----------------------------------------------------------------
 
@@ -325,9 +421,11 @@ proc startSession*(id: string; opts: SessionOptions; sink: EventSink;
   ## Starts a claude process for session `id` (a UUID; see `newSessionId`).
   ## Events go to `sink`. An ended session with the same id is cleaned up
   ## first, so restarting a crashed tab is `startSession(id, resume = true)`.
-  ## Raises `ClaudeSessionError` when `id` is already running. Failing to
-  ## start the process is reported through the sink, not raised.
+  ## Raises `ClaudeSessionError` when `id` is already running or claude
+  ## can't be found. Failing to start a found claude is reported through the
+  ## sink, not raised.
   doAssert not sink.isNil
+  discard claudeCommand(opts)
   withLock registryLock:
     {.cast(gcsafe).}:
       let old = registry.getOrDefault(id)

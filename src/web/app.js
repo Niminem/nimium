@@ -28,6 +28,15 @@
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
 //
+// Claude Code not usable. `claudeBanner` shows, above the chats, what's
+// wrong and the fix: not installed (install guide) or not signed in
+// (`claude auth login`). `neel.claudeAvailability` (`claude --version`,
+// `claude auth status`; no tokens, about 0.3 s) runs after the page loads,
+// from "Check again", and when a chat fails to start. A live turn that fails
+// with `authentication_failed` shows it too, and its process is stopped so
+// the next message starts a fresh one (with `--resume`) after the sign-in.
+// Everything else on the page works without Claude.
+//
 // Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
@@ -121,6 +130,8 @@ class Chat {
     this.tools = new Map();       // tool_use_id -> card element
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
     this.seen = new Set();        // uuids of user/assistant events already shown
+    this.authFailed = false;      // this turn failed to sign in: stop the process at its end
+    this.quietExit = false;       // nimium stopped the process itself: no "exited" note
     this.replaying = false;       // handling transcript events, not live ones
     this.loading = false;         // a transcript is loading: live events wait in `queue`
     this.queue = [];
@@ -268,7 +279,9 @@ class Chat {
     } catch (e) {
       this.pending = Math.max(0, this.pending - 1);
       this.note(`Could not send: ${e.message}`, true);
+      this.setStatus(this.running ? "ready" : "");
       this.refresh();
+      claudeBanner.check();
     }
   }
 
@@ -313,7 +326,9 @@ class Chat {
       case "stderr": console.debug(`[claude ${this.id}]`, ev.text); break;
       case "exited":
         this.running = false;
-        if (this.pending > 0 || ev.code !== 0) {
+        if (this.quietExit) {
+          this.quietExit = false;  // stopped by nimium after a failed sign-in
+        } else if (this.pending > 0 || ev.code !== 0) {
           this.note(`Claude exited (code ${ev.code}). Send a message to resume.`, ev.code !== 0);
         }
         this.pending = 0;
@@ -353,6 +368,15 @@ class Chat {
   }
 
   onAssistant(ev) {
+    if (ev.error === "authentication_failed") {
+      // Claude's own text says "Please run /login", which nimium has no use for.
+      this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true);
+      if (!this.replaying) {
+        this.authFailed = true;
+        claudeBanner.show("signedOut");
+      }
+      return;
+    }
     if (ev.error) {
       this.note(`${textOf(ev.message?.content) || ev.error}`, true);
       return;
@@ -437,6 +461,13 @@ class Chat {
     }
     if (ev.is_error && ev.terminal_reason !== "aborted_streaming" && ev.terminal_reason !== "api_error") {
       this.note(`Turn failed: ${ev.result || ev.terminal_reason || ev.subtype}`, true);
+    }
+    if (this.authFailed) {
+      // A process that failed to sign in may not notice a later
+      // `claude auth login`: start a fresh one on the next message.
+      this.authFailed = false;
+      this.quietExit = true;
+      neel.claudeStop(this.id).catch(() => { /* already gone */ });
     }
     this.refresh();
   }
@@ -542,6 +573,80 @@ function openPastChat(past) {
   activate(chat.id);
   chat.restore(false, past);
 }
+
+// --- Claude Code not installed / not signed in -----------------------------------
+
+const claudeBanner = {
+  root: $("#claude-banner"),
+  title: $("#claude-banner .claude-banner-title"),
+  msg: $("#claude-banner .claude-banner-msg"),
+  cmd: $("#claude-banner .claude-banner-cmd"),
+  install: $("#claude-banner .claude-banner-install"),
+  copy: $("#claude-banner .claude-banner-copy"),
+  recheck: $("#claude-banner .claude-banner-recheck"),
+  checking: null,
+
+  // `kind`: "missing" or "signedOut". `detail`: the check's error, as a tooltip.
+  show(kind, detail = "") {
+    const missing = kind === "missing";
+    this.title.textContent = missing ? "Claude Code isn't installed" : "Claude Code isn't signed in";
+    this.msg.textContent = missing
+      ? "The chat runs the claude command, and nimium can't find it. Install Claude Code, then check again. The editor works without it."
+      : "Run this in a terminal and sign in, then check again:";
+    this.title.title = detail;
+    this.cmd.textContent = "claude auth login";
+    this.cmd.hidden = missing;
+    this.copy.hidden = missing;
+    this.install.hidden = !missing;
+    this.root.hidden = false;
+  },
+
+  hide() { this.root.hidden = true; },
+
+  // Asks the server; shows or hides the banner. `byUser`: say so when all is well.
+  check(byUser = false) {
+    if (this.checking) return this.checking;
+    this.recheck.disabled = true;
+    this.recheck.textContent = "Checking…";
+    this.checking = (async () => {
+      try {
+        const s = await neel.claudeAvailability();
+        if (!s.installed) this.show("missing", s.error);
+        else if (s.authKnown && !s.loggedIn) this.show("signedOut");
+        else {
+          if (byUser && !this.root.hidden) window.nimiumEditor?.notice(`Claude Code ${s.version} is ready.`);
+          this.hide();
+        }
+      } catch (_) {
+        // The check itself failed (server gone): leave the banner as it is.
+      } finally {
+        this.recheck.disabled = false;
+        this.recheck.textContent = "Check again";
+        this.checking = null;
+      }
+    })();
+    return this.checking;
+  },
+};
+
+claudeBanner.recheck.addEventListener("click", () => claudeBanner.check(true));
+$("#claude-banner .claude-banner-close").addEventListener("click", () => claudeBanner.hide());
+// The Clipboard API needs a permission some hosts deny (the Claude desktop
+// app's browser pane does); execCommand("copy") on a selection doesn't.
+claudeBanner.copy.addEventListener("click", async () => {
+  const { copy, cmd } = claudeBanner;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(cmd.textContent);
+    ok = true;
+  } catch (_) {
+    window.getSelection().selectAllChildren(cmd);
+    try { ok = document.execCommand("copy"); } catch (_) { /* left selected: Ctrl+C */ }
+    if (ok) window.getSelection().removeAllRanges();
+  }
+  copy.textContent = ok ? "Copied" : "Press Ctrl+C";
+  setTimeout(() => { copy.textContent = "Copy command"; }, 1500);
+});
 
 // --- tabs ------------------------------------------------------------------------
 
@@ -698,6 +803,7 @@ window.nimiumChat = {
   workspace = await neel.workspaceRoot();
   $("#workspace").textContent = workspace;
   document.title = `nimium — ${workspace.split(/[\\/]/).pop()}`;
+  claudeBanner.check();  // not awaited: the page doesn't wait for claude
 
   const saved = await neel.loadChatList();
   for (const s of saved) chats.set(s.id, new Chat(s));

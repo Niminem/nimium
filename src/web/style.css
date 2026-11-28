@@ -494,6 +494,43 @@ button.icon svg {
 .history-msg { padding: 6px 8px 8px; font-size: 13px; color: var(--muted); }
 .history-msg.error { color: var(--error); }
 
+/* --- Claude Code not installed / not signed in (app.js claudeBanner) --- */
+#claude-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 10px 0;
+  padding: 10px 32px 10px 12px;
+  background: #2a1d20;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+#claude-banner[hidden] { display: none; }
+.claude-banner-text { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.claude-banner-title { color: var(--error); }
+.claude-banner-cmd {
+  align-self: flex-start;
+  padding: 2px 6px;
+  background: var(--bg-input);
+  border-radius: 3px;
+  font-family: var(--mono);
+}
+.claude-banner-cmd[hidden] { display: none; }
+.claude-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.claude-banner-actions [hidden] { display: none; }
+.claude-banner-actions button, .claude-banner-install { padding: 3px 10px; font-size: 13px; }
+.claude-banner-install {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text);
+  text-decoration: none;
+}
+.claude-banner-install:hover { border-color: var(--muted); }
+.claude-banner-close { position: absolute; top: 4px; right: 2px; font-size: 18px; line-height: 1; }
+
 .tab {
   display: flex;
   align-items: center;

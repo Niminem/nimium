@@ -8,7 +8,8 @@ together with [Neel](https://github.com/Niminem/Neel).
 
 Needs Nim >= 2.2.12 (with `nimsuggest`, which comes with Nim) and Neel 2.2.
 The chat panel needs [Claude Code](https://code.claude.com) on `PATH`,
-signed in with `claude auth login`.
+signed in with `claude auth login` (or an `ANTHROPIC_API_KEY`). Without it,
+the chat shows a banner with the fix, and everything else still works.
 
 ```
 nim c -o:nimium.exe src/nimium.nim   # -o:nimium on Linux and macOS
@@ -158,9 +159,18 @@ including ones started outside nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
 its earlier messages, and sending a message continues it.
 
+When the page loads, nimium checks that Claude Code is installed and signed
+in (`claude --version`, `claude auth status`: no tokens, about 0.3 s, the
+page doesn't wait for it). If not, a banner above the chat says what's
+wrong: an install guide link, or `claude auth login` to run in a terminal,
+and **Check again**. A chat that fails for either reason shows it too.
+
 Each chat tab runs one `claude -p` process in stream-json mode, managed by
 `src/nimium/claude.nim`; the wire format is documented in
-`spikes/claude-headless/FINDINGS.md`.
+`spikes/claude-headless/FINDINGS.md`. It gets the same environment as
+nimium, so it behaves like `claude` typed in that terminal. Only when a
+Claude app started nimium (a Claude Code shell, the desktop app's preview)
+are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 
 ## Keyboard shortcuts
 
@@ -199,7 +209,7 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 ## Tests
 
 ```
-nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsearch, tshell, tsuggest, ttoolchain
+nimble test         # offline: tclaudestatus, tfiles, thistory, tinstance, tnimcheck, tsearch, tshell, tsuggest, ttoolchain
 nimble testclaude   # tclaude: real Claude sessions on Haiku, with your own login
 ```
 

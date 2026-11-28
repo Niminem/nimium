@@ -35,7 +35,9 @@ when someone runs into them.
   quick open; find in files; the editor's find bar (Mod+F) and its
   counter; dark scrollbars; Haiku chat with approve and
   deny, reload mid-turn, history; takeover by a second tab, second launch,
-  power button.
+  power button; the Claude banner (start nimium with a `PATH` without
+  `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
+  load, one note on send, Copy command, Check again).
 
 ## After a Claude Code upgrade
 
@@ -73,7 +75,14 @@ files and folders dragged in from File Explorer (merging, every kind of
 clash, a big file with progress and Cancel), a drop elsewhere on the page
 refused, one file dropped on the editor (unlocked with Chrome's prompt,
 saved to the original), files and folders dropped on the chat from an
-Explorer window and the Desktop, and Reveal in File Explorer.
+Explorer window and the Desktop, and Reveal in File Explorer. Also on
+2026-11-28, in the Claude desktop browser pane: the Claude banner, not
+installed and signed out (on load and after a send), dismissed and back
+on the next failure, Copy command (the pane denies the Clipboard API, so
+through the `execCommand` fallback; the Windows clipboard held the
+command), and a Haiku chat with no banner when signed in. Not checked:
+Copy command in Chrome itself (the Clipboard API path), and Check again
+turning a signed-out banner off after a real `claude auth login`.
 
 ## macOS
 
@@ -97,6 +106,11 @@ Explorer window and the Desktop, and Reveal in File Explorer.
   Finder. A file dropped on the chat: the first time macOS asks whether the
   terminal that runs nimium may control Finder (`osascript`, see
   `shell.nim`); allowed, the path appears; denied, the copy-the-path notice.
+- The Claude banner: Claude Code keeps the login in the Keychain on
+  macOS. Check that a signed-in Mac shows no banner, and that a signed-out
+  one does. If `HOME` at an empty folder still looks signed in, start
+  nimium from a plain terminal with `CLAUDE_CONFIG_DIR` at an empty folder
+  instead.
 
 ### Last verified
 

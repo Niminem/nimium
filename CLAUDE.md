@@ -14,7 +14,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | Path | What it is |
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc |
-| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state) |
+| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open, chunked copies from the OS (temp file, clash modes) |
@@ -25,7 +25,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>") |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
@@ -39,7 +39,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
+| `tests/` | `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` and `fakeclaude.nim` are fakes that `tsuggest` and `tclaudestatus` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -136,8 +136,17 @@ nim r tests/tfiles.nim                    # one file
   `nimiumEditor.selectedText()`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
-- Claude child processes run without the host's `CLAUDE*`/`ANTHROPIC*`
-  variables, so they use the user's own `claude auth login`.
+- Claude child processes get nimium's whole environment, like `claude` in a
+  terminal. Only when a Claude app started nimium (`CLAUDECODE` or
+  `CLAUDE_AGENT_SDK_VERSION` set) are all `CLAUDE*`/`ANTHROPIC*` variables
+  dropped, so they use the user's own `claude auth login`. That's the case
+  whenever an agent starts nimium (a Claude Code shell, the desktop preview).
+  `claudeStatus` uses the same environment (`childEnv`).
+- To test without Claude Code or signed out, without touching the real
+  login: start nimium with a `PATH` that leaves `claude` out, or with
+  `USERPROFILE` / `HOME` pointing at an empty folder (`CLAUDE_CONFIG_DIR`
+  doesn't reach the chats when a Claude app started nimium). Keep that
+  folder's path short: Windows' 260-character limit breaks transcripts.
 - Claude Code's wire protocol and transcript format are undocumented. Parse
   them defensively, skip anything unknown, and update FINDINGS.md when you
   learn something new.
@@ -181,6 +190,15 @@ nim r tests/tfiles.nim                    # one file
   lookups go to an agent. (`std/re` would need a PCRE DLL that most
   machines lack; if it ever comes back, use the pure-Nim nim-regex
   package, not `std/pegs`, whose syntax isn't regex.)
+
+- **Claude Code missing or signed out** (decided 2026-11-28): checked
+  without tokens (`claude --version`, `claude auth status`) after the page
+  loads, without holding it up, and again when a chat fails to start. A
+  banner above the chats gives the fix (install guide, or `claude auth
+  login` in a terminal) and Check again. A turn that fails with
+  `authentication_failed` shows the banner too and stops its process, so
+  the next message starts fresh after the sign-in. The editor never
+  depends on Claude.
 
 - **Files from the OS** (decided 2026-11-27). Chrome gives a dropped
   file's contents, never its path. On the tree: always a copy, sent in

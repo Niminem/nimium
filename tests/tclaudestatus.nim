@@ -1,0 +1,112 @@
+## nimium/claude without a real Claude Code: `claudeStatus` (installed,
+## signed in) against a fake claude (tests/fakeclaude.nim, compiled here, so
+## it runs on every OS), the chats' environment rule (`childEnv`), and
+## `startSession` refusing a missing executable. No network, no tokens.
+##
+##   nim r tests/tclaudestatus.nim
+
+import std/[os, osproc, strtabs, strutils, times, unittest]
+import ../src/nimium/claude
+
+let work = getTempDir() / "tclaudestatus-" & $getCurrentProcessId()
+createDir(work)
+
+# The fake, compiled once and copied under the names that pick its behavior.
+proc fake(mode: string): string =
+  result = work / addFileExt(mode, ExeExt)
+  if fileExists(result): return
+  let built = work / addFileExt("signedin", ExeExt)
+  if not fileExists(built):
+    let (output, code) = execCmdEx("nim c --hints:off --verbosity:0 -o:" & quoteShell(built) &
+      " " & quoteShell(currentSourcePath.parentDir / "fakeclaude.nim"))
+    doAssert code == 0, output
+  if mode != "signedin": copyFileWithPermissions(built, result)
+
+proc noSink(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} = discard
+
+suite "claudeStatus":
+  test "signed in":
+    let s = claudeStatus(fake("signedin"))
+    check s.installed
+    check s.version == "9.9.9"
+    check s.authKnown
+    check s.loggedIn
+    check s.authMethod == "claude.ai"
+    check s.error == ""
+
+  test "signed out: auth status exits 1 with loggedIn false":
+    let s = claudeStatus(fake("signedout"))
+    check s.installed
+    check s.authKnown
+    check not s.loggedIn
+    check s.authMethod == "none"
+
+  test "no auth status command: sign-in unknown, not signed out":
+    let s = claudeStatus(fake("noauth"))
+    check s.installed
+    check not s.authKnown
+    check "unknown command" in s.error
+
+  test "not installed":
+    let s = claudeStatus(work / addFileExt("nope", ExeExt))
+    check not s.installed
+    check not s.authKnown
+    check "not found" in s.error
+
+  test "--version fails":
+    let s = claudeStatus(fake("broken"))
+    check not s.installed
+    check "exit 2" in s.error
+    check "something went wrong" in s.error
+
+  test "no answer: killed after the timeout":
+    let t0 = epochTime()
+    let s = claudeStatus(fake("hangs"), timeoutMs = 500)
+    check not s.installed
+    check "no answer" in s.error
+    check epochTime() - t0 < 5
+
+suite "chat environment":
+  # The test itself may run under a Claude app: save and restore its markers.
+  let markers = ["CLAUDECODE", "CLAUDE_AGENT_SDK_VERSION"]
+  var saved: seq[(string, string)]
+  for m in markers:
+    if existsEnv(m): saved.add (m, getEnv(m))
+  let savedKey = getEnv("ANTHROPIC_API_KEY")
+
+  setup:
+    for m in markers: delEnv(m)
+    putEnv("ANTHROPIC_API_KEY", "test-key")
+    putEnv("NIMIUM_TEST_OTHER", "kept")
+
+  teardown:
+    for m in markers: delEnv(m)
+    for (k, v) in saved: putEnv(k, v)
+    if savedKey.len > 0: putEnv("ANTHROPIC_API_KEY", savedKey) else: delEnv("ANTHROPIC_API_KEY")
+    delEnv("NIMIUM_TEST_OTHER")
+
+  test "started from a terminal: everything is inherited":
+    check not startedByClaudeApp()
+    check childEnv().isNil
+
+  for m in markers:
+    test "started by a Claude app (" & m & "): CLAUDE*/ANTHROPIC* dropped":
+      putEnv(m, "1")
+      check startedByClaudeApp()
+      let env = childEnv()
+      check not env.isNil
+      for k, _ in env:
+        check not k.toUpperAscii.startsWith("CLAUDE")
+        check not k.toUpperAscii.startsWith("ANTHROPIC")
+      check env.getOrDefault("NIMIUM_TEST_OTHER") == "kept"
+      check childEnv(keepHost = true).isNil
+
+suite "startSession":
+  test "a missing claude raises at once":
+    let id = newSessionId()
+    expect ClaudeSessionError:
+      startSession(id, SessionOptions(claudePath: work / addFileExt("nope", ExeExt)), noSink)
+    check not isRunning(id)
+    check id notin sessionIds()
+
+removeDir(work)

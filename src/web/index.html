@@ -111,6 +111,20 @@
              aria-label="Filter earlier chats" autocomplete="off">
       <ul id="history-list"></ul>
     </div>
+    <div id="claude-banner" role="alert" hidden>
+      <div class="claude-banner-text">
+        <strong class="claude-banner-title"></strong>
+        <span class="claude-banner-msg"></span>
+        <code class="claude-banner-cmd" hidden></code>
+      </div>
+      <div class="claude-banner-actions">
+        <a class="claude-banner-install" href="https://code.claude.com/docs/en/setup"
+           target="_blank" rel="noopener" hidden>Install guide</a>
+        <button class="claude-banner-copy" type="button" hidden>Copy command</button>
+        <button class="claude-banner-recheck primary" type="button">Check again</button>
+      </div>
+      <button class="icon claude-banner-close" title="Dismiss" aria-label="Dismiss">×</button>
+    </div>
     <section id="panes"></section>
     <p id="empty" class="muted">No chats open. Press + to start one, or reopen an earlier one with the clock.</p>
   </aside>

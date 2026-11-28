@@ -320,6 +320,12 @@ proc claudeStop(sessionId: string) {.expose.} =
 proc claudeSessions(): seq[string] {.expose.} =
   sessionIds()
 
+proc claudeAvailability(): ClaudeStatus {.expose.} =
+  ## Whether Claude Code is installed and signed in (`claude --version`,
+  ## `claude auth status`; no tokens). The page asks once after it loads and
+  ## again from the banner's "Check again".
+  claudeStatus()
+
 proc claudeSessionState(sessionId: string): SessionState {.expose.} =
   ## For a reloaded page: `running`, `openTurns` and the `pending` approval
   ## request lines of a session.
