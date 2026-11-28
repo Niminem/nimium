@@ -37,17 +37,7 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 
 ### To check
 
-- Tree keys after the macOS change (2026-11-27, Enter renames there): on
-  Windows, Enter on a file still opens it with the focus in the editor,
-  and F2 still renames.
-- Find in files (2026-11-27, so far only checked in the Claude desktop
-  browser pane), in Chrome or Edge:
-  - Ctrl+Shift+F from the editor, the tree and the chat input opens the
-    search view with the focus in the box.
-  - Esc from the search view puts the focus back in the chat input.
-  - A click on a problem in the problems panel still opens the file at its
-    line (`reveal` changed with find in files).
-  - After an edit (yours, or Claude's), ⟳ shows the new results.
+Nothing right now.
 
 ### Last verified
 
@@ -57,7 +47,12 @@ pass above (all but quick open and find in files) passed by hand.
 Definitions and completion passed on 2026-11-26. Quick open and find in
 files passed in the Claude desktop browser pane on 2026-11-27: Ctrl+P from
 the editor, tree and chat input; Ctrl+Shift+F, search on Enter, Aa and ab,
-Unicode matches, the 2,000 cap, collapse, the keys and Esc.
+Unicode matches, the 2,000 cap, collapse, the keys and Esc. Later on
+2026-11-27, in Chrome by hand, after the macOS tree change: Enter on a file
+opens it with the focus in the editor, F2 renames; Ctrl+Shift+F from the
+editor, the tree and the chat input focuses the search box, Esc puts the
+focus back in the chat input, ⟳ shows the results after an edit; a click
+on a problem opens the file at its line.
 
 ## macOS
 
