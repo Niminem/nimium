@@ -23,7 +23,8 @@ when someone runs into them.
   after a Claude turn, the problems panel; definition popup, read-only
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
-  quick open; find in files; dark scrollbars; Haiku chat with approve and
+  quick open; find in files; the editor's find bar (Mod+F) and its
+  counter; dark scrollbars; Haiku chat with approve and
   deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button.
 
@@ -52,7 +53,10 @@ Unicode matches, the 2,000 cap, collapse, the keys and Esc. Later on
 opens it with the focus in the editor, F2 renames; Ctrl+Shift+F from the
 editor, the tree and the chat input focuses the search box, Esc puts the
 focus back in the chat input, ⟳ shows the results after an edit; a click
-on a problem opens the file at its line.
+on a problem opens the file at its line. The editor's compact find bar
+(Ctrl+F) passed by hand the same day: at the top, Enter / Shift+Enter, the
+toggles, the replace row, Esc; its counter ("3 of 12", "No results",
+"N matches" after an edit) in the Claude desktop browser pane.
 
 ## macOS
 
@@ -65,6 +69,9 @@ on a problem opens the file at its line.
   there; remapping Caps Lock to Escape (System Settings, Keyboard, Keyboard
   Shortcuts, Modifier Keys) is the usual fix. The same Esc sent by Claude in
   Chrome works.
+- The editor's find bar in Chrome: Cmd+F opens it (not Chrome's find),
+  Cmd+G / Cmd+Shift+G step through matches, Option+Enter selects them
+  all, Cmd+Option+Enter in Replace replaces all.
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
 
 ### Last verified

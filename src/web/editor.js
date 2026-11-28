@@ -43,6 +43,9 @@
 // Ctrl+Space (every platform) opens a completion list (completion.js, nimsuggest
 // `sug`), never by itself.
 //
+// Ctrl+F (Cmd+F) in the editor opens the find/replace bar at the top of the
+// editor: CodeMirror's search with nimium's own compact panel (findpanel.js).
+//
 // Ctrl+P (Cmd+P on macOS), anywhere on the page, opens quick open
 // (quickopen.js): a box at the top of the editor area that finds a workspace
 // file by a fuzzy match on its path and opens it with `openFile`.
@@ -62,12 +65,13 @@ import {
   highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor,
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
   indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
-  bracketMatching, searchKeymap, highlightSelectionMatches, closeBrackets,
+  bracketMatching, search, searchKeymap, highlightSelectionMatches, closeBrackets,
   closeBracketsKeymap, setDiagnostics, lintGutter, tags as t,
 } from "./vendor/codemirror.js";
 import { nimLanguage } from "./nim-mode.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
 import { completionExtension } from "./completion.js";
+import { createFindPanel } from "./findpanel.js";
 import { setupQuickOpen } from "./quickopen.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -135,8 +139,9 @@ const theme = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "var(--match)", outline: "1px solid var(--muted)" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--selection)" },
   ".cm-panels": { backgroundColor: "var(--bg-raised)", color: "var(--text)" },
+  ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--border)" },
-  ".cm-panel input, .cm-panel button": { fontSize: "12px" },
+  ".cm-panel.cm-gotoLine input, .cm-panel.cm-gotoLine button": { fontSize: "12px" },
   ".cm-textfield": {
     backgroundColor: "var(--bg-input)", border: "1px solid var(--border)",
     borderRadius: "4px", color: "var(--text)",
@@ -367,6 +372,7 @@ function extensionsFor(path, locked = false) {
     crosshairCursor(),
     highlightActiveLine(),
     highlightSelectionMatches(),
+    search({ top: true, createPanel: createFindPanel }),
     keymap.of([
       { key: "Mod-s", run: () => { active?.save(); return true; }, preventDefault: true },
       ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap,

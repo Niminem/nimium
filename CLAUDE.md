@@ -28,6 +28,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/editor.js` | File tree and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
+| `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |

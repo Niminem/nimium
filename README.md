@@ -72,9 +72,19 @@ same files as quick open, skips binary files, files that aren't UTF-8 and
 files over 10 MiB, and stops at 2,000 matches (it says so for each). The
 results show the files as they were when you searched; ⟳ refreshes them.
 
+**Find in the file.** Ctrl+F (Cmd+F on macOS) in the editor opens a find
+bar at the top of the editor, filled with the selection if there is one.
+Matches are highlighted as you type; Aa, ab and .\* turn on match case,
+whole word and regular expressions. The counter beside the box says which
+match is selected ("3 of 12"), or how many there are. Enter and Shift+Enter
+go to the next and previous match, Alt+Enter (or All) selects every match,
+and Esc closes the bar. The chevron on the left shows a Replace row:
+Enter there replaces the selected match, Ctrl+Alt+Enter (or Replace all)
+all of them. Read-only tabs have no Replace row.
+
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
-Ctrl+S (Cmd+S on macOS) saves. Ctrl+F finds and replaces in the file. When
-Claude edits an open file, its tab reloads.
+Ctrl+S (Cmd+S on macOS) saves. When Claude edits an open file, its tab
+reloads.
 
 **Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
 does the end of a Claude turn for the `.nim` files Claude changed. Errors are
@@ -146,7 +156,11 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 | Up / Down, Left / Right | find in files results | Move between rows / collapse, expand a file |
 | Esc | find in files | Focus back where it was |
 | Ctrl+S | editor | Save |
-| Ctrl+F | editor | Find and replace |
+| Ctrl+F | editor | Find in the file (bar at the top of the editor) |
+| Enter / Shift+Enter, F3 / Shift+F3 | find bar | Next / previous match |
+| Alt+Enter | find bar | Select every match |
+| Enter / Ctrl+Alt+Enter | find bar's Replace box | Replace this match / all of them |
+| Esc | find bar | Close it, focus back in the editor |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
 | Alt+click | editor | Add a cursor |
 | Ctrl+Space | editor | Completion list |

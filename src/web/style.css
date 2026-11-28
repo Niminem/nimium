@@ -836,3 +836,72 @@ body.resizing-v .cm-editor { pointer-events: none; }
 .find-line { flex: none; min-width: 2.5em; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .find-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: 12px; color: #c3c8d2; }
 .find-hit { color: var(--text); background: var(--match); outline: 1px solid var(--accent); border-radius: 2px; }
+
+/* Find/replace bar at the top of the editor (findpanel.js). Its toggles reuse
+   find in files' .find-opt. */
+.findbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px 4px 2px;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.findbar-row { display: flex; align-items: center; gap: 2px; }
+.findbar-row[hidden] { display: none; }
+.findbar-box {
+  flex: 0 1 380px;
+  min-width: 80px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+  padding: 0 3px 0 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.findbar-box:focus-within { border-color: var(--accent); }
+.findbar-box.findbar-invalid { border-color: var(--error); }
+.findbar-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+  background: none;
+  border: none;
+  outline: none;
+}
+.findbar button.findbar-icon { flex: none; padding: 3px; border-radius: 3px; }
+.findbar button.findbar-icon:hover { background: var(--bg-input); }
+.findbar-chevron svg { transition: transform .1s; }
+.findbar-chevron.findbar-open svg { transform: rotate(90deg); }
+.findbar-chevron[hidden] { display: none; }
+.findbar-indent { flex: none; width: 22px; }
+.findbar-chevron[hidden] ~ .findbar-box { margin-left: 22px; }
+.findbar-gap { flex: 1; }
+.findbar-count {
+  flex: none;
+  min-width: 72px;
+  margin-right: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.findbar-count.findbar-none { color: var(--error); }
+.findbar-btn {
+  flex: none;
+  padding: 1px 8px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.findbar-btn:hover { border-color: var(--muted); }

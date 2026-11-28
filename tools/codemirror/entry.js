@@ -16,7 +16,9 @@ export {
   bracketMatching, foldGutter, foldKeymap, LanguageSupport,
 } from "@codemirror/language";
 export {
-  searchKeymap, highlightSelectionMatches, search, openSearchPanel,
+  searchKeymap, highlightSelectionMatches, search, openSearchPanel, closeSearchPanel,
+  SearchQuery, getSearchQuery, setSearchQuery, findNext, findPrevious, selectMatches,
+  replaceNext, replaceAll,
 } from "@codemirror/search";
 export {
   closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, acceptCompletion,
