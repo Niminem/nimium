@@ -199,6 +199,7 @@ button.icon svg {
 #doc-tabs {
   display: flex;
   min-height: 36px;
+  padding: 0 12px;         /* room for the fold handles (.fold-handle) */
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
   background: var(--bg-raised);
@@ -671,6 +672,55 @@ body.resizing .cm-editor { pointer-events: none; }
 }
 body.resizing-v { cursor: row-resize; user-select: none; }
 body.resizing-v .cm-editor { pointer-events: none; }
+
+/* --- folding the side panels (see layout.js) --- */
+/* A folded panel keeps its width and slides out of the window, which clips
+   it (clip, not hidden: nothing can scroll it back in). */
+html { overflow: hidden; }
+body { overflow: clip; }
+#files.collapsed { margin-left: calc(-1 * var(--files-width)); visibility: hidden; }
+#chat.collapsed { margin-right: calc(-1 * var(--chat-width)); visibility: hidden; }
+/* Its splitter lies at the window edge, all of it inside the window. */
+body.files-collapsed #split-files { margin: 0 -6px 0 0; }
+body.chat-collapsed #split-chat { margin: 0 0 0 -6px; }
+
+/* In the editor's tab row, level with the tree's and the chat's headers,
+   clear of the find bar, the gutter and the scrollbar below it. */
+.fold-handle {
+  position: fixed;
+  top: 2px;
+  z-index: 6;              /* over the splitters, under menus and popups */
+  width: 12px;
+  height: 32px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text);
+  opacity: .7;
+}
+.fold-handle:hover, .fold-handle:focus-visible { opacity: 1; }
+.fold-handle:focus-visible { outline-color: var(--text); }
+#fold-files { left: var(--files-width); border-radius: 0 var(--radius) var(--radius) 0; }
+#fold-chat { right: var(--chat-width); border-radius: var(--radius) 0 0 var(--radius); }
+body.files-collapsed #fold-files { left: 0; }
+body.chat-collapsed #fold-chat { right: 0; }
+.fold-handle svg {
+  width: 8px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The arrow points the way the panel goes. */
+.fold-handle[aria-expanded="false"] svg { transform: scaleX(-1); }
+/* An approval is waiting in the folded chat. */
+.fold-handle.fold-attention { opacity: 1; animation: fold-attention 1.2s ease-in-out infinite alternate; }
+@keyframes fold-attention { to { box-shadow: 0 0 0 4px rgb(227 179 65 / .35); } }
 
 /* --- tree context menu --- */
 #tree-menu {

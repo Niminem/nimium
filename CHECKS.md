@@ -33,7 +33,9 @@ when someone runs into them.
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
   quick open; find in files; the editor's find bar (Mod+F) and its
-  counter; dark scrollbars; Haiku chat with approve and
+  counter; folding the tree and the chat (handles, Ctrl+H and Ctrl+Alt+H
+  from the editor, tree and chat input, drag past the minimum and back
+  out, kept across a reload); dark scrollbars; Haiku chat with approve and
   deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button; the Claude banner (start nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
@@ -83,6 +85,10 @@ through the `execCommand` fallback; the Windows clipboard held the
 command), and a Haiku chat with no banner when signed in. Not checked:
 Copy command in Chrome itself (the Clipboard API path), and Check again
 turning a signed-out banner off after a real `claude auth login`.
+Also on 2026-11-28, folding the side panels, in the Claude desktop browser
+pane and then by hand in Chrome: Ctrl+H (Chrome's History page stays shut)
+and Ctrl+Alt+H, the handles, a splitter dragged past the minimum and back
+out, and the state after a reload.
 
 ## macOS
 
@@ -106,6 +112,10 @@ turning a signed-out banner off after a real `claude auth login`.
   Finder. A file dropped on the chat: the first time macOS asks whether the
   terminal that runs nimium may control Finder (`osascript`, see
   `shell.nim`); allowed, the path appears; denied, the copy-the-path notice.
+- Folding the side panels in Chrome: Ctrl+H in the editor folds the tree
+  and deletes nothing (CodeMirror's Emacs-style Ctrl+H), also in the tree
+  and the chat input; Ctrl+Option+H folds the chat; Cmd+H still hides
+  Chrome (the system's key, not nimium's).
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
@@ -138,6 +148,8 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   `~/.claude/projects/`.
 - The full browser pass above, except delete from the tree: moving to the
   trash isn't built for Linux yet (see `CLAUDE.md`, Open ends).
+- Ctrl+Alt+H folds the chat and isn't taken by the desktop (some Linux
+  desktops bind Ctrl+Alt+letter keys).
 - Copies from Nautilus / Dolphin into the tree, and "Open Containing
   Folder" (D-Bus `FileManager1.ShowItems`, else `xdg-open` on the folder).
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes

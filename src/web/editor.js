@@ -1696,6 +1696,13 @@ function selectedText() {
   return text.includes("\n") ? "" : text;
 }
 
+// Focus the editor if a file is open (layout.js, when a panel with the focus folds away).
+function focusEditor() {
+  if (!active || !view) return false;
+  view.focus();
+  return true;
+}
+
 // Paths of the open files with unsaved changes (for the power button).
 function unsavedPaths() {
   return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.label);
@@ -1713,5 +1720,5 @@ setupQuickOpen({
 // problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
-  selectedText,
+  selectedText, focus: focusEditor,
 };

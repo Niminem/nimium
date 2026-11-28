@@ -32,7 +32,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
-| `src/web/layout.js` | Splitters between the panels, the problems panel's height and open state |
+| `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting |
@@ -126,6 +126,10 @@ nim r tests/tfiles.nim                    # one file
   to those and to the editor's `nimium:file-saved` {path},
   `nimium:path-moved` {from, to, isDir} and `nimium:path-deleted` {path}, and uses
   `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
+  `layout.js` folds the side panels: it uses `nimiumEditor.focus()` (focus
+  out of a panel that folds) and marks the chat's handle on
+  `nimium:approval-waiting` (app.js); `search.js` opens a folded tree with
+  `nimiumLayout.showPanel("files")`.
   `definition.js` is imported by `editor.js`, which hands it the active
   doc and a way to open a location (`reveal`, `openExternal`).
   `completion.js` is imported by `editor.js` too and shares the definition
@@ -184,6 +188,16 @@ nim r tests/tfiles.nim                    # one file
   add-a-cursor, which is now Alt+click (as in VS Code).
 - Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
   Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight).
+- **Folding the side panels** (decided 2026-11-28): the file tree and the
+  chat fold away for the editor. A gold tab on each one's editor side
+  (staying at the window edge while folded), literal Ctrl+H (tree) and
+  Ctrl+Alt+H (chat) on every platform, never Mod: Cmd+H is macOS's Hide.
+  Ctrl+H is taken from Chrome's History page (Windows) and CodeMirror's
+  delete-backward (macOS), caught first on `window`; if that causes
+  trouble, the fallback is Ctrl+B / Ctrl+Alt+B. Dragging a splitter 40 px
+  past the panel's minimum folds it, dragging a folded one out opens it at
+  its minimum. A panel opens at the width it had; folded state and widths
+  live in `layout.json`.
 - **Find in files** (decided 2026-11-27): Enter only, never while typing.
   Plain text, case insensitive unless Match case (Aa) is on; Whole word
   (ab). Capped at 2,000 matches. **No regex, not planned**: complex

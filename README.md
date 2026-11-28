@@ -57,6 +57,15 @@ a box asks: Replace (files only), Skip, or Keep both (`foo (2).nim`), with
 "Do this for the rest" when more files follow. Large copies show progress
 and can be cancelled. Copies aren't undone by Ctrl+Z; delete them instead.
 
+**Folding the side panels.** The gold tab beside the file tree, and the one
+beside the chat, folds that panel away so the editor gets its width; while
+it's folded the tab sits at the window edge, and a click brings the panel
+back at the width it had. Ctrl+H folds and opens the tree, Ctrl+Alt+H the
+chat (Ctrl on macOS too, not Cmd). Dragging a splitter a little past the
+panel's smallest width also folds it, and dragging a folded panel's edge
+out opens it again. nimium remembers this per folder. When Claude asks for
+an approval in a folded chat, its tab pulses.
+
 **Quick open.** Ctrl+P (Cmd+P on macOS) opens a search box at the top of
 the editor from anywhere on the page, instead of the browser's print
 dialog. Type a few letters of the file's path in order: `nimchk` finds
@@ -174,10 +183,13 @@ are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 
 ## Keyboard shortcuts
 
-On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
+On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+H and
+Ctrl+Alt+H.
 
 | Keys | Where | Does |
 |---|---|---|
+| Ctrl+H | anywhere | Fold or open the file tree |
+| Ctrl+Alt+H | anywhere | Fold or open the chat |
 | Ctrl+P | anywhere | Quick open: find a file by name |
 | Up / Down, Enter | quick open | Pick a file / open it in the editor |
 | Esc | quick open | Close it, focus back where it was |

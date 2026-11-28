@@ -78,6 +78,7 @@ function show(from) {
 }
 
 function openFind() {
+  window.nimiumLayout?.showPanel("files");  // the tree may be folded away
   const from = document.activeElement;
   const selection = nimiumEditor.selectedText();
   show(from);
@@ -86,8 +87,9 @@ function openFind() {
   input.select();
 }
 
-// Shown on the page now (the tree is hidden while the view is open).
-const visible = (node) => node?.isConnected && node.getClientRects().length > 0;
+// Shown on the page now (the tree is hidden while the view is open; a folded
+// panel is inert).
+const visible = (node) => node?.isConnected && node.getClientRects().length > 0 && !node.closest("[inert]");
 
 function focusBack() {
   const target = [returnFocus, $("#doc-host .cm-content")].find(visible);

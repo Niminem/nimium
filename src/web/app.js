@@ -41,7 +41,8 @@
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
-// chats are mid-turn.
+// chats are mid-turn. Each approval request fires `nimium:approval-waiting`
+// on `document`, so layout.js can mark the chat's handle when it's folded.
 
 "use strict";
 
@@ -448,6 +449,7 @@ class Chat {
     card.append(actions);
     this.append(card);
     this.setStatus("waiting for approval");
+    document.dispatchEvent(new CustomEvent("nimium:approval-waiting", { detail: { sessionId: this.id } }));
     if (chats.get(activeId) === this) allow.focus();
   }
 

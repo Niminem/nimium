@@ -129,6 +129,14 @@
     <p id="empty" class="muted">No chats open. Press + to start one, or reopen an earlier one with the clock.</p>
   </aside>
 
+  <!-- Handles that fold the side panels away (layout.js sets their labels). -->
+  <button id="fold-files" class="fold-handle" type="button" aria-controls="files" aria-expanded="true">
+    <svg viewBox="0 0 8 16" aria-hidden="true"><path d="M5.5 4.5 2.5 8l3 3.5"/></svg>
+  </button>
+  <button id="fold-chat" class="fold-handle" type="button" aria-controls="chat" aria-expanded="true">
+    <svg viewBox="0 0 8 16" aria-hidden="true"><path d="M2.5 4.5 5.5 8l-3 3.5"/></svg>
+  </button>
+
   <div id="tree-menu" role="menu" hidden></div>
 
   <div id="stopped" role="alertdialog" aria-modal="true" aria-labelledby="stopped-title"
