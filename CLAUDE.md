@@ -30,6 +30,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
+| `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): a bar like the editor's per chat pane, highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
@@ -118,6 +119,11 @@ nim r tests/tfiles.nim                    # one file
   before that may still have CRLF files; with a clean tree, fix it with
   `git rm -r -q --cached .` then `git reset --hard`.
 - Put model output and file content into the DOM with `textContent`, never `innerHTML`.
+- Anything foldable in the chat (tool output, thinking, long messages) uses
+  `<details>` / `<summary>` and keeps its text on the page while closed,
+  never built only on open, so the chat's find bar (`chatfind.js`, which
+  opens a closed `<details>` around a match it jumps to) and Chrome's own
+  find can reach it. Hidden text that isn't in a `<details>` is skipped.
 - Don't reuse the chat's global CSS class names `.tab`, `.pane` and `.dot` for
   other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
 - The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
@@ -135,6 +141,9 @@ nim r tests/tfiles.nim                    # one file
   `completion.js` is imported by `editor.js` too and shares the definition
   popup for its notes (`showNote`). So is `quickopen.js`: `setupQuickOpen`
   gets the host element, `open(path)` (`openFile`) and the open tabs' paths.
+  `chatfind.js` (find in the chat) uses `nimiumChat.active()` (the active
+  chat's tab, pane and log) and `nimium:chat-activated` (app.js), and
+  nothing from the renderers.
   `search.js` (find in files) stands alone, like `problems.js`: it uses
   `nimiumEditor.reveal(path, line, col, {toCol, focus})` and
   `nimiumEditor.selectedText()`. The power button

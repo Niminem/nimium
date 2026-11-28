@@ -43,6 +43,13 @@
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
 // on `document`, so layout.js can mark the chat's handle when it's folded.
+//
+// Find in the chat (Mod+F) is chatfind.js: it uses `nimiumChat.active()`
+// and `nimium:chat-activated` (fired by `activate`), and needs nothing from
+// the renderers here. The pane and its log are focusable (tabindex -1 in the
+// template), so a click on plain message text puts the focus in the chat.
+// Anything that folds in the chat must be a <details> / <summary> whose text
+// stays on the page while closed (CLAUDE.md).
 
 "use strict";
 
@@ -662,6 +669,7 @@ function activate(id) {
   }
   $("#empty").hidden = chats.size > 0;
   chats.get(id)?.input.focus();
+  document.dispatchEvent(new CustomEvent("nimium:chat-activated", { detail: { sessionId: id } }));
 }
 
 function newChat(opts) {
@@ -797,8 +805,13 @@ $("#chat").addEventListener("drop", (e) => {
 
 // For the power button (power.js): chats with a turn still open, which
 // shutting down would interrupt (an approval waiting counts too).
+// For the chat's find bar (chatfind.js): the active chat's tab, pane and log.
 window.nimiumChat = {
   busyCount: () => [...chats.values()].filter((c) => c.pending > 0).length,
+  active() {
+    const c = chats.get(activeId);
+    return c ? { id: c.id, tab: c.tab, pane: c.pane, log: c.log } : null;
+  },
 };
 
 (async () => {

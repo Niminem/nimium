@@ -572,6 +572,9 @@ button.icon svg {
 
 .pane { flex: 1; min-width: 0; display: none; flex-direction: column; background: var(--bg); }
 .pane.active { display: flex; }
+/* Focusable only so a click on message text puts the focus in the chat
+   (chatfind.js's Mod+F). */
+.pane:focus, .log:focus { outline: none; }
 
 .pane-head {
   display: flex;
@@ -1041,3 +1044,10 @@ body.chat-collapsed #fold-chat { right: 0; }
   border-radius: 4px;
 }
 .findbar-btn:hover { border-color: var(--muted); }
+
+/* Find in the chat (chatfind.js): the editor's find bar between the pane's
+   head and its log. Highlights use the CSS Custom Highlight API. */
+.chat-findbar { padding: 4px 6px; border-bottom: 1px solid var(--border); background: var(--bg-raised); }
+.chat-findbar[hidden] { display: none; }
+::highlight(chat-find) { background-color: var(--match); color: var(--text); }
+::highlight(chat-find-current) { background-color: var(--accent); color: var(--accent-text); }

@@ -33,7 +33,10 @@ when someone runs into them.
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
   quick open; find in files; the editor's find bar (Mod+F) and its
-  counter; folding the tree and the chat (handles, Ctrl+H and Ctrl+Alt+H
+  counter; find in the chat (Mod+F after a click on a chat's tab, message
+  text or input: highlights, counter, Enter / Shift+Enter scroll to each
+  match, count follows a streaming reply, Esc returns the focus; Mod+F in
+  the editor still opens the editor's bar, elsewhere Chrome's find); folding the tree and the chat (handles, Ctrl+H and Ctrl+Alt+H
   from the editor, tree and chat input, drag past the minimum and back
   out, kept across a reload); word wrap (Alt+Z from the editor, tree and
   chat input, the Wrap button, every open tab follows, wrapped rows at the
@@ -58,6 +61,11 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 
 ### To check
 
+- Find in the chat by hand in Chrome (passed in the Claude desktop browser
+  pane on 2026-11-28 with a Haiku chat): Ctrl+F after clicking plain
+  message text, the tab name and the message box; Ctrl+F on the tree or
+  page background opens Chrome's own find bar (in the pane only checked as
+  "not caught").
 - Word wrap by hand in Chrome (passed in the Claude desktop browser pane on
   2026-11-28): Alt+Z from the editor, the tree and the chat input, the Wrap
   button, a reload keeps it.
@@ -126,6 +134,8 @@ while visible), and they resumed once it was visible again.
   there; remapping Caps Lock to Escape (System Settings, Keyboard, Keyboard
   Shortcuts, Modifier Keys) is the usual fix. The same Esc sent by Claude in
   Chrome works.
+- Find in the chat in Chrome: Cmd+F after a click on chat text opens the
+  chat's bar (not Chrome's find); Cmd+F on the tree opens Chrome's.
 - The editor's find bar in Chrome: Cmd+F opens it (not Chrome's find),
   Cmd+G / Cmd+Shift+G step through matches, Option+Enter selects them
   all, Cmd+Option+Enter in Replace replaces all.
@@ -181,6 +191,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   Folder" (D-Bus `FileManager1.ShowItems`, else `xdg-open` on the folder).
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes
   a `text/uri-list` (then the path appears directly; note which it was).
+- Find in the chat (Ctrl+F in a chat), part of the full pass.
 
 ### Last verified
 

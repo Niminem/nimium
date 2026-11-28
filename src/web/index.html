@@ -149,7 +149,7 @@
   </div>
 
   <template id="pane-template">
-    <div class="pane" role="tabpanel">
+    <div class="pane" role="tabpanel" tabindex="-1">
       <header class="pane-head">
         <select class="model" title="Model for new sessions">
           <option value="">Default model</option>
@@ -159,7 +159,7 @@
         </select>
         <span class="status"></span>
       </header>
-      <div class="log" aria-live="polite"></div>
+      <div class="log" aria-live="polite" tabindex="-1"></div>
       <form class="composer">
         <textarea rows="3" placeholder="Ask Claude… (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-actions">
@@ -176,6 +176,7 @@
   <script src="/neel.js"></script>
   <script src="/app.js"></script>
   <script type="module" src="/editor.js"></script>
+  <script type="module" src="/chatfind.js"></script>
   <script type="module" src="/layout.js"></script>
   <script type="module" src="/power.js"></script>
   <script type="module" src="/problems.js"></script>

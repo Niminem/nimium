@@ -179,6 +179,14 @@ including ones started outside nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
 its earlier messages, and sending a message continues it.
 
+Ctrl+F (Cmd+F on macOS) while you're in a chat (after a click on its tab,
+its messages or its message box) opens a find bar at the top of that chat.
+It searches only that chat's messages and highlights the matches as you
+type, also while a reply comes in; Aa and ab turn on match case and whole
+word. The counter says which match you're on ("3 of 12"); Enter and
+Shift+Enter (or the arrows) go to the next and previous match, and Esc
+closes it. Anywhere else Ctrl+F stays the editor's find bar or Chrome's.
+
 When the page loads, nimium checks that Claude Code is installed and signed
 in (`claude --version`, `claude auth status`: no tokens, about 0.3 s, the
 page doesn't wait for it). If not, a banner above the chat says what's
@@ -229,6 +237,9 @@ Ctrl+Alt+H, and Option where it says Alt.
 | Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
 | Ctrl+Z | file tree | Undo the last move or rename |
 | Enter / Shift+Enter | chat | Send / new line |
+| Ctrl+F | chat (its tab, messages or message box) | Find in that chat (bar at the top of the chat) |
+| Enter / Shift+Enter, Up / Down, F3 / Shift+F3 | chat's find bar | Next / previous match |
+| Esc | chat's find bar | Close it, focus back where it was |
 
 ## Tests
 
