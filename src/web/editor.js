@@ -33,11 +33,14 @@
 // The chat (app.js) stays loosely coupled: it calls `window.nimiumEditor`
 // and fires DOM events on `document`:
 //   nimium:file-changed  {path}  Claude's Edit/Write/... tool changed a file
-//                                 (absolute path); its tab reloads.
+//                                 (absolute path); its tab reloads and its
+//                                 folder in the tree is listed again.
 //   nimium:turn-ended            a Claude turn finished (Bash may have changed
 //                                 anything): every open file is re-checked
 //                                 and the tree refreshed.
-// The same check runs when the window gets focus.
+// The same check runs when the window gets focus, and a cheaper one every
+// 2 s while the page is visible (see "changes on disk"). There is no refresh
+// button.
 //
 // Problems from `nim check` (problems.js) come in through
 // `nimiumEditor.setProblems(path, problems)` and are drawn with CodeMirror's
@@ -271,6 +274,7 @@ class Doc {
     this.saving = false;
     this.checking = false;    // a disk check is running (see checkDoc)
     this.recheck = false;     // ... and another was asked for meanwhile
+    this.recheckLoud = false; // ... by a check that may ask (not the timed one)
     this.missing = false;     // deleted on disk (reported once)
     this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path, this.locked) });
     const known = problemsFor(path);
@@ -878,7 +882,7 @@ let editing = null;               // the inline name input, while one is open
 const findLi = (path) =>
   [...document.querySelectorAll("#tree li[data-path]")].find((n) => n.dataset.path === path);
 
-async function treeRow(entry, depth) {
+async function treeRow(entry, depth, stamps) {
   const li = el("li");
   li.setAttribute("role", "treeitem");
   li.dataset.path = entry.path;
@@ -905,7 +909,7 @@ async function treeRow(entry, depth) {
     row.addEventListener("click", () => { select(entry.path); toggleDir(li); });
     if (expanded.has(entry.path)) {
       li.setAttribute("aria-expanded", "true");
-      await fillDir(children, entry.path, depth + 1);
+      await fillDir(children, entry.path, depth + 1, stamps);
     }
   } else {
     // A click opens the file and leaves focus on the row (so F2 / Del work);
@@ -921,24 +925,59 @@ async function treeRow(entry, depth) {
   return li;
 }
 
+// Each shown folder's modified time as of its listing (`listDir`); the disk
+// check ("changes on disk") re-lists a folder when its time changes.
+const folderStamps = new Map();
+
 // Lists a folder into `ul`, including its open subfolders, and swaps the rows
 // in at once (no flicker, and the tree keeps its scroll position). A row
 // that had keyboard focus gets it back (a refresh runs whenever the window
-// gets focus, often right after a click on a row).
-async function fillDir(ul, path, depth) {
-  let entries;
+// gets focus, often right after a click on a row). Subfolders are filled
+// into new, not yet shown lists, passing `stamps` down; only the outermost
+// call touches the page, and not while a name is being edited inline (the
+// rows would be replaced under the input). Its folder times are kept only
+// when its rows went in, so the disk check catches anything that was skipped.
+async function fillDir(ul, path, depth, stamps = null) {
+  const outermost = !stamps;
+  stamps ??= new Map();
+  let listing;
   try {
-    entries = await neel.listDir(path);
+    listing = await neel.listDir(path);
   } catch (e) {
+    if (outermost && editing) return;
     ul.replaceChildren(el("li", "tree-error", e.message));
+    // Not watched until a refresh lists it again (focus, a turn's end).
+    if (outermost) folderStamps.delete(path); else stamps.set(path, null);
     return;
   }
-  const rows = await Promise.all(entries.map((entry) => treeRow(entry, depth)));
+  stamps.set(path, listing.mtime);
+  const rows = await Promise.all(listing.entries.map((entry) => treeRow(entry, depth, stamps)));
+  if (outermost && editing) return;
   const focused = ul.contains(document.activeElement) && document.activeElement.matches(".row")
     ? document.activeElement.closest("li[data-path]").dataset.path : null;
   ul.replaceChildren(...rows);
+  if (!outermost) return;
+  for (const [p, mtime] of stamps) {
+    if (mtime === null) folderStamps.delete(p); else folderStamps.set(p, mtime);
+  }
   if (focused !== null) rowOf(focused)?.focus({ preventScroll: true });
   markActiveInTree();
+}
+
+// The list an open folder's rows go in ("" is the tree itself), and the
+// depth of those rows; null if the folder isn't open or its row isn't shown.
+function folderList(path) {
+  if (path === "") return { ul: $("#tree"), depth: 0 };
+  const li = findLi(path);
+  if (!li || !expanded.has(path)) return null;
+  li.setAttribute("aria-expanded", "true");
+  return { ul: $(":scope > ul", li), depth: Number(li.dataset.depth) + 1 };
+}
+
+// Every folder whose entries are on screen.
+function shownFolders() {
+  return ["", ...[...document.querySelectorAll('#tree li[data-dir][aria-expanded="true"]')]
+    .map((li) => li.dataset.path)];
 }
 
 async function toggleDir(li) {
@@ -947,7 +986,7 @@ async function toggleDir(li) {
   li.setAttribute("aria-expanded", String(open));
   if (open) {
     expanded.add(path);
-    await fillDir($(":scope > ul", li), path, Number(li.dataset.depth) + 1);
+    await refreshTree([path]);
   } else {
     expanded.delete(path);
     $(":scope > ul", li).replaceChildren();
@@ -969,21 +1008,56 @@ function markActiveInTree() {
   rowOf(selected)?.classList.add("selected");
 }
 
-let refreshing = null;
+// Tree refreshes run one at a time. A request made while one runs is queued
+// and runs right after it (never dropped: the running one may have read the
+// folder before the change it was asked for), and the promise every caller
+// gets settles once the queue is empty, so the tree shows what was on disk
+// after the call. Requests in the queue merge: the whole tree, or a set of
+// folders (only the outermost of them are listed, since a listing includes
+// the open folders below it).
+let treeRun = null;            // the running refreshes, until the queue is empty
+let wantWholeTree = false;
+const wantFolders = new Set();
 
-// Re-lists the tree, keeping open folders open. Skipped while a name is
-// being edited inline (the rows would be replaced under the input).
-async function refreshTree() {
-  if (editing) return;
-  if (refreshing) return refreshing;
-  refreshing = fillDir($("#tree"), "", 0).finally(() => { refreshing = null; });
-  return refreshing;
+// Re-lists the whole tree, or only `folders` (open ones; others are
+// skipped), keeping open folders open. Skipped while a name is being edited
+// inline.
+function refreshTree(folders = null) {
+  if (editing) return Promise.resolve();
+  if (folders) for (const f of folders) wantFolders.add(f);
+  else wantWholeTree = true;
+  treeRun ??= runTreeRefreshes();
+  return treeRun;
+}
+
+async function runTreeRefreshes() {
+  await null;   // treeRun is set before anything below runs
+  try {
+    while ((wantWholeTree || wantFolders.size) && !editing) {
+      const whole = wantWholeTree;
+      const folders = [...wantFolders];
+      wantWholeTree = false;
+      wantFolders.clear();
+      if (whole) {
+        await fillDir($("#tree"), "", 0);
+        continue;
+      }
+      const outer = folders.filter((f) => !folders.some((g) => g !== f && (g === "" || isUnder(f, g))));
+      for (const f of outer) {
+        const list = folderList(f);
+        if (list) await fillDir(list.ul, f, list.depth);
+      }
+    }
+  } finally {
+    // In the same step as the loop's last check, so a request made after
+    // it starts a new run instead of joining one that is ending.
+    treeRun = null;
+  }
 }
 
 // Opens `path` and every folder above it.
 async function expandTo(path) {
   for (let p = path; p; p = parentOf(p)) expanded.add(p);
-  await refreshing;
   await refreshTree();
 }
 
@@ -1035,7 +1109,7 @@ function nameRow(isDir, depth) {
 async function startCreate(isDir, folder = targetFolder()) {
   if (editing) return;
   if (folder && !expanded.has(folder)) await expandTo(folder);
-  await refreshing;
+  await treeRun;
   const parentLi = folder && findLi(folder);
   const ul = parentLi ? $(":scope > ul", parentLi) : $("#tree");
   const { row, input } = nameRow(isDir, parentLi ? Number(parentLi.dataset.depth) + 1 : 0);
@@ -1600,7 +1674,6 @@ async function undoMove() {
   notice(`Moved ${last.to} back to ${back}`);
 }
 
-$("#tree-refresh").addEventListener("click", refreshTree);
 $("#tree-new-file").addEventListener("click", () => startCreate(false));
 $("#tree-new-folder").addEventListener("click", () => startCreate(true));
 
@@ -1608,6 +1681,18 @@ $("#tree-new-folder").addEventListener("click", () => startCreate(true));
 // Claude (or anything else) may change open files. A clean tab reloads
 // silently; a tab with unsaved changes asks first. The reload is one
 // undoable edit, so Ctrl/Cmd+Z brings back what was there before.
+//
+// When it is looked for: when the window gets focus and when a Claude turn
+// ends (every open file, the whole tree), when Claude's Edit/Write/... tool
+// changes a file (that tab, that folder), and every 2 s while the page is
+// visible (focused or not: a terminal beside the browser): `diskStamps`
+// gives the modified times of the folders on screen and of the open
+// workspace files; a folder whose time changed is listed again, a tab whose
+// file changed is checked. That timed check never asks anything: it skips
+// tabs with unsaved changes (those wait for one of the other checks) and
+// leaves out external and dropped tabs. A folder's time changes only when an
+// entry is added, removed or renamed, which is all the tree shows. The next
+// check is timed from the end of the last one, so they never pile up.
 
 let workspaceRoot = "";
 const winPaths = () => /^[a-z]:/i.test(workspaceRoot);
@@ -1695,53 +1780,98 @@ function loadFromDisk(doc, file) {
   if (doc === active) updateStatus();
 }
 
-async function checkDoc(doc) {
-  if (doc.checking) { doc.recheck = true; return; }
+// Reloads `doc` if its file changed on disk. A call made while a check runs
+// makes that check look once more when it ends. `quiet` (the timed check):
+// if the tab has unsaved changes by the time the file is read, nothing is
+// asked and nothing decided; the next check that isn't quiet asks.
+async function checkDoc(doc, { quiet = false } = {}) {
+  if (doc.checking) {
+    doc.recheck = true;
+    if (!quiet) doc.recheckLoud = true;
+    return;
+  }
   doc.checking = true;
   try {
-    do {
-      doc.recheck = false;
-      if (doc.saving || docs.get(doc.path) !== doc) return;
-      const stat = await doc.stat();
-      if (docs.get(doc.path) !== doc) return;
-      if (!stat.exists) {
-        if (!doc.missing) notice(`${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
-        doc.missing = true;
-        continue;
-      }
-      doc.missing = false;
-      if (stat.mtime === doc.mtime) continue;
-      const file = await doc.read();
-      if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) continue;
-      const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
-      if (doc.isDirty() && !same && !confirm(
-          `${doc.label} was changed on disk, and it has unsaved changes here.\n\n` +
-          `OK: load the version on disk (${MOD}+Z brings your changes back).\n` +
-          "Cancel: keep the editor's version (saving will overwrite the file).")) {
-        doc.mtime = file.mtime;   // decided: don't ask again for this version
-        continue;
-      }
-      loadFromDisk(doc, file);
-    } while (doc.recheck);
+    let loud = !quiet;
+    for (;;) {
+      await checkOnce(doc, loud);
+      if (!doc.recheck) break;
+      loud = doc.recheckLoud;
+      doc.recheck = doc.recheckLoud = false;
+    }
   } catch (e) {
     notice(`Could not reload ${doc.label}: ${e.message}`, true);
   } finally {
     doc.checking = false;
+    doc.recheck = doc.recheckLoud = false;
   }
 }
 
+async function checkOnce(doc, loud) {
+  if (doc.saving || docs.get(doc.path) !== doc) return;
+  const stat = await doc.stat();
+  if (docs.get(doc.path) !== doc) return;
+  if (!stat.exists) {
+    if (!doc.missing) notice(`${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
+    doc.missing = true;
+    return;
+  }
+  doc.missing = false;
+  if (stat.mtime === doc.mtime) return;
+  const file = await doc.read();
+  if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) return;
+  const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
+  if (doc.isDirty() && !same) {
+    if (!loud) return;
+    if (!confirm(
+        `${doc.label} was changed on disk, and it has unsaved changes here.\n\n` +
+        `OK: load the version on disk (${MOD}+Z brings your changes back).\n` +
+        "Cancel: keep the editor's version (saving will overwrite the file).")) {
+      doc.mtime = file.mtime;   // decided: don't ask again for this version
+      return;
+    }
+  }
+  loadFromDisk(doc, file);
+}
+
 async function syncWithDisk() {
-  await Promise.all([...docs.values()].map(checkDoc));
+  await Promise.all([...docs.values()].map((doc) => checkDoc(doc)));
   await refreshTree();
 }
 
 document.addEventListener("nimium:file-changed", (e) => {
   const rel = toRel(e.detail?.path);
-  const doc = rel !== null && findDoc(rel);
+  if (rel === null) return;
+  const doc = findDoc(rel);
   if (doc) checkDoc(doc);
+  refreshTree([parentOf(rel)]);   // a new file shows before the turn ends
 });
 document.addEventListener("nimium:turn-ended", syncWithDisk);
 window.addEventListener("focus", syncWithDisk);
+
+// The timed check (see the top of this section).
+const DISK_CHECK_MS = 2000;
+
+async function checkDiskTimes() {
+  if (document.hidden || editing || treeRun || !workspaceRoot) return;
+  const folders = shownFolders().filter((f) => folderStamps.has(f));
+  const files = [...docs.values()].filter((d) =>
+    !d.external && !d.checking && !d.saving && !d.isDirty());
+  if (!folders.length && !files.length) return;
+  const times = await neel.diskStamps([...folders, ...files.map((d) => d.path)]);
+  const changed = folders.filter((f, i) => times[i] !== folderStamps.get(f));
+  if (changed.length) refreshTree(changed);
+  files.forEach((doc, i) => {
+    const t = times[folders.length + i];
+    if (t !== doc.mtime && !(t === -1 && doc.missing)) checkDoc(doc, { quiet: true });
+  });
+}
+
+(function diskCheckLoop() {
+  checkDiskTimes()
+    .catch(() => {})   // the server is gone or restarting: power.js says so
+    .finally(() => setTimeout(diskCheckLoop, DISK_CHECK_MS));
+})();
 
 // --- startup -----------------------------------------------------------------------
 

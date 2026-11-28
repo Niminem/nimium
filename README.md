@@ -46,6 +46,9 @@ it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 Reveal in File Explorer (Reveal in Finder on macOS, Open Containing Folder
 on Linux) in the right-click menu shows the item in your file manager.
+The tree keeps up with the disk by itself, whatever changes it (Claude, a
+terminal, a build): within about 2 seconds while the page is visible, and
+at once when you come back to the window.
 
 **Drag and drop.** Drag a row onto a folder to move it there, onto a file
 to move it into that file's folder, or onto empty space for the top level;
@@ -112,8 +115,9 @@ Enter there replaces the selected match, Ctrl+Alt+Enter (or Replace all)
 all of them. Read-only tabs have no Replace row.
 
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
-Ctrl+S (Cmd+S on macOS) saves. When Claude edits an open file, its tab
-reloads. A single file dragged from your file manager onto the editor opens
+Ctrl+S (Cmd+S on macOS) saves. When Claude, or anything else, changes an
+open file, its tab reloads; if the tab has unsaved changes, nimium asks
+before reloading it. A single file dragged from your file manager onto the editor opens
 read-only without being copied into the folder; click the lock and allow
 Chrome's prompt to edit it, and Ctrl+S saves the original. That tab has no
 error checks, definitions or completion.

@@ -37,7 +37,12 @@ when someone runs into them.
   from the editor, tree and chat input, drag past the minimum and back
   out, kept across a reload); word wrap (Alt+Z from the editor, tree and
   chat input, the Wrap button, every open tab follows, wrapped rows at the
-  line's indentation, kept across a reload); dark scrollbars; Haiku chat with approve and
+  line's indentation, kept across a reload); changes on disk from a
+  terminal with the browser window unfocused but visible (a file added,
+  renamed, deleted, an open folder deleted: the tree follows within about
+  2 s; a clean open tab reloads; a tab with unsaved changes asks only once
+  the window gets focus; nothing is lost while a new name is being typed in
+  the tree); dark scrollbars; Haiku chat with approve and
   deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button; the Claude banner (start nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
@@ -56,6 +61,10 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 - Word wrap by hand in Chrome (passed in the Claude desktop browser pane on
   2026-11-28): Alt+Z from the editor, the tree and the chat input, the Wrap
   button, a reload keeps it.
+- Changes on disk in Chrome (passed in the Claude desktop browser pane on
+  2026-11-28, see below), and that a really minimized window or background
+  tab sends no `diskStamps` calls (DevTools, Network, WS frames; passed with
+  `document.hidden` forced on in the pane).
 
 ### Last verified
 
@@ -97,6 +106,14 @@ desktop browser pane: Alt+Z and the Wrap button, every open tab follows,
 re-wrapping when the chat folds, wrapped rows at the line's indentation,
 Home / End / Down along visible rows, the find bar, a problem underline,
 the definition popup and Ctrl+Space on wrapped rows, kept across a reload.
+Changes on disk on 2026-11-28 in the Claude desktop browser pane, window
+unfocused: files added, renamed and deleted from a shell, and an open
+folder deleted, showed within 3 s; a clean tab reloaded; a tab with unsaved
+changes was left alone (no question) until a focus event, which asked; a
+new name being typed in the tree survived a change; a Claude file-changed
+event showed a new file at once. The pause while hidden, with
+`document.hidden` forced on: no `diskStamps` messages in 6.5 s (3 in 4.5 s
+while visible), and they resumed once it was visible again.
 
 ## macOS
 

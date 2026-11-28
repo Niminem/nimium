@@ -99,8 +99,14 @@ proc saveLayout(layout: JsonNode) {.expose.} =
 
 # --- files (see nimium/files: every path is relative to the workspace) ----------------
 
-proc listDir(relPath: string): seq[DirEntry] {.expose.} =
-  listDirIn(root(), relPath)
+proc listDir(relPath: string): DirListing {.expose.} =
+  ## A folder's entries and its modified time (`listDirStampedIn`).
+  listDirStampedIn(root(), relPath)
+
+proc diskStamps(relPaths: seq[string]): seq[float] {.expose.} =
+  ## Modified times of the tree's open folders and the open files, -1 for
+  ## a missing one: the page's disk check every 2 s (`stampsIn`).
+  stampsIn(root(), relPaths)
 
 proc listFiles(): FileList {.expose.} =
   ## Every file in the workspace for quick open, walked when it opens (see

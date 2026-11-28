@@ -2,7 +2,7 @@
 ##
 ##   nim r tests/tfiles.nim
 
-import std/[os, strutils, unittest]
+import std/[os, strutils, unittest, times]
 when defined(windows):
   import std/osproc  # mklink /J for junctions
 import ../src/nimium/files
@@ -163,6 +163,32 @@ suite "operations":
     check not statIn(ws, "nope").exists
     check statIn(ws, "src").isDir
     check statIn(ws, "README.md").size == 2
+
+  test "stamps: a folder's time follows its entries, not their contents":
+    let dir = ws / "stamped"
+    createDir(dir)
+    writeFile(dir / "a.txt", "1")
+    let old = fromUnix(1_000_000_000)
+    proc age() = setLastModificationTime(dir, old)   # so any change shows
+    age()
+    let first = stampIn(ws, "stamped")
+    check first == old.toUnixFloat
+    let listing = listDirStampedIn(ws, "stamped")
+    check listing.mtime == first and listing.entries.len == 1
+    check stampsIn(ws, ["stamped", "stamped/a.txt", "nope", ".."]) ==
+      @[first, statIn(ws, "stamped/a.txt").mtime, -1.0, -1.0]
+    writeFile(dir / "a.txt", "22")             # contents: same folder time
+    check stampIn(ws, "stamped") == first
+    writeFile(dir / "b.txt", "")               # added
+    check stampIn(ws, "stamped") != first
+    age()
+    moveFile(dir / "b.txt", dir / "c.txt")     # renamed
+    check stampIn(ws, "stamped") != first
+    age()
+    removeFile(dir / "c.txt")                  # removed
+    check stampIn(ws, "stamped") != first
+    removeDir(dir)
+    check stampIn(ws, "stamped") == -1
 
 
   test "refusal messages are readable":

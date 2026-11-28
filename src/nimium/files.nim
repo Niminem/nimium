@@ -12,6 +12,10 @@
 ## skips dot-folders and `nimcache`, doesn't read `.gitignore`, and stops at
 ## `MaxListedFiles`.
 ##
+## There is no watcher for the tree either: the page asks every 2 s for the
+## modified times of the folders it shows and the files it has open
+## (`stampsIn`, cheap: one stat each) and re-lists or reloads what changed.
+##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace
 ## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
@@ -63,6 +67,10 @@ type
     exists*, isDir*: bool
     size*: int64
     mtime*: float     ## seconds since the epoch
+
+  DirListing* = object
+    mtime*: float     ## the folder's (see `stampIn`), -1 if unknown
+    entries*: seq[DirEntry]
 
   TextFile* = object
     text*: string     ## without the UTF-8 BOM, if there was one
@@ -262,6 +270,30 @@ proc statAt*(path: string): FileStat =
 
 proc statIn*(root, rel: string): FileStat =
   statAt(resolveInside(root, rel))
+
+proc stampIn*(root, rel: string): float =
+  ## The modified time of a workspace file or folder, as `statIn` gives it,
+  ## or -1 when it is missing or the path is refused. Never raises. A
+  ## folder's time changes when an entry in it is added, removed or renamed
+  ## (not when a file in it is written), which is what the page's disk check
+  ## watches (editor.js, "changes on disk").
+  try:
+    let path = resolveInside(root, rel)
+    if not (fileExists(path) or dirExists(path)): return -1
+    getFileInfo(path).lastWriteTime.toUnixFloat
+  except CatchableError:
+    -1
+
+proc stampsIn*(root: string; rels: openArray[string]): seq[float] =
+  ## `stampIn` for each path, in order.
+  for rel in rels: result.add stampIn(root, rel)
+
+proc listDirStampedIn*(root, rel: string): DirListing =
+  ## `listDirIn` with the folder's `stampIn`, read before the entries: a
+  ## change made while they are read gives a newer time later, so it is
+  ## never missed.
+  result.mtime = stampIn(root, rel)
+  result.entries = listDirIn(root, rel)
 
 proc readTextAt*(path: string; label = path; maxSize = MaxTextFileSize): TextFile =
   ## `readTextIn` for an absolute path, with no workspace check: the caller

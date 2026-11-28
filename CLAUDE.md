@@ -17,7 +17,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open, chunked copies from the OS (temp file, clash modes) |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes) |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
@@ -161,6 +161,14 @@ nim r tests/tfiles.nim                    # one file
   Nothing runs unless the user asks or saves: no checks while typing, no
   completion per keystroke, no hover queries. Agents write most of the code,
   so agent↔editor integration, file management and UX polish come first.
+- **Changes on disk show up by themselves; no refresh button** (decided
+  2026-11-28). The one exception to "nothing in the background": every 2 s
+  while the page is visible, one `diskStamps` call stats the folders on
+  screen and the open files (a folder's time changes when an entry is
+  added, removed or renamed); what changed is re-listed or reloaded. It
+  never asks: tabs with unsaved changes wait for focus or a turn's end.
+  No file watcher (it would need code per OS). Find in files keeps its ⟳:
+  searches run only when asked.
 - **Errors come from `nim check`**, run on save and after each Claude turn
   for the Nim files it changed, never while typing.
 - **nimsuggest only on demand** (decided 2026-11-26; the user finds a
@@ -253,7 +261,9 @@ Discuss each step with the user before starting it.
      as `nim check`).
 2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
-   clickable (reuse `parseMessages` in `nimcheck.nim`).
+   clickable (reuse `parseMessages` in `nimcheck.nim`). When a build or run
+   ends, call `syncWithDisk` (editor.js) so its output shows at once, not
+   on the next 2 s disk check.
 3. The open ends below.
 
 ## Open ends
