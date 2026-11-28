@@ -43,6 +43,18 @@ work on the row that has keyboard focus: the one you clicked last, or one
 you moved to with Tab. Delete asks first and moves
 it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
+Reveal in File Explorer (Reveal in Finder on macOS, Open Containing Folder
+on Linux) in the right-click menu shows the item in your file manager.
+
+**Drag and drop.** Drag a row onto a folder to move it there, onto a file
+to move it into that file's folder, or onto empty space for the top level;
+holding it over a closed folder opens it. Ctrl+Z (Cmd+Z) with the focus in
+the tree undoes moves and renames, newest first. Files and folders dragged
+in from your file manager are copied, never moved, and any size works. A
+dropped folder merges into one of the same name. When a name is taken,
+a box asks: Replace (files only), Skip, or Keep both (`foo (2).nim`), with
+"Do this for the rest" when more files follow. Large copies show progress
+and can be cancelled. Copies aren't undone by Ctrl+Z; delete them instead.
 
 **Quick open.** Ctrl+P (Cmd+P on macOS) opens a search box at the top of
 the editor from anywhere on the page, instead of the browser's print
@@ -84,7 +96,10 @@ all of them. Read-only tabs have no Replace row.
 
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. When Claude edits an open file, its tab
-reloads.
+reloads. A single file dragged from your file manager onto the editor opens
+read-only without being copied into the folder; click the lock and allow
+Chrome's prompt to edit it, and Ctrl+S saves the original. That tab has no
+error checks, definitions or completion.
 
 **Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
 does the end of a Claude turn for the `.nim` files Claude changed. Errors are
@@ -125,6 +140,12 @@ files until they're saved.
 Press **+** for a new chat. Pick a model before the first message (Default,
 Opus, Sonnet or Haiku), then type and press Enter to send (Shift+Enter for a
 new line). Stop interrupts the current reply.
+
+Drop files or folders from File Explorer or Finder on the chat to add
+`Reference: <path>` lines to your message; nothing is copied. nimium finds
+the path from what's selected in the file manager (macOS asks once to let
+the terminal control Finder). On Linux, or if it can't tell, it asks you to
+copy the path in your file manager and paste it.
 
 Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
@@ -172,12 +193,13 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 | F2 (Enter on macOS) | clicked or focused row in the file tree | Rename |
 | Del (Cmd+Backspace on macOS) | clicked or focused row in the file tree | Delete to the Recycle Bin / Trash |
 | Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
+| Ctrl+Z | file tree | Undo the last move or rename |
 | Enter / Shift+Enter | chat | Send / new line |
 
 ## Tests
 
 ```
-nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsearch, tsuggest, ttoolchain
+nimble test         # offline: tfiles, thistory, tinstance, tnimcheck, tsearch, tshell, tsuggest, ttoolchain
 nimble testclaude   # tclaude: real Claude sessions on Haiku, with your own login
 ```
 
