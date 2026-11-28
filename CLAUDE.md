@@ -25,7 +25,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files dropped on it ("Reference file: <path>") |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>") |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
@@ -190,7 +190,7 @@ nim r tests/tfiles.nim                    # one file
   `foo (2).nim`, "Do this for the rest"); copies are not in tree undo. On
   the editor: one file opens read-only through a File System Access handle,
   the lock asks Chrome for write access, saves go to the original; nothing
-  is copied. On the chat: "Reference file: <path>", the path found in the
+  is copied. On the chat: "Reference: <path>" (files and folders), the path found in the
   file manager's selection; nothing is copied. Dragging out of the browser
   was ruled out (Chrome-only `DownloadURL`, single files); Reveal in File
   Explorer / Finder / Open Containing Folder replaces it.

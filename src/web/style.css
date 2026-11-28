@@ -377,13 +377,13 @@ button.icon svg {
 .problem-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .problem-pos { flex: none; font-family: var(--mono); font-size: 12px; }
 
-/* Notices stack at the bottom right of the editor: the short-lived #notice
-   above the copy box (copies from the OS: progress and name clashes, which
+/* Notices stack at the top right of the editor, just below the tabs, where
+   they are seen: the short-lived #notice above the copy box (copies from the OS: progress and name clashes, which
    stays until answered). */
 #notices {
   position: absolute;
   right: 16px;
-  bottom: 36px;
+  top: 44px;
   max-width: min(520px, 80%);
   display: flex;
   flex-direction: column;
@@ -392,6 +392,10 @@ button.icon svg {
   z-index: 10;
   pointer-events: none;
 }
+/* Below the editor's find bar (findpanel.js) while it is open: one row, or
+   two with its replace row. */
+#docs:has(.cm-panels-top) #notices { top: 78px; }
+#docs:has(.findbar-chevron.findbar-open) #notices { top: 106px; }
 #notices > * { pointer-events: auto; }
 #notices > [hidden] { display: none; }
 #notice, #copy-box {

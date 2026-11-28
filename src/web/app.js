@@ -28,7 +28,7 @@
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
 //
-// Files dropped on the chat from the OS add "Reference file: <path>" lines to
+// Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
@@ -607,7 +607,7 @@ document.addEventListener("mousedown", (e) => {
 
 // --- files dropped on the chat ---
 // A file or folder dragged from Explorer / Finder onto the chat adds a line
-// "Reference file: <absolute path>" (or "Reference folder:") to the active
+// "Reference: <absolute path>" (file or folder alike) to the active
 // chat's message box; nothing is copied. Chrome never gives the page a path,
 // so `neel.locateDropped` asks the file manager what is selected (the dragged
 // item is) and matches name, size and date (src/nimium/shell.nim). A
@@ -667,7 +667,7 @@ async function referenceDropped(dt) {
   const lines = [];
   const missing = [];
   items.forEach((item, i) => {
-    if (paths[i]) lines.push(`Reference ${item.isDir ? "folder" : "file"}: ${paths[i]}`);
+    if (paths[i]) lines.push(`Reference: ${paths[i]}`);
     else missing.push(item.name);
   });
   if (lines.length) insertReferences(chat, lines);

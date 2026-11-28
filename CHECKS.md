@@ -27,7 +27,7 @@ when someone runs into them.
   over 8 MiB for the progress, Cancel), a file dropped elsewhere on the page
   doesn't replace nimium; one file dropped on the editor (read-only tab,
   the lock asks Chrome for write access, Mod+S writes the original), one
-  dropped on the chat ("Reference file: <path>"), Reveal in the tree's
+  dropped on the chat ("Reference: <path>"), Reveal in the tree's
   menu; `nim check` on save and
   after a Claude turn, the problems panel; definition popup, read-only
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
@@ -47,15 +47,7 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 
 ### To check
 
-- Copies from the OS, by hand in Chrome (2026-11-28 only the browser pane
-  with synthetic drops checked them): real drags from File Explorer of a
-  file, a folder with subfolders and over 100 files, a clash of each kind,
-  a file of a few hundred MB for the progress; a file dropped on the
-  editor, unlocked with Chrome's own prompt and saved; a file dragged from
-  an Explorer window and from the Desktop onto the chat. Reveal in File
-  Explorer from the tree menu (it worked from the server on 2026-11-28,
-  and the chat lookup found the revealed file); check that the window comes
-  to the front.
+Nothing right now.
 
 ### Last verified
 
@@ -76,7 +68,12 @@ toggles, the replace row, Esc; its counter ("3 of 12", "No results",
 "N matches" after an edit) in the Claude desktop browser pane. Drag and
 drop in the tree and Ctrl+Z undoing moves passed by hand in Chrome the same
 day (and in the browser pane: a folder with an open tab, a name clash,
-problems following a move and a delete).
+problems following a move and a delete). On 2026-11-28, by hand in Chrome:
+files and folders dragged in from File Explorer (merging, every kind of
+clash, a big file with progress and Cancel), a drop elsewhere on the page
+refused, one file dropped on the editor (unlocked with Chrome's prompt,
+saved to the original), files and folders dropped on the chat from an
+Explorer window and the Desktop, and Reveal in File Explorer.
 
 ## macOS
 
