@@ -9,6 +9,10 @@ When a check passes, remove it from "To check" and update "Last verified"
 with the date and versions. When a feature is only checked on some OSes,
 add its checks here under the others.
 
+Browser checks are for Chrome (and Edge on Windows), the browser the user
+works in. Safari and Firefox are not checked; problems there get discussed
+when someone runs into them.
+
 ## Every OS, on a new machine or after big changes
 
 - `nimble test` passes; `nim c -o:nimium.exe src/nimium.nim` has no warnings.
@@ -33,6 +37,9 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 
 ### To check
 
+- Tree keys after the macOS change (2026-11-27, Enter renames there): on
+  Windows, Enter on a file still opens it with the focus in the editor,
+  and F2 still renames.
 - Find in files (2026-11-27, so far only checked in the Claude desktop
   browser pane), in Chrome or Edge:
   - Ctrl+Shift+F from the editor, the tree and the chat input opens the
@@ -56,34 +63,28 @@ Unicode matches, the 2,000 cap, collapse, the keys and Esc.
 
 ### To check
 
-- After `nimble testclaude`, no `*nimium-tclaude-*` folder is left in
-  `~/.claude/projects/` (its cleanup was only run on Windows). The temp
-  folder `/var/folders/...` is really `/private/var/folders/...`, and Claude
-  Code may name the transcript folder after either; `cleanUp` in
-  `tests/tclaude.nim` tries both.
-- The features from 2026-11-26 haven't had a pass yet: problems, the
-  definition popup and read-only tabs, completion.
-- Keyboard focus in the tree (2026-11-27), in Safari and Chrome: a click on
-  a file, then F2 / Cmd+Backspace (the real Trash prompt) / Shift+F10 act on
-  the row; double-click or Enter focuses the editor; a click on the
-  problem counts, then Esc, gives the focus back.
-- Quick open (2026-11-27), in Safari and Chrome: Cmd+P from the editor, the
-  tree and the chat input opens the box and not the print dialog; Enter
-  focuses the editor; Esc puts the focus back.
-- Find in files (2026-11-27), in Safari and Chrome: Cmd+Shift+F from the
-  editor, the tree and the chat input opens the search view and the browser
-  doesn't take the key. In Safari (which doesn't focus buttons on click), a
-  click on a match leaves the focus on the row: Up/Down and Esc still work
-  after it. Enter focuses the editor; the × brings the tree back with the
-  focus on the row it came from.
+- Esc in Chrome, on a Mac whose Esc reaches the browser: it closes quick
+  open (focus back where it was) and leaves find in files (focus back). On
+  the Touch Bar MacBook used on 2026-11-27, the Touch Bar's Esc never
+  reached Chrome at all (not even the address bar), so these went unchecked
+  there; remapping Caps Lock to Escape (System Settings, Keyboard, Keyboard
+  Shortcuts, Modifier Keys) is the usual fix. The same Esc sent by Claude in
+  Chrome works.
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
 
 ### Last verified
 
-2026-11-25, macOS 13, Intel, Nim 2.2.12, Claude Code 2.1.330: `nimble test`
-and `nimble testclaude` pass, the build has no warnings, and the browser
-check passed (editor, Cmd+S, Haiku chat with approval, history, reload,
-second launch, power button, delete to the Trash).
+2026-11-27, macOS 13.7, Intel, Nim 2.2.12, Claude Code 2.1.330: `nimble
+test` and `nimble testclaude` pass (no `*nimium-tclaude-*` folder left
+behind), the build has no warnings. The full browser pass above passed in
+the Claude desktop browser pane, including the tree keys (Enter renames,
+Cmd+Down opens, Cmd+Backspace, Shift+F10, focus kept on the row) and the
+crash retry (nimsuggest restarted with the Neel file as project). In
+Chrome by hand: Cmd+P and Cmd+Shift+F from the editor, the tree and the
+chat input (no print dialog, Chrome doesn't take the key), Ctrl+Space, and
+Cmd+Backspace with the real Trash prompt. Once, right after a page reload,
+F2 left the focus on the page instead of the rename box; it didn't happen
+again.
 
 ## Linux
 

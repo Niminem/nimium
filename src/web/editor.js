@@ -11,7 +11,8 @@
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
 // Cmd+Backspace delete, Shift+F10 / the menu key) act on it; a double-click
-// or Enter on the row moves the focus into the editor. Every other way a
+// or Enter on the row moves the focus into the editor. On macOS Enter
+// renames and Cmd+Down opens, as in Finder and VS Code. Every other way a
 // file opens (`openFile` / `reveal` from other modules, the definition popup,
 // tabs) focuses the editor. The tree keys are listened for on the tree only,
 // never globally. A row keeps its focus across tree refreshes; after a
@@ -867,7 +868,7 @@ function showMenu(x, y, entry) {
   ];
   if (entry) {
     items.push(null,
-      ["Rename…", () => startRename(entry.path), "F2"],
+      ["Rename…", () => startRename(entry.path), IS_MAC ? "↩" : "F2"],
       ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"]);
   }
   menu.replaceChildren(...items.map((item) => {
@@ -909,18 +910,27 @@ $("#tree").addEventListener("contextmenu", (e) => {
 // F2 renames, Delete (or Cmd+Backspace on macOS, as in Finder) deletes the
 // focused row; the menu key opens the menu. Enter on a file opens it in the
 // editor with the focus (a button's Enter would click it, which keeps the
-// focus on the row; Space still does that). These keys only reach rows, so
-// in the editor Del deletes text as usual.
+// focus on the row; Space still does that). On macOS Enter renames instead
+// and Cmd+Down opens, as in Finder and VS Code: Touch Bar Macs have no F2
+// without fn. These keys only reach rows, so in the editor Del deletes text
+// as usual.
 $("#tree").addEventListener("keydown", (e) => {
   const li = e.target.closest?.("li[data-path]");
   if (!li || !e.target.matches(".row")) return;
   const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
-  if (e.key === "Enter" && !entry.isDir && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+  const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  const openKey = IS_MAC
+    ? e.key === "ArrowDown" && e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey
+    : e.key === "Enter" && plain;
+  if (openKey && !entry.isDir) {
     e.preventDefault();
     select(entry.path);
     openFile(entry.path);
   }
-  else if (e.key === "F2") { e.preventDefault(); startRename(entry.path); }
+  else if (e.key === "F2" || (IS_MAC && e.key === "Enter" && plain)) {
+    e.preventDefault();
+    startRename(entry.path);
+  }
   else if (e.key === "Delete" || (IS_MAC && e.metaKey && e.key === "Backspace")) {
     e.preventDefault();
     deletePath(entry.path, entry.isDir);

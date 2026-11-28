@@ -36,10 +36,11 @@ over, and the first one shows a notice.
 the name and press Enter (Esc cancels). Right-click a file or folder for New
 File, New Folder, Rename and Delete. Clicking a file opens it and keeps
 the keyboard focus in the tree, as in VS Code; double-click it, or press
-Enter on it, to open it and start typing in the editor. The keys F2
-(rename), Del (delete; Cmd+Backspace on macOS) and Shift+F10 or the Menu
-key (the right-click menu) work on the row that has keyboard focus: the one
-you clicked last, or one you moved to with Tab. Delete asks first and moves
+Enter on it (Cmd+Down on macOS), to open it and start typing in the editor.
+The keys F2 (rename; Enter on macOS, as in Finder), Del (delete;
+Cmd+Backspace on macOS) and Shift+F10 or the Menu key (the right-click menu)
+work on the row that has keyboard focus: the one you clicked last, or one
+you moved to with Tab. Delete asks first and moves
 it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 
@@ -153,8 +154,8 @@ On macOS, use Cmd where this says Ctrl, except Ctrl+Space.
 | Esc | definition popup, completion list | Close it |
 | Up / Down, Enter | problems list | Move between problems / open one |
 | Esc | problems list | Close it, focus back where it was |
-| Enter, double-click | file in the file tree | Open it and focus the editor |
-| F2 | clicked or focused row in the file tree | Rename |
+| Enter (Cmd+Down on macOS), double-click | file in the file tree | Open it and focus the editor |
+| F2 (Enter on macOS) | clicked or focused row in the file tree | Rename |
 | Del (Cmd+Backspace on macOS) | clicked or focused row in the file tree | Delete to the Recycle Bin / Trash |
 | Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
 | Enter / Shift+Enter | chat | Send / new line |

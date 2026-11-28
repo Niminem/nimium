@@ -257,6 +257,8 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
 - They work directly on `main`.
 - Ask before committing and before pushing.
 - Verify UI changes in the browser preview (`127.0.0.1`) before calling them done.
+- They work in Chrome only (said 2026-11-27). Check by hand in Chrome; Safari
+  and Firefox issues get discussed when they come up, not tested for.
 - What you couldn't check (other OSes, other browsers, by hand) goes into
   `CHECKS.md` under that OS; keep it out of this file.
 - Use Haiku for any real Claude test chats, with harmless prompts.
