@@ -66,6 +66,13 @@ panel's smallest width also folds it, and dragging a folded panel's edge
 out opens it again. nimium remembers this per folder. When Claude asks for
 an approval in a folded chat, its tab pulses.
 
+**Word wrap.** Alt+Z (Option+Z on macOS), from anywhere on the page, or
+Wrap at the right of the status bar, wraps long lines to the editor's
+width instead of scrolling sideways. It applies to every open file, and
+nimium remembers it per folder (off at first). A wrapped line's extra rows
+start at its own indentation, the line number shows on its first row only,
+and Home / End move along the row the cursor is on.
+
 **Quick open.** Ctrl+P (Cmd+P on macOS) opens a search box at the top of
 the editor from anywhere on the page, instead of the browser's print
 dialog. Type a few letters of the file's path in order: `nimchk` finds
@@ -184,12 +191,13 @@ are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 ## Keyboard shortcuts
 
 On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+H and
-Ctrl+Alt+H.
+Ctrl+Alt+H, and Option where it says Alt.
 
 | Keys | Where | Does |
 |---|---|---|
 | Ctrl+H | anywhere | Fold or open the file tree |
 | Ctrl+Alt+H | anywhere | Fold or open the chat |
+| Alt+Z | anywhere | Word wrap on or off, for every open file |
 | Ctrl+P | anywhere | Quick open: find a file by name |
 | Up / Down, Enter | quick open | Pick a file / open it in the editor |
 | Esc | quick open | Close it, focus back where it was |

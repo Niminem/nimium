@@ -1,6 +1,6 @@
 // layout.js - the draggable splitters between the file tree, the editor and
-// the chat panel, folding the two side panels away, and the problems panel's
-// height.
+// the chat panel, folding the two side panels away, the problems panel's
+// height, and the editor's word wrap switch.
 //
 // The widths the user picks are kept in <workspace>/.nimium/layout.json
 // (through `loadLayout` / `saveLayout`; the port, and so the origin, can
@@ -29,6 +29,12 @@
 // handle (app.js fires `nimium:approval-waiting`) until the chat opens.
 // `nimiumLayout.showPanel("files" | "chat")` opens one (find in files uses it).
 //
+// Word wrap for the editor (one switch for every tab, default off) is kept
+// here too, since it lives in layout.json: the Wrap button in the status bar
+// (#sb-wrap, aria-pressed while on) and Alt+Z anywhere on the page (as in VS
+// Code; caught like Ctrl+H, also with Option on macOS) call
+// `nimiumEditor.setWrap(on)` (editor.js, loaded first).
+//
 // The problems panel (problems.js) sits under the editor. Whether it is open
 // and its height are kept in layout.json too; `nimiumLayout.toggleProblems()`
 // opens or closes it, and its splitter works like the others, vertically.
@@ -43,6 +49,7 @@ const css = document.documentElement.style;
 const widths = { ...DEFAULTS };
 const collapsed = { files: false, chat: false };
 const problems = { open: false, height: PROBLEMS.height };
+let wrap = false;
 let loaded = false;        // layout.json read
 let approvalEarly = false; // an approval came before that (a reload)
 
@@ -92,6 +99,7 @@ function save() {
     filesWidth: Math.round(widths.filesWidth), chatWidth: Math.round(widths.chatWidth),
     filesCollapsed: collapsed.files, chatCollapsed: collapsed.chat,
     problemsHeight: Math.round(problems.height), problemsOpen: problems.open,
+    wrap,
   });
 }
 
@@ -125,6 +133,29 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) togglePanel(e.altKey ? "chat" : "files");
+}, true);
+
+// --- word wrap ---
+
+const wrapButton = document.getElementById("sb-wrap");
+
+function setWrap(on) {
+  wrap = on;
+  wrapButton.setAttribute("aria-pressed", String(on));
+  window.nimiumEditor?.setWrap(on);
+}
+
+function toggleWrap() {
+  setWrap(!wrap);
+  save();
+}
+
+wrapButton.addEventListener("click", toggleWrap);
+window.addEventListener("keydown", (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || letter(e) !== "z") return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) toggleWrap();
 }, true);
 
 document.addEventListener("nimium:approval-waiting", () => {
@@ -271,6 +302,7 @@ applyProblems();
     }
     if (typeof saved?.problemsHeight === "number" && saved.problemsHeight > 0) problems.height = saved.problemsHeight;
     if (typeof saved?.problemsOpen === "boolean") problems.open = saved.problemsOpen;
+    if (typeof saved?.wrap === "boolean") setWrap(saved.wrap);
   } catch (_) { /* keep the defaults */ }
   loaded = true;
   apply();

@@ -318,6 +318,20 @@ button.icon svg {
 }
 #sb-problems:hover { background: var(--bg-input); color: var(--text); }
 #sb-problems .sb-icon-warn { margin-left: 6px; }
+
+/* Word wrap for every editor tab (layout.js); gold while on. */
+#sb-wrap {
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+#sb-wrap:hover { background: var(--bg-input); color: var(--text); }
+#sb-wrap[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--match); }
 #sb-problems.has-errors .sb-icon-err, #sb-problems.has-errors .sb-errors { color: var(--error); }
 #sb-problems.has-warnings .sb-icon-warn, #sb-problems.has-warnings .sb-warnings { color: var(--warning); }
 

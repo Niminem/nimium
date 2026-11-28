@@ -57,6 +57,13 @@
 // Ctrl+Space (every platform) opens a completion list (completion.js, nimsuggest
 // `sug`), never by itself.
 //
+// Word wrap (Alt+Z anywhere, or Wrap in the status bar) is one switch for
+// every tab: layout.js keeps it in layout.json and calls
+// `nimiumEditor.setWrap(on)`, which reconfigures each doc's `wrapping`
+// compartment (new docs get the current setting) and keeps the active view's
+// top line in place. Wrapped rows start at the line's own indentation (see
+// "word wrap").
+//
 // Ctrl+F (Cmd+F) in the editor opens the find/replace bar at the top of the
 // editor: CodeMirror's search with nimium's own compact panel (findpanel.js).
 //
@@ -80,7 +87,7 @@ import {
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
   indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
   bracketMatching, search, searchKeymap, highlightSelectionMatches, closeBrackets,
-  closeBracketsKeymap, setDiagnostics, lintGutter, tags as t,
+  closeBracketsKeymap, setDiagnostics, lintGutter, Decoration, ViewPlugin, tags as t,
 } from "./vendor/codemirror.js";
 import { nimLanguage } from "./nim-mode.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
@@ -240,6 +247,7 @@ let view = null;
 const isNim = (path) => /\.(nim|nims|nimble)$/i.test(path);
 const language = new Compartment();   // swapped when a rename changes the extension
 const readOnly = new Compartment();   // external tabs, until unlocked
+const wrapping = new Compartment();   // word wrap, the same for every doc (setWrap)
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const LOCK_PATHS = {
@@ -414,6 +422,63 @@ class Doc {
   }
 }
 
+// --- word wrap ---------------------------------------------------------------------
+// CodeMirror's lineWrapping, plus a hanging indent: each line's wrapped rows
+// start under its first non-blank character, as in VS Code. A line decoration
+// moves the whole line right by its indentation (padding-left, on top of
+// CodeMirror's own 6px) and its first row back (a negative text-indent).
+// Lines that indent with tabs are left alone: CSS tab stops count from the
+// moved edge. Only the visible lines are decorated. CodeMirror measures
+// positions from the DOM, so clicks, the cursor, selections, underlines and
+// popups follow the wrapped rows; Home/End and Up/Down already move along
+// visible rows (defaultKeymap).
+
+let wrapOn = false;
+
+const indentDecos = new Map();   // columns -> line decoration
+function indentDeco(cols) {
+  let deco = indentDecos.get(cols);
+  if (!deco) {
+    deco = Decoration.line({ attributes: { style: `padding-left: calc(${cols}ch + 6px); text-indent: -${cols}ch` } });
+    indentDecos.set(cols, deco);
+  }
+  return deco;
+}
+
+function hangingIndents(view) {
+  const decos = [];
+  const doc = view.state.doc;
+  let next = 0;   // first position not yet looked at (ranges may share a line)
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = Math.max(from, next); pos <= to;) {
+      const line = doc.lineAt(pos);
+      const indent = /^ */.exec(line.text)[0].length;
+      if (indent > 0 && indent < line.length && line.text[indent] !== "\t") {
+        decos.push(indentDeco(indent).range(line.from));
+      }
+      pos = next = line.to + 1;
+    }
+  }
+  return Decoration.set(decos);
+}
+
+const hangingIndent = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = hangingIndents(view); }
+  update(u) { if (u.docChanged || u.viewportChanged) this.decorations = hangingIndents(u.view); }
+}, { decorations: (plugin) => plugin.decorations });
+
+const wrapExtension = () => (wrapOn ? [EditorView.lineWrapping, hangingIndent] : []);
+
+// Every open doc follows; the active view keeps its top line where it was.
+function setWrap(on) {
+  if (on === wrapOn) return;
+  wrapOn = on;
+  for (const doc of docs.values()) {
+    if (doc === active) view.dispatch({ effects: [wrapping.reconfigure(wrapExtension()), view.scrollSnapshot()] });
+    else doc.apply({ effects: wrapping.reconfigure(wrapExtension()) });
+  }
+}
+
 // For the definition popup and completion: the active doc's path and whether it has unsaved
 // text; null for files nimsuggest can't read.
 const definitionOptions = {
@@ -454,6 +519,7 @@ function extensionsFor(path, locked = false) {
     ]),
     theme,
     language.of(isNim(path) ? nimLanguage : []),
+    wrapping.of(wrapExtension()),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
       if (u.docChanged || u.selectionSet) updateStatus();
@@ -1720,5 +1786,5 @@ setupQuickOpen({
 // problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
-  selectedText, focus: focusEditor,
+  selectedText, focus: focusEditor, setWrap,
 };
