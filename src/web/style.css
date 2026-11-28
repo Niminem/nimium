@@ -15,7 +15,7 @@
   --radius: 6px;
   /* editor */
   --selection: #3a3f4b;
-  --active-line: #1c1f26;
+  --active-line: rgba(255, 255, 255, 0.03);  /* see-through: the selection layer sits behind lines */
   --match: #3b3524;
   --syn-keyword: var(--accent);
   --syn-comment: var(--muted);
