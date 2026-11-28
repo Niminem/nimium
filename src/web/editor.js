@@ -7,7 +7,18 @@
 // relative to the workspace and refuse anything that leaves it. The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
 // Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
-// Ctrl/Cmd+Z in the tree undoes moves and renames, newest first.
+// Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu
+// has Reveal in File Explorer / Finder (Open Containing Folder on Linux,
+// `revealEntry`).
+//
+// Files from the OS (Chrome never gives their paths). Dropped on the tree
+// they are copied in, in chunks (`uploadBegin`, `PUT /upload/<id>`,
+// `uploadFinish`, `copyFolder`; see "copies from the OS"), with a copy box
+// under the notices for progress and name clashes. One file dropped on the
+// editor opens in a read-only tab backed by a File System Access handle,
+// which saves back to the original once unlocked ("files dropped on the
+// editor"). A file dropped anywhere else is refused, so Chrome never
+// navigates away from nimium; the chat (app.js) takes its own drops.
 //
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
@@ -82,9 +93,12 @@ const $ = (sel, root = document) => root.querySelector(sel);
 // Names the UI uses for what differs on macOS: the key CodeMirror's "Mod-"
 // means (hints in index.html are `.mod-key` spans) and where deletes go.
 // userAgentData says "macOS", navigator.platform "MacIntel": match either case.
-const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+const PLATFORM = navigator.userAgentData?.platform ?? navigator.platform;
+const IS_MAC = /mac|iphone|ipad/i.test(PLATFORM);
+const IS_WIN = /^win/i.test(PLATFORM);
 const MOD = IS_MAC ? "Cmd" : "Ctrl";
 const BIN = IS_MAC ? "Trash" : "Recycle Bin";
+const REVEAL = IS_WIN ? "Reveal in File Explorer" : IS_MAC ? "Reveal in Finder" : "Open Containing Folder";
 for (const k of document.querySelectorAll(".mod-key")) k.textContent = MOD;
 
 function el(tag, className, text) {
@@ -111,6 +125,34 @@ function notice(text, isError = false) {
   noticeTimer = setTimeout(() => { box.hidden = true; }, isError ? 9000 : 3000);
 }
 $("#notice").addEventListener("click", () => { $("#notice").hidden = true; });
+
+// The copy box: a notice that stays up while files dropped from the OS are
+// copied (progress, Cancel) and while a name clash waits for an answer. It
+// sits below the short-lived notice (#notices in style.css).
+function showCopyBox(text, buttons, { rest = false } = {}) {
+  $("#copy-text").textContent = text;
+  $("#copy-bar").hidden = true;
+  $("#copy-rest").hidden = !rest;
+  $("#copy-rest input").checked = false;
+  $("#copy-actions").replaceChildren(...buttons.map(([label, run]) => {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.addEventListener("click", run);
+    return b;
+  }));
+  $("#copy-box").hidden = false;
+}
+
+// Updates the text and bar without replacing the buttons (a click on Cancel
+// must not land on a button that was just swapped out). `fraction` null
+// hides the bar.
+function copyProgress(text, fraction = null) {
+  $("#copy-text").textContent = text;
+  $("#copy-bar").hidden = fraction === null;
+  if (fraction !== null) $("#copy-bar > span").style.width = `${Math.round(fraction * 100)}%`;
+}
+
+function hideCopyBox() { $("#copy-box").hidden = true; }
 
 // A file that cannot be opened (too large, binary, refused) gets a banner in
 // the editor area that stays until it is dismissed.
@@ -207,7 +249,9 @@ const LOCK_PATHS = {
 
 class Doc {
   // `external`: {file, display} for a file outside the workspace; `path` is
-  // then its absolute path.
+  // then its absolute path. A file dropped on the editor from the OS has
+  // `external.dropped` (see "files dropped on the editor"): `path` is then
+  // only a key, and the file is read and written through `external.handle`.
   constructor(path, file, external = null) {
     this.path = path;
     this.external = external;
@@ -257,9 +301,18 @@ class Doc {
   // The name to show: workspace path, or the short name of an external file.
   get label() { return this.external ? this.external.display : this.path; }
 
-  stat() { return this.external ? neel.statExternalFile(this.path) : neel.statFile(this.path); }
-  read() { return this.external ? neel.readExternalFile(this.path) : neel.readTextFile(this.path); }
+  get dropped() { return this.external?.dropped === true; }
+
+  stat() {
+    if (this.dropped) return statDropped(this.external);
+    return this.external ? neel.statExternalFile(this.path) : neel.statFile(this.path);
+  }
+  read() {
+    if (this.dropped) return readDropped(this.external);
+    return this.external ? neel.readExternalFile(this.path) : neel.readTextFile(this.path);
+  }
   write(text, bom) {
+    if (this.dropped) return writeDropped(this.external, text, bom);
     return this.external ? neel.writeExternalFile(this.path, text, bom)
                          : neel.writeTextFile(this.path, text, bom);
   }
@@ -267,13 +320,30 @@ class Doc {
   showLock() {
     this.lockPath.setAttribute("d", this.locked ? LOCK_PATHS.closed : LOCK_PATHS.open);
     this.lockBtn.classList.toggle("unlocked", !this.locked);
-    const what = this.locked ? "Read-only (outside the workspace). Click to edit." : "Editable. Click to make read-only again.";
+    const where = this.dropped ? "dropped from your file manager" : "outside the workspace";
+    const what = this.locked ? `Read-only (${where}). Click to edit.` : "Editable. Click to make read-only again.";
     this.lockBtn.title = what;
     this.lockBtn.setAttribute("aria-label", what);
   }
 
-  toggleLock() {
-    if (this.locked && !confirm(
+  async toggleLock() {
+    if (this.locked && this.dropped) {
+      // Chrome's own prompt ("Allow 127.0.0.1 to edit ...?") is the confirm.
+      // It needs the click's user activation, so nothing may come before it.
+      const handle = this.external.handle;
+      if (!handle?.requestPermission) {
+        notice(`${this.label} can only be viewed: the browser gave no way to save it back.`, true);
+        return;
+      }
+      let granted = false;
+      try {
+        granted = (await handle.requestPermission({ mode: "readwrite" })) === "granted";
+      } catch (e) {
+        notice(`Could not get permission to edit ${this.label}: ${e.message}`, true);
+        return;
+      }
+      if (!granted) { notice(`Chrome didn't allow editing ${this.label}; it stays read-only.`); return; }
+    } else if (this.locked && !confirm(
         `Edit ${this.external.display}?\n\nIt is outside the workspace:\n${this.path}\n\n` +
         "Saving changes it for every project that uses it.")) {
       return;
@@ -291,7 +361,7 @@ class Doc {
   }
 
   showPath() {
-    this.tab.title = this.path;
+    this.tab.title = this.dropped ? `${this.label} (dropped from your file manager)` : this.path;
     this.nameEl.textContent = baseName(this.label);
     this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.label)}`);
   }
@@ -347,7 +417,8 @@ class Doc {
 // For the definition popup and completion: the active doc's path and whether it has unsaved
 // text; null for files nimsuggest can't read.
 const definitionOptions = {
-  context: () => (active && /\.nims?$/i.test(active.path) ? { path: active.path, dirty: active.isDirty() } : null),
+  context: () => (active && !active.dropped && /\.nims?$/i.test(active.path)
+    ? { path: active.path, dirty: active.isDirty() } : null),
   open: (s) => (s.path ? reveal(s.path, s.line, s.col) : openExternal(s.file, s.display, s.line, s.col)),
 };
 
@@ -466,9 +537,10 @@ function updateStatus() {
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
   $("#sb-path").textContent = active.label + (active.dirty ? " •" : "");
-  $("#sb-path").title = active.external ? active.path : "";
+  $("#sb-path").title = active.dropped ? active.tab.title : active.external ? active.path : "";
   $("#sb-info").textContent = [
-    ...(active.external ? [active.locked ? "Read-only" : "Editing outside the workspace"] : []),
+    ...(active.external ? [active.locked ? "Read-only"
+      : active.dropped ? "Editing the original file" : "Editing outside the workspace"] : []),
     `Ln ${line.number}, Col ${head - line.from + 1}`,
     isNim(active.path) ? "Nim" : "Plain text",
     active.eol === "\r\n" ? "CRLF" : "LF",
@@ -604,6 +676,132 @@ async function openExternal(file, display, line, col = 1) {
   activateDoc(doc);
   goTo(doc, line, col);
 }
+
+// --- files dropped on the editor ---------------------------------------------------
+// One file dragged from Explorer / Finder onto the editor opens in a tab of
+// its own and is not copied into the workspace. Chrome never tells the page
+// where it lives, but `getAsFileSystemHandle` (File System Access API) gives
+// a handle to it: the tab reads and re-reads the file through it, and once
+// the lock is clicked and Chrome's own prompt allowed writing, Ctrl/Cmd+S
+// saves back to the original. Without a handle (other browsers) the tab only
+// shows the text as dropped. The server knows no path for it, so there is no
+// nim check, definition popup or completion there. Several files, or a
+// folder, are refused: the tree is where they get copied in.
+
+const MAX_TEXT_SIZE = 10 * 1024 * 1024;   // files.nim's MaxTextFileSize
+let droppedCount = 0;
+
+const mib = (n) => `${(n / 1048576).toFixed(1).replace(/\.0$/, "")} MiB`;
+
+// The same rules as `readTextAt` in files.nim, for a File.
+async function readDroppedFile(file) {
+  if (file.size > MAX_TEXT_SIZE) {
+    throw new Error(`${file.name} is ${mib(file.size)}. Files over ${mib(MAX_TEXT_SIZE)} aren't supported yet.`);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.includes(0)) throw new Error(`${file.name} looks like a binary file. Only text files can be opened.`);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`${file.name} is not UTF-8 text. Only UTF-8 files can be opened.`);
+  }
+  const bom = text.startsWith("﻿");
+  return { text: bom ? text.slice(1) : text, bom, size: file.size, mtime: file.lastModified / 1000 };
+}
+
+// `ext.handle` when there is one; else the File as dropped (a snapshot).
+async function currentFile(ext) { return ext.handle ? ext.handle.getFile() : ext.file; }
+
+async function statDropped(ext) {
+  try {
+    const f = await currentFile(ext);
+    return { exists: true, isDir: false, size: f.size, mtime: f.lastModified / 1000 };
+  } catch (e) {
+    if (e.name === "NotFoundError") return { exists: false, isDir: false, size: 0, mtime: 0 };
+    throw e;
+  }
+}
+
+async function readDropped(ext) { return readDroppedFile(await currentFile(ext)); }
+
+async function writeDropped(ext, text, bom) {
+  const w = await ext.handle.createWritable();
+  try {
+    await w.write((bom ? "﻿" : "") + text);
+    await w.close();
+  } catch (e) {
+    await w.abort().catch(() => {});
+    throw e;
+  }
+  return statDropped(ext);
+}
+
+const isOsDrag = (e) => !dragged && (e.dataTransfer?.types.includes("Files") ?? false);
+
+// Opens the one file of a drop. Everything is taken from the DataTransfer
+// before the first await: Chrome empties it when the drop handler returns.
+function openDropped(dt) {
+  const items = [...dt.items].filter((i) => i.kind === "file");
+  const entry = items.length === 1 ? items[0].webkitGetAsEntry?.() : null;
+  if (items.length !== 1 || entry?.isDirectory) {
+    notice("Drop one file at a time on the editor. To copy files or folders into the workspace, drop them on the file tree.", true);
+    return;
+  }
+  const file = items[0].getAsFile();
+  const handlePromise = items[0].getAsFileSystemHandle?.() ?? Promise.resolve(null);
+  if (!file) return;
+  (async () => {
+    const handle = await handlePromise.catch(() => null);
+    for (const doc of docs.values()) {
+      if (doc.dropped && handle && doc.external.handle &&
+          await doc.external.handle.isSameEntry(handle).catch(() => false)) {
+        activateDoc(doc);
+        checkDoc(doc);
+        return;
+      }
+    }
+    let text;
+    try {
+      text = await readDroppedFile(file);
+    } catch (e) {
+      showRefusal(file.name, e.message);
+      return;
+    }
+    const key = `//dropped/${++droppedCount}/${file.name}`;
+    const doc = new Doc(key, text, { display: file.name, dropped: true, handle, file });
+    docs.set(key, doc);
+    activateDoc(doc);
+  })();
+}
+
+// Capturing on the editor area, so CodeMirror (which would paste the file's
+// text in) never sees a file drop. Text dragged within the editor is not
+// "Files" and goes on to CodeMirror as before.
+$("#docs").addEventListener("dragover", (e) => {
+  if (!isOsDrag(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  e.dataTransfer.dropEffect = "copy";
+}, true);
+$("#docs").addEventListener("drop", (e) => {
+  if (!isOsDrag(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openDropped(e.dataTransfer);
+}, true);
+
+// Anywhere else a file dropped from the OS would make Chrome open it in
+// place of nimium. Places that take drops (the tree, the editor, the chat)
+// call preventDefault first; everywhere else the drop is refused.
+document.addEventListener("dragover", (e) => {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "none";
+});
+document.addEventListener("drop", (e) => {
+  if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+});
 
 // --- file tree ---------------------------------------------------------------------
 
@@ -872,6 +1070,16 @@ async function deletePath(path, isDir) {
   notice(`Moved ${path} to the ${BIN}`);
 }
 
+// Opens Explorer / Finder / the Linux file manager with the entry selected
+// (`revealEntry`, src/nimium/shell.nim), for dragging it elsewhere from there.
+async function revealPath(path) {
+  try {
+    await neel.revealEntry(path);
+  } catch (e) {
+    notice(`Could not show ${path}: ${e.message}`, true);
+  }
+}
+
 // --- context menu ---
 
 const menu = $("#tree-menu");
@@ -885,7 +1093,9 @@ function showMenu(x, y, entry) {
   if (entry) {
     items.push(null,
       ["Rename…", () => startRename(entry.path), IS_MAC ? "↩" : "F2"],
-      ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"]);
+      ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"],
+      null,
+      [REVEAL, () => revealPath(entry.path)]);
   }
   menu.replaceChildren(...items.map((item) => {
     if (!item) return el("hr");
@@ -972,8 +1182,8 @@ $("#tree").addEventListener("keydown", (e) => {
 // a drop would move nothing (the folder it is already in) or is refused (a
 // folder into itself), the tree doesn't accept it and the cursor says so.
 // Holding over a closed folder opens it. No confirm: Ctrl/Cmd+Z undoes (see
-// below). Only rows dragged from the tree count: files dragged in from the OS
-// are not handled.
+// below). Files and folders dragged in from the OS land the same way, as
+// copies (see "copies from the OS" below); they are never refused.
 
 const DRAG_TYPE = "application/x-nimium-path";
 const OPEN_DELAY = 600;   // ms over a closed folder before it opens
@@ -989,11 +1199,16 @@ function startDrag(e, entry) {
   hideMenu();
 }
 
-// The folder ("" = top level) a drop on `target` moves the dragged entry
-// into, or null if it would move nothing or is not allowed.
-function dropFolderAt(target) {
+// The folder ("" = top level) a drop on `target` lands in.
+function folderAt(target) {
   const li = target?.closest?.("li[data-path]");
-  const folder = !li ? "" : "dir" in li.dataset ? li.dataset.path : parentOf(li.dataset.path);
+  return !li ? "" : "dir" in li.dataset ? li.dataset.path : parentOf(li.dataset.path);
+}
+
+// The folder a drop on `target` moves the dragged row into, or null if it
+// would move nothing or is not allowed.
+function dropFolderAt(target) {
+  const folder = folderAt(target);
   if (folder === parentOf(dragged.path)) return null;
   if (dragged.isDir && isUnder(folder, dragged.path)) return null;
   return folder;
@@ -1017,7 +1232,7 @@ function openLater(target) {
   if (!closed) return;
   openTimer = setTimeout(() => {
     openTarget = null;
-    if (closed.isConnected && dragged) toggleDir(closed);
+    if (closed.isConnected) toggleDir(closed);
   }, OPEN_DELAY);
 }
 
@@ -1028,20 +1243,31 @@ function endDrag() {
 }
 
 $("#tree").addEventListener("dragover", (e) => {
-  if (!dragged || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
-  const folder = dropFolderAt(e.target);
+  const os = isOsDrag(e);
+  if (!os && (!dragged || !e.dataTransfer.types.includes(DRAG_TYPE))) return;
+  const folder = os ? folderAt(e.target) : dropFolderAt(e.target);
   outlineDrop(folder);
   openLater(folder === null ? null : e.target);
   if (folder === null) return;   // not accepted: the "not allowed" cursor
   e.preventDefault();
-  e.dataTransfer.dropEffect = "move";
+  e.dataTransfer.dropEffect = os ? "copy" : "move";
 });
 
+// Also when a drag from the OS is cancelled (Escape) over the tree.
 $("#tree").addEventListener("dragleave", (e) => {
-  if (dragged && !$("#tree").contains(e.relatedTarget)) { outlineDrop(null); openLater(null); }
+  if (!$("#tree").contains(e.relatedTarget)) { outlineDrop(null); openLater(null); }
 });
 
 $("#tree").addEventListener("drop", async (e) => {
+  if (isOsDrag(e)) {
+    e.preventDefault();
+    const folder = folderAt(e.target);
+    const entries = droppedEntries(e.dataTransfer);   // before any await
+    outlineDrop(null);
+    openLater(null);
+    copyIn(entries, folder);
+    return;
+  }
   if (!dragged) return;
   e.preventDefault();
   const folder = dropFolderAt(e.target);
@@ -1060,6 +1286,228 @@ $("#tree").addEventListener("drop", async (e) => {
 // The dragged row itself gets dragend (also after Escape or a drop outside
 // the tree); it bubbles to the document unless the row was replaced meanwhile.
 document.addEventListener("dragend", endDrag);
+
+// --- copies from the OS ---
+// Chrome gives a dropped file's name and contents, never its path, so a drop
+// from Explorer / Finder is always a copy; the original stays where it was.
+// Each file goes in CHUNK slices to `PUT /upload/<id>` (nimium.nim) into a
+// temp file that the server renames into place at the end, so there is no
+// size cap and an interrupted copy leaves nothing under the real name. A
+// dropped folder merges into one of the same name. A name that is taken
+// stops the copy until the copy box gets an answer: Replace (files only),
+// Skip or Keep both (`foo (2).nim`, named by the server), and "Do this for
+// the rest" when more files follow. One copy runs at a time. Copies are not
+// undone by Ctrl/Cmd+Z (Delete removes them like any file).
+
+const CHUNK = 8 * 1024 * 1024;   // nimium.nim's ChunkSize
+let copying = null;              // the running copy job
+
+// The dropped entries (FileSystemEntry), read at once: the DataTransfer is
+// emptied when the drop handler returns. Where Chrome gives no entry, a
+// stand-in with the same `file()` call.
+function droppedEntries(dt) {
+  const out = [];
+  for (const item of dt.items) {
+    if (item.kind !== "file") continue;
+    const entry = item.webkitGetAsEntry?.();
+    if (entry) { out.push(entry); continue; }
+    const file = item.getAsFile();
+    if (file) out.push({ isFile: true, isDirectory: false, name: file.name, file: (ok) => ok(file) });
+  }
+  return out;
+}
+
+const fileOf = (entry) => new Promise((ok, fail) => entry.file(ok, fail));
+
+// A folder's entries; Chrome returns at most 100 per readEntries call.
+async function readFolder(entry) {
+  const reader = entry.createReader();
+  const all = [];
+  for (;;) {
+    const batch = await new Promise((ok, fail) => reader.readEntries(ok, fail));
+    if (!batch.length) return all;
+    all.push(...batch);
+  }
+}
+
+// {entry, children (folders only), files: how many files it holds}.
+async function readTree(entry, job) {
+  if (!entry.isDirectory) return { entry, files: 1 };
+  const node = { entry, children: [], files: 0 };
+  for (const child of await readFolder(entry)) {
+    if (job.cancelled) break;
+    const sub = await readTree(child, job);
+    node.children.push(sub);
+    node.files += sub.files;
+  }
+  return node;
+}
+
+function cancelCopy(job) {
+  job.cancelled = true;
+  job.abort.abort();
+  job.answer?.("cancel");
+}
+
+// Asks about a taken name; resolves to "replace", "skip", "keepBoth" or
+// "cancel". `kind`: "file" (a file holds a dropped file's name), "folder"
+// (a folder holds it) or "fileForFolder" (a file holds a dropped folder's).
+// `after`: how many files are left after this one (and, for a folder, after
+// the files in it). An answer kept with "Do this for the rest" is reused
+// without asking, except Replace where only Skip and Keep both are offered.
+function askClash(job, rel, kind, after) {
+  const canReplace = kind === "file";
+  if (job.rest && (job.rest !== "replace" || canReplace)) return Promise.resolve(job.rest);
+  const text = kind === "file" ? `${rel} already exists.`
+    : kind === "folder" ? `There is already a folder named ${rel}.`
+    : `There is already a file named ${rel}.`;
+  const more = after > 0;
+  return new Promise((resolve) => {
+    const answer = (choice) => {
+      job.answer = null;
+      if (choice !== "cancel" && $("#copy-rest input").checked) job.rest = choice;
+      showProgress(job);
+      resolve(choice);
+    };
+    job.answer = answer;
+    showCopyBox(text, [
+      ...(canReplace ? [["Replace", () => answer("replace")]] : []),
+      ["Skip", () => answer("skip")],
+      ["Keep both", () => answer("keepBoth")],
+      ...(more ? [["Cancel", () => cancelCopy(job)]] : []),
+    ], { rest: more });
+    $("#copy-actions button:nth-child(" + (canReplace ? 2 : 1) + ")").focus();
+  });
+}
+
+function showProgress(job) {
+  showCopyBox("Copying…", [["Cancel", () => cancelCopy(job)]]);
+}
+
+function progressText(job, rel, sent, size) {
+  const count = job.total > 1 ? ` (${job.done} of ${job.total})` : "";
+  const pct = size > CHUNK ? ` ${Math.floor((sent / size) * 100)}%` : "";
+  copyProgress(`Copying ${baseName(rel)}…${pct}${count}`,
+               size > CHUNK ? sent / size : job.total > 1 ? job.done / job.total : null);
+}
+
+async function sendFile(job, file, rel) {
+  let r = await neel.uploadBegin(rel, file.size, "");
+  if (r.clash) {
+    const choice = await askClash(job, rel, r.clash, job.total - job.done);
+    if (choice === "skip" || choice === "cancel") { job.skipped += choice === "skip" ? 1 : 0; return null; }
+    r = await neel.uploadBegin(rel, file.size, choice);
+    if (choice === "replace") job.replaced.push(r.path);
+  }
+  try {
+    for (let off = 0; off < file.size; off += CHUNK) {
+      if (job.cancelled) throw new Error("cancelled");
+      progressText(job, r.path, off, file.size);
+      const res = await fetch(`/upload/${r.id}?offset=${off}`, {
+        method: "PUT", body: file.slice(off, off + CHUNK), signal: job.abort.signal,
+      });
+      if (!res.ok) throw new Error((await res.text()) || `${res.status} ${res.statusText}`);
+    }
+  } catch (e) {
+    neel.uploadCancel(r.id).catch(() => {});
+    throw e;
+  }
+  const entry = await neel.uploadFinish(r.id);
+  job.copied++;
+  return entry.path;
+}
+
+// Copies one dropped entry into `folder`; returns where it landed, or null.
+async function copyNode(job, folder, node) {
+  const rel = folder ? `${folder}/${node.entry.name}` : node.entry.name;
+  if (job.cancelled) return null;
+  if (!node.children) {
+    job.done++;
+    try {
+      progressText(job, rel, 0, 0);
+      return await sendFile(job, await fileOf(node.entry), rel);
+    } catch (e) {
+      if (!job.cancelled) job.failed.push(`${rel}: ${e.message}`);
+      return null;
+    }
+  }
+  let r;
+  try {
+    r = await neel.copyFolder(rel, "");
+    if (r.clash) {
+      const choice = await askClash(job, rel, "fileForFolder", job.total - job.done - node.files);
+      if (choice !== "keepBoth") {
+        job.done += node.files;
+        if (choice === "skip") job.skipped += node.files;
+        return null;
+      }
+      r = await neel.copyFolder(rel, "keepBoth");
+    }
+  } catch (e) {
+    job.done += node.files;
+    if (!job.cancelled) job.failed.push(`${rel}: ${e.message}`);
+    return null;
+  }
+  for (const child of node.children) await copyNode(job, r.path, child);
+  return r.path;
+}
+
+const countFiles = (n) => `${n} file${n === 1 ? "" : "s"}`;
+
+async function copyIn(entries, folder) {
+  if (!entries.length) return;
+  if (copying) { notice("A copy is still running. Wait for it, or cancel it first.", true); return; }
+  const job = copying = {
+    cancelled: false, abort: new AbortController(), answer: null, rest: null,
+    total: 0, done: 0, copied: 0, skipped: 0, failed: [], replaced: [], top: [],
+  };
+  try {
+    showProgress(job);
+    copyProgress("Reading the dropped files…");
+    const nodes = [];
+    for (const entry of entries) {
+      try {
+        nodes.push(await readTree(entry, job));
+      } catch (e) {
+        job.failed.push(`${entry.name}: ${e.message}`);
+      }
+    }
+    job.total = nodes.reduce((n, node) => n + node.files, 0);
+    for (const node of nodes) {
+      const to = await copyNode(job, folder, node);
+      if (to) job.top.push(to);
+    }
+  } finally {
+    copying = null;
+    hideCopyBox();
+  }
+  const where = folder || "the top level";
+  const what = job.top.length === 1 && job.copied <= 1 && !job.skipped
+    ? baseName(job.top[0]) : countFiles(job.copied);
+  const parts = [];
+  if (job.top.length || job.copied) parts.push(`Copied ${what} to ${where}`);
+  if (job.skipped) parts.push(`skipped ${countFiles(job.skipped)}`);
+  if (job.cancelled) parts.push(parts.length ? "the rest was cancelled" : "Copy cancelled");
+  if (job.failed.length) {
+    const shown = job.failed.slice(0, 3).join("; ");
+    const more = job.failed.length > 3 ? ` and ${job.failed.length - 3} more` : "";
+    notice(`${parts.length ? parts.join(", ") + ". " : ""}Could not copy ${shown}${more}`, true);
+  } else if (parts.length) {
+    const text = parts.join(", ");
+    notice(text[0].toUpperCase() + text.slice(1));
+  }
+  // Replaced files: open tabs reload (syncWithDisk) and nim check runs again.
+  for (const path of job.replaced) {
+    document.dispatchEvent(new CustomEvent("nimium:file-saved", { detail: { path } }));
+  }
+  await syncWithDisk();
+  await expandTo(folder);
+  const target = job.top.length === 1 ? job.top[0] : folder;
+  if (target) {
+    select(target);
+    rowOf(target)?.scrollIntoView({ block: "nearest" });
+  }
+}
 
 // --- undo ---
 // Ctrl/Cmd+Z with the focus in the tree undoes the last move or rename (drag

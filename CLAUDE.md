@@ -17,15 +17,16 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), the capped walk for quick open, chunked copies from the OS (temp file, clash modes) |
+| `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files dropped on it ("Reference file: <path>") |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -38,7 +39,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
+| `tests/` | `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` is a fake nimsuggest that `tsuggest` compiles |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -181,6 +182,19 @@ nim r tests/tfiles.nim                    # one file
   machines lack; if it ever comes back, use the pure-Nim nim-regex
   package, not `std/pegs`, whose syntax isn't regex.)
 
+- **Files from the OS** (decided 2026-11-27). Chrome gives a dropped
+  file's contents, never its path. On the tree: always a copy, sent in
+  8 MiB chunks to `PUT /upload/<id>` (Neel reads whole bodies; no size
+  cap), renamed into place at the end; dropped folders merge; a clash waits
+  in a box that stays up (Replace for files only, Skip, Keep both as
+  `foo (2).nim`, "Do this for the rest"); copies are not in tree undo. On
+  the editor: one file opens read-only through a File System Access handle,
+  the lock asks Chrome for write access, saves go to the original; nothing
+  is copied. On the chat: "Reference file: <path>", the path found in the
+  file manager's selection; nothing is copied. Dragging out of the browser
+  was ruled out (Chrome-only `DownloadURL`, single files); Reveal in File
+  Explorer / Finder / Open Containing Folder replaces it.
+
 ## Next up
 
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
@@ -246,6 +260,9 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   links (junctions on Windows) are covered everywhere.
 - Find in files has no replace across files and no include/exclude globs.
   Results don't follow later edits (⟳ searches again).
+- A file dropped on the chat on Linux gets only the copy-the-path notice:
+  Linux file managers have no interface to ask for their selection (unless
+  Chrome there passes a `text/uri-list`, which is used; unverified).
 - Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
   (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
   supported on this platform yet"; it needs the freedesktop trash (`gio

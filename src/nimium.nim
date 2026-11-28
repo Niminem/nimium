@@ -17,20 +17,29 @@
 ## default browser (`std/browsers`). `--no-open` skips that: for dev previews
 ## that restart the server often, and for a machine nobody sits at.
 ##
+## Besides Neel's WebSocket calls (the `{.expose.}` procs below), one custom
+## route: `PUT /upload/<id>?offset=N`, the chunks of files dropped into the
+## tree from the OS (see "copies from the OS"). `maxBodySize` is set just
+## above the page's 8 MiB chunks.
+##
 ## One nimium per workspace (`nimium/instance`): a second launch on a folder
 ## that already has one prints its URL, opens it (unless `--no-open`) and
 ## exits with 0, whatever `--port` says. The page then moves to the new tab,
 ## as for any second tab in serve mode.
 
-import std/[os, strutils, locks, net, nativesockets, browsers, times]
+import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, sysrand]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history, instance, nimcheck, search, suggest]
+import nimium/[claude, files, history, instance, nimcheck, search, shell, suggest]
 
 const
   DefaultPort = 8765
   PortTries = 20
+  ChunkSize = 8 * 1024 * 1024
+    ## What the page sends per `PUT /upload/<id>` (editor.js, `CHUNK`).
+  UploadIdleSecs = 600.0
+    ## An upload with no chunk for this long is dropped (a closed tab).
   Usage = "usage: nimium [folder] [--port:N] [--no-open]"
 
 var workspace: string
@@ -129,6 +138,125 @@ proc renameEntry(src, dst: string): DirEntry {.expose.} =
 proc trashEntry(relPath: string) {.expose.} =
   ## Moves a file or folder to the Recycle Bin (Windows) or Trash (macOS).
   trashIn(root(), relPath)
+
+proc revealEntry(relPath: string) {.expose.} =
+  ## Shows the entry in Explorer / Finder / the Linux file manager (see
+  ## nimium/shell). A link is shown itself, not its target.
+  revealPath(resolveEntry(root(), relPath, "reveal"))
+
+proc locateDropped(items: seq[DroppedItem]): seq[string] {.expose.} =
+  ## Absolute paths of items dropped on the chat, from the file manager's
+  ## selection (see nimium/shell); "" for each one not found.
+  let (selected, folders) = managerSelection()
+  locate(items, selected, folders)
+
+# --- copies from the OS (see nimium/files, "copies from the OS") ---------------------
+# The page starts a copy with `uploadBegin` (or `copyFolder` for a dropped
+# folder), sends the bytes in `ChunkSize` slices to `PUT /upload/<id>?offset=N`,
+# then calls `uploadFinish` (or `uploadCancel`). Neel's custom routes don't
+# check the launch token, so the id, 128 random bits handed out over the
+# WebSocket, is what lets a chunk in.
+
+type
+  UploadReply = object
+    clash: string   ## "" (started), or "file" / "folder" holding the name
+    id: string
+    path: string    ## the target (its final name, with Keep both)
+
+  PendingUpload = object
+    upload: Upload
+    lastUsed: float
+
+var
+  uploadLock: Lock
+  uploads: Table[string, PendingUpload]
+initLock(uploadLock)
+
+proc clashMode(mode: string): ClashMode =
+  case mode
+  of "": cmAsk
+  of "replace": cmReplace
+  of "keepBoth": cmKeepBoth
+  else: raise newException(ValueError, "unknown clash mode: " & mode)
+
+proc dropIdleUploads() =
+  ## Under `uploadLock`.
+  {.cast(gcsafe).}:
+    let now = epochTime()
+    var idle: seq[string]
+    for id, u in uploads:
+      if now - u.lastUsed > UploadIdleSecs: idle.add id
+    for id in idle:
+      try: cancelUpload(uploads[id].upload) except OSError: discard
+      uploads.del id
+
+proc uploadBegin(relPath: string; size: int64; mode = ""): UploadReply {.expose.} =
+  ## Starts copying a dropped file of `size` bytes to `relPath`. `mode`: ""
+  ## reports a taken name in `clash` and writes nothing; "replace" or
+  ## "keepBoth" (the server picks `foo (2).nim`).
+  var bytes: array[16, byte]
+  if not urandom(bytes): raise newException(OSError, "no random source")
+  var id = ""
+  for b in bytes: id.add toHex(b.int, 2).toLowerAscii
+  let start = beginUploadIn(root(), relPath, size, clashMode(mode), id)
+  if start.clash.len > 0: return UploadReply(clash: start.clash)
+  withLock uploadLock:
+    dropIdleUploads()
+    {.cast(gcsafe).}:
+      uploads[id] = PendingUpload(upload: start.upload, lastUsed: epochTime())
+  UploadReply(id: id, path: start.upload.rel)
+
+proc takeUpload(id: string): Upload =
+  withLock uploadLock:
+    {.cast(gcsafe).}:
+      if id notin uploads: raise newException(IOError, "no such copy in progress")
+      result = uploads[id].upload
+      uploads.del id
+
+proc uploadFinish(id: string): DirEntry {.expose.} =
+  ## Renames the complete copy into place (see `finishUpload`). On an error
+  ## the partial copy is removed.
+  var u = takeUpload(id)
+  try:
+    result = finishUpload(root(), u)
+  except CatchableError:
+    try: cancelUpload(u) except OSError: discard
+    raise
+
+proc uploadCancel(id: string) {.expose.} =
+  try: cancelUpload(takeUpload(id))
+  except IOError: discard  # already gone
+
+proc copyFolder(relPath: string; mode = ""): UploadReply {.expose.} =
+  ## A dropped folder: merged into an existing one, else created; `clash`
+  ## is "file" when a file holds the name and `mode` is "".
+  let f = prepareFolderIn(root(), relPath, clashMode(mode))
+  UploadReply(clash: f.clash, path: f.entry.path)
+
+proc uploadChunk(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
+  ## `PUT /upload/<id>?offset=N`: the body is the next slice of the file.
+  ## 200 with the bytes received so far; 404 for an unknown id, 409 for a
+  ## wrong offset or a failed write (the page then cancels).
+  let id = req.param("id")
+  var offset: BiggestInt
+  try: offset = parseBiggestInt(req.queryParam("offset"))
+  except ValueError: return textResponse("bad offset", 400)
+  withLock uploadLock:
+    {.cast(gcsafe).}:
+      if id notin uploads: return textResponse("no such copy in progress", 404)
+      try:
+        appendUpload(uploads[id].upload, offset, req.body)
+      except CatchableError as e:
+        return textResponse(e.msg, 409)
+      uploads[id].lastUsed = epochTime()
+      result = textResponse($uploads[id].upload.written)
+
+proc cancelAllUploads() =
+  withLock uploadLock:
+    {.cast(gcsafe).}:
+      for u in uploads.values:
+        try: cancelUpload(u.upload) except OSError: discard
+      uploads.clear()
 
 # --- nim check (see nimium/nimcheck) --------------------------------------------------
 
@@ -321,8 +449,11 @@ proc main() =
   try:
     # A 10 MB file grows when JSON-escaped; leave room for saving one.
     startApp(webDir = "web", serve = true, port = port,
-             maxMessageSize = 48 * 1024 * 1024)
+             maxMessageSize = 48 * 1024 * 1024,
+             routes = @[put("/upload/@id", uploadChunk)],
+             maxBodySize = ChunkSize + 1024 * 1024)
   finally:
+    cancelAllUploads()
     stopChecks()
     stopSearches()
     stopSuggest()

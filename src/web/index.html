@@ -74,7 +74,15 @@
         </header>
         <div id="problems-list"></div>
       </section>
-      <div id="notice" role="status" hidden></div>
+      <div id="notices">
+        <div id="notice" role="status" hidden></div>
+        <div id="copy-box" role="alertdialog" aria-labelledby="copy-text" hidden>
+          <div id="copy-text"></div>
+          <div id="copy-bar" hidden><span></span></div>
+          <label id="copy-rest" hidden><input type="checkbox"> Do this for the rest</label>
+          <div id="copy-actions"></div>
+        </div>
+      </div>
       <footer id="statusbar">
         <button id="sb-problems" type="button" aria-controls="problems" aria-expanded="false">
           <span class="sb-icon-err" aria-hidden="true">✕</span><span class="sb-errors">0</span>

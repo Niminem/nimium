@@ -273,4 +273,141 @@ suite "create, rename, delete":
         trashIn(ws, "inner2")  # a link: removed itself, target untouched
         check not symlinkExists(ws / "inner2") and fileExists(ws / "src" / "a.nim")
 
+suite "copies from the OS (chunked uploads)":
+  proc parts(dir: string): seq[string] =
+    for kind, name in walkDir(dir, relative = true):
+      if name.endsWith(PartSuffix): result.add name
+
+  proc upload(rel, data: string; mode = cmAsk; chunk = 3; tag = "t1"): DirEntry =
+    var s = beginUploadIn(ws, rel, data.len, mode, tag)
+    doAssert s.clash.len == 0, "clash: " & s.clash
+    var off = 0
+    while off < data.len:
+      let n = min(chunk, data.len - off)
+      appendUpload(s.upload, off, data[off ..< off + n])
+      off += n
+    finishUpload(ws, s.upload)
+
+  test "chunks are appended to a hidden temp file, renamed into place at the end":
+    var s = beginUploadIn(ws, "up/deep/a.bin", 10, cmAsk, "abc1")
+    check s.clash == "" and s.upload.rel == "up/deep/a.bin"
+    check not fileExists(ws / "up" / "deep" / "a.bin")
+    check parts(ws / "up" / "deep") == @[".a.bin.abc1" & PartSuffix]
+    var names: seq[string]
+    for e in listDirIn(ws, "up/deep"): names.add e.name
+    check names.len == 0                                 # the temp file isn't listed
+    check "up/deep/.a.bin.abc1" & PartSuffix notin listFilesIn(ws).paths
+    appendUpload(s.upload, 0, "01234")
+    expect ValueError: appendUpload(s.upload, 0, "01234")      # sent twice
+    expect ValueError: appendUpload(s.upload, 7, "789")        # a gap
+    expect ValueError: appendUpload(s.upload, 5, "567890")     # past the size
+    expect IOError: discard finishUpload(ws, s.upload)         # incomplete
+    appendUpload(s.upload, 5, "5\x00789")
+    let e = finishUpload(ws, s.upload)
+    check e.path == "up/deep/a.bin" and not e.isDir
+    check readFile(ws / "up" / "deep" / "a.bin") == "012345\x00789"
+    check parts(ws / "up" / "deep").len == 0
+
+  test "empty files, and a file in one chunk":
+    check upload("up/empty.txt", "").path == "up/empty.txt"
+    check readFile(ws / "up" / "empty.txt") == ""
+    discard upload("up/one.txt", "hello", chunk = 100)
+    check readFile(ws / "up" / "one.txt") == "hello"
+
+  test "cancel removes the temp file and leaves the target alone":
+    writeFile(ws / "up" / "keep.txt", "old")
+    var s = beginUploadIn(ws, "up/keep.txt", 3, cmReplace, "c2")
+    appendUpload(s.upload, 0, "ne")
+    cancelUpload(s.upload)
+    check parts(ws / "up").len == 0
+    check readFile(ws / "up" / "keep.txt") == "old"
+    var t = beginUploadIn(ws, "up/fresh.txt", 2, cmAsk, "c3")
+    cancelUpload(t.upload)
+    check not fileExists(ws / "up" / "fresh.txt") and parts(ws / "up").len == 0
+
+  test "a taken name is reported, never overwritten without asking":
+    writeFile(ws / "up" / "x.nim", "mine")
+    let s = beginUploadIn(ws, "up/x.nim", 5, cmAsk, "d1")
+    check s.clash == "file" and s.upload.part == ""
+    check parts(ws / "up").len == 0 and readFile(ws / "up" / "x.nim") == "mine"
+    check beginUploadIn(ws, "up/deep", 1, cmAsk, "d2").clash == "folder"
+    # Taken between the start and the end: refused, the temp file is kept for cancel.
+    var late = beginUploadIn(ws, "up/late.txt", 1, cmAsk, "d3")
+    appendUpload(late.upload, 0, "n")
+    writeFile(ws / "up" / "late.txt", "first")
+    expect ExistsError: discard finishUpload(ws, late.upload)
+    check readFile(ws / "up" / "late.txt") == "first"
+    cancelUpload(late.upload)
+    check parts(ws / "up").len == 0
+
+  test "replace overwrites a file, never a folder":
+    check upload("up/x.nim", "theirs", cmReplace).path == "up/x.nim"
+    check readFile(ws / "up" / "x.nim") == "theirs"
+    expect ExistsError: discard beginUploadIn(ws, "up/deep", 1, cmReplace, "e1")
+    check dirExists(ws / "up" / "deep")
+
+  test "keep both picks the next free name":
+    check keepBothName("foo.nim", 2, false) == "foo (2).nim"
+    check keepBothName("foo (2).nim", 3, false) == "foo (3).nim"
+    check keepBothName("a.tar.gz", 2, false) == "a.tar (2).gz"
+    check keepBothName(".gitignore", 2, false) == ".gitignore (2)"
+    check keepBothName("Makefile", 4, false) == "Makefile (4)"
+    check keepBothName("v1.2", 2, true) == "v1.2 (2)"
+    check keepBothName("x (old)", 2, true) == "x (old) (2)"
+    check keepBothName("x ()", 2, true) == "x () (2)"
+    check upload("up/x.nim", "2", cmKeepBoth).path == "up/x (2).nim"
+    check upload("up/x.nim", "3", cmKeepBoth).path == "up/x (3).nim"
+    check upload("up/x (2).nim", "4", cmKeepBoth).path == "up/x (4).nim"
+    check readFile(ws / "up" / "x.nim") == "theirs" and readFile(ws / "up" / "x (3).nim") == "3"
+    check upload("up/deep", "f", cmKeepBoth).path == "up/deep (2)"   # a file beside the folder
+    check fileExists(ws / "up" / "deep (2)") and dirExists(ws / "up" / "deep")
+    # The free name was taken between the start and the end: the next one.
+    var s = beginUploadIn(ws, "up/k.txt", 1, cmKeepBoth, "f1")
+    check s.upload.rel == "up/k.txt"
+    appendUpload(s.upload, 0, "k")
+    writeFile(ws / "up" / "k.txt", "first")
+    check finishUpload(ws, s.upload).path == "up/k (2).txt"
+    check readFile(ws / "up" / "k (2).txt") == "k" and readFile(ws / "up" / "k.txt") == "first"
+
+  test "dropped folders merge into existing ones":
+    let f = prepareFolderIn(ws, "up/deep", cmAsk)
+    check f.clash == "" and f.entry.path == "up/deep" and f.entry.isDir
+    check prepareFolderIn(ws, "up/new/sub", cmAsk).entry.path == "up/new/sub"
+    check dirExists(ws / "up" / "new" / "sub")
+    check prepareFolderIn(ws, "up/x.nim", cmAsk).clash == "file"     # a file holds the name
+    expect ExistsError: discard prepareFolderIn(ws, "up/x.nim", cmReplace)
+    let k = prepareFolderIn(ws, "up/x.nim", cmKeepBoth)
+    check k.entry.path == "up/x.nim (2)" and dirExists(ws / "up" / "x.nim (2)")
+    check readFile(ws / "up" / "x.nim") == "theirs"
+
+  test "copies stay inside the workspace and out of .git / .nimium":
+    proc refusedUp(rel: string): bool =
+      try:
+        discard beginUploadIn(ws, rel, 1, cmKeepBoth, "g1")
+        false
+      except PathError: true
+    proc refusedDir(rel: string): bool =
+      try:
+        discard prepareFolderIn(ws, rel, cmKeepBoth)
+        false
+      except PathError: true
+    for rel in ["../outside/x.txt", outside / "x.txt", "up/../../evil.txt", "", ".",
+                ".git/config", ".GIT/hooks/pre-commit", ".nimium/chats.json", "./.git/x"]:
+      check refusedUp(rel)
+    for rel in ["../outside/d", "", ".git", ".nimium/d", "up/../../evil"]:
+      check refusedDir(rel)
+    when defined(windows):
+      check refusedUp("CON") and refusedUp("a.txt:stream") and refusedUp("dir. /x")
+    expect ValueError: discard beginUploadIn(ws, "up/t.txt", 1, cmAsk, "../x")
+    expect ValueError: discard beginUploadIn(ws, "up/t.txt", 1, cmAsk, "")
+    check not fileExists(outside / "x.txt") and not fileExists(base / "evil.txt")
+    check not dirExists(outside / "d") and not dirExists(base / "evil")
+    check parts(ws).len == 0 and parts(ws / ".git").len == 0
+    check upload("up/.github/ci.yml", "ok").path == "up/.github/ci.yml"  # only the top level
+    if tryLink(outside, ws / "escape3", dir = true):
+      check refusedUp("escape3/x.txt") and refusedDir("escape3/d")
+      check not fileExists(outside / "x.txt")
+      when defined(windows): discard execCmdEx("cmd /c rmdir \"" & ws / "escape3" & "\"")
+      else: removeFile(ws / "escape3")
+
 cleanup()

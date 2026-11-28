@@ -21,7 +21,14 @@ when someone runs into them.
 - The full browser pass: editor and Mod+S; tree create, rename (also
   case-only), delete to the Recycle Bin / Trash, drag and drop (into a
   folder, onto a file, to the top level, a held closed folder opens) and
-  Mod+Z in the tree; `nim check` on save and
+  Mod+Z in the tree; files and folders dragged in from the file manager
+  (a folder with subfolders merging into an existing one, each kind of
+  clash with Replace / Skip / Keep both and "Do this for the rest", a file
+  over 8 MiB for the progress, Cancel), a file dropped elsewhere on the page
+  doesn't replace nimium; one file dropped on the editor (read-only tab,
+  the lock asks Chrome for write access, Mod+S writes the original), one
+  dropped on the chat ("Reference file: <path>"), Reveal in the tree's
+  menu; `nim check` on save and
   after a Claude turn, the problems panel; definition popup, read-only
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
@@ -40,7 +47,15 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
 
 ### To check
 
-Nothing right now.
+- Copies from the OS, by hand in Chrome (2026-11-28 only the browser pane
+  with synthetic drops checked them): real drags from File Explorer of a
+  file, a folder with subfolders and over 100 files, a clash of each kind,
+  a file of a few hundred MB for the progress; a file dropped on the
+  editor, unlocked with Chrome's own prompt and saved; a file dragged from
+  an Explorer window and from the Desktop onto the chat. Reveal in File
+  Explorer from the tree menu (it worked from the server on 2026-11-28,
+  and the chat lookup found the revealed file); check that the window comes
+  to the front.
 
 ### Last verified
 
@@ -80,6 +95,11 @@ problems following a move and a delete).
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
 - Drag and drop in the tree in Chrome, and Cmd+Z in the tree undoing a
   move (not Chrome's or the editor's undo).
+- Copies from Finder into the tree (as on Windows: a folder, each kind of
+  clash, a big file), a file dropped on the editor and saved, Reveal in
+  Finder. A file dropped on the chat: the first time macOS asks whether the
+  terminal that runs nimium may control Finder (`osascript`, see
+  `shell.nim`); allowed, the path appears; denied, the copy-the-path notice.
 
 ### Last verified
 
@@ -107,6 +127,10 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   `~/.claude/projects/`.
 - The full browser pass above, except delete from the tree: moving to the
   trash isn't built for Linux yet (see `CLAUDE.md`, Open ends).
+- Copies from Nautilus / Dolphin into the tree, and "Open Containing
+  Folder" (D-Bus `FileManager1.ShowItems`, else `xdg-open` on the folder).
+  A file dropped on the chat: the copy-the-path notice, unless Chrome passes
+  a `text/uri-list` (then the path appears directly; note which it was).
 
 ### Last verified
 

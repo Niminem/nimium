@@ -28,6 +28,9 @@
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
 //
+// Files dropped on the chat from the OS add "Reference file: <path>" lines to
+// the message box (see "files dropped on the chat"); nothing is copied.
+//
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn.
 
@@ -600,6 +603,89 @@ document.addEventListener("mousedown", (e) => {
   if (pastChats.isOpen && !pastChats.root.contains(e.target) && !pastChats.button.contains(e.target)) {
     pastChats.close();
   }
+});
+
+// --- files dropped on the chat ---
+// A file or folder dragged from Explorer / Finder onto the chat adds a line
+// "Reference file: <absolute path>" (or "Reference folder:") to the active
+// chat's message box; nothing is copied. Chrome never gives the page a path,
+// so `neel.locateDropped` asks the file manager what is selected (the dragged
+// item is) and matches name, size and date (src/nimium/shell.nim). A
+// `text/uri-list` of file:// URLs, where a browser gives one, is used as is.
+// What can't be found (Linux file managers have no way to ask; a drag from
+// another app) gets a notice: copy the path in the file manager and paste it.
+
+const PLATFORM = navigator.userAgentData?.platform ?? navigator.platform;
+const COPY_PATH_HINT = /^win/i.test(PLATFORM) ? "In File Explorer, Ctrl+Shift+C copies a file's path."
+  : /mac/i.test(PLATFORM) ? "In Finder, Option+Cmd+C copies a file's path."
+  : "In most file managers, Ctrl+C on a file and Ctrl+V here pastes its path.";
+
+const isFileDrag = (e) => e.dataTransfer?.types.includes("Files") ?? false;
+
+function insertReferences(chat, lines) {
+  const ta = chat.input;
+  const start = ta.selectionStart, end = ta.selectionEnd;
+  let text = lines.join("\n") + "\n";
+  if (start > 0 && ta.value[start - 1] !== "\n") text = "\n" + text;
+  ta.setRangeText(text, start, end, "end");
+  ta.focus();
+}
+
+async function referenceDropped(dt) {
+  const chat = chats.get(activeId);
+  const notice = (text, isError) => window.nimiumEditor?.notice(text, isError);
+  if (!chat) { notice("Open a chat first, then drop the file on it.", true); return; }
+  // Read the DataTransfer before the first await: Chrome empties it after the drop.
+  const items = [];
+  for (const item of dt.items) {
+    if (item.kind !== "file") continue;
+    const entry = item.webkitGetAsEntry?.();
+    const file = item.getAsFile();
+    const isDir = entry?.isDirectory ?? false;
+    items.push({
+      name: entry?.name ?? file?.name ?? "", isDir,
+      size: isDir ? 0 : file?.size ?? 0,
+      mtime: isDir ? 0 : (file?.lastModified ?? 0) / 1000,
+    });
+  }
+  const uris = dt.getData("text/uri-list").split(/\r?\n/).filter((u) => u.startsWith("file://"));
+  if (!items.length) return;
+  let paths;
+  if (uris.length === items.length) {
+    paths = uris.map((u) => {
+      const p = decodeURIComponent(new URL(u).pathname);
+      return /^\/[a-z]:/i.test(p) ? p.slice(1).replace(/\//g, "\\") : p;
+    });
+  } else {
+    try {
+      paths = await neel.locateDropped(items);
+    } catch (e) {
+      notice(`Could not look up the dropped files: ${e.message}`, true);
+      return;
+    }
+  }
+  const lines = [];
+  const missing = [];
+  items.forEach((item, i) => {
+    if (paths[i]) lines.push(`Reference ${item.isDir ? "folder" : "file"}: ${paths[i]}`);
+    else missing.push(item.name);
+  });
+  if (lines.length) insertReferences(chat, lines);
+  if (missing.length) {
+    notice(`Couldn't tell where ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} on disk. ` +
+           `Copy the path in your file manager and paste it into the message. ${COPY_PATH_HINT}`, true);
+  }
+}
+
+$("#chat").addEventListener("dragover", (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+$("#chat").addEventListener("drop", (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  referenceDropped(e.dataTransfer);
 });
 
 // For the power button (power.js): chats with a turn still open, which

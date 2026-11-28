@@ -15,6 +15,16 @@
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace
 ## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
+##
+## Copies from the OS (files dragged in from Explorer / Finder, see the
+## section at the end) arrive in chunks: `beginUploadIn` settles the name
+## (a clash is refused, replaced, or given the next free `foo (2).nim`
+## name), `appendUpload` adds a chunk at an exact offset to a dot-named temp
+## file next to the target (`.foo.nim.<tag>.nimium-part`, never listed), and
+## `finishUpload` renames it into place, so an interrupted copy never leaves
+## a half file under the real name. `prepareFolderIn` does the same for a
+## dropped folder, which merges into an existing one. Nothing is copied into
+## the top-level `.git` or `.nimium`.
 
 import std/[os, strutils, algorithm, times, unicode]
 
@@ -33,6 +43,8 @@ const
   SkippedFolders* = ["nimcache"]
     ## Never walked by `listFilesIn`, besides every folder whose name starts
     ## with a dot (`.git`, `.nimium`, ...).
+  PartSuffix* = ".nimium-part"
+    ## Temp files of copies in progress (`beginUploadIn`); never listed.
   Bom = "\xEF\xBB\xBF"
 
 type
@@ -161,7 +173,7 @@ proc relOf*(root, rel: string): string =
   if joined.len <= absRoot.len: return ""
   result = joined[absRoot.len .. ^1].replace('\\', '/').strip(chars = {'/'})
 
-proc resolveEntry(root, rel, what: string): string =
+proc resolveEntry*(root, rel, what: string): string =
   ## The path of the workspace entry `rel` itself: like `resolveInside`, but
   ## a symlink / junction named by `rel` is not followed (renaming or
   ## deleting a link acts on the link, not on its target). The workspace
@@ -177,6 +189,9 @@ proc resolveEntry(root, rel, what: string): string =
 proc entryExists(path: string): bool =
   fileExists(path) or dirExists(path) or symlinkExists(path)
 
+proc isPart(name: string): bool =
+  name.startsWith('.') and name.endsWith(PartSuffix)
+
 # --- operations ------------------------------------------------------------------
 
 proc listDirIn*(root, rel: string): seq[DirEntry] =
@@ -186,7 +201,7 @@ proc listDirIn*(root, rel: string): seq[DirEntry] =
   if not dirExists(dir): raise newException(IOError, "not a folder: " & rel)
   let base = rel.replace('\\', '/').strip(chars = {'/'})
   for kind, name in walkDir(dir, relative = true):
-    if name in HiddenNames: continue
+    if name in HiddenNames or name.isPart: continue
     result.add DirEntry(name: name,
                         path: (if base.len == 0 or base == ".": name else: base & "/" & name),
                         isDir: kind in {pcDir, pcLinkToDir})
@@ -216,7 +231,8 @@ proc listFilesIn*(root: string; maxFiles = MaxListedFiles): FileList =
     for kind, name in walkDir(if rel.len == 0: top else: top / rel, relative = true):
       let path = if rel.len == 0: name else: rel & "/" & name
       case kind
-      of pcFile: files.add name
+      of pcFile:
+        if not name.isPart: files.add name
       of pcDir:
         if not name.startsWith('.') and name notin SkippedFolders: dirs.add name
       of pcLinkToFile:
@@ -324,14 +340,10 @@ proc checkFree(path, rel: string) =
   if entryExists(path):
     raise newException(ExistsError, rel & " already exists")
 
-proc createFileIn*(root, rel: string): DirEntry =
-  ## Creates an empty file (and any missing folders above it). Raises
-  ## `ExistsError` when something is already there.
-  let path = resolveEntry(root, rel, "create")
-  checkFree(path, rel)
-  createDir(path.parentDir)
+proc createNew(path, rel: string) =
+  ## Creates an empty file that must not exist yet: fails rather than
+  ## truncate one that appeared since a check.
   when defined(windows):
-    # CREATE_NEW fails if the file appeared since the check: never truncates.
     let h = createFileW(newWideCString(path), GENERIC_WRITE, 0, nil, CREATE_NEW,
                         FILE_ATTRIBUTE_NORMAL, 0)
     if h == INVALID_HANDLE_VALUE: raiseOSError(osLastError(), rel)
@@ -340,6 +352,14 @@ proc createFileIn*(root, rel: string): DirEntry =
     let fd = posix.open(path.cstring, O_WRONLY or O_CREAT or O_EXCL, 0o666)
     if fd < 0: raiseOSError(osLastError(), rel)
     discard posix.close(fd)
+
+proc createFileIn*(root, rel: string): DirEntry =
+  ## Creates an empty file (and any missing folders above it). Raises
+  ## `ExistsError` when something is already there.
+  let path = resolveEntry(root, rel, "create")
+  checkFree(path, rel)
+  createDir(path.parentDir)
+  createNew(path, rel)
   newEntry(root, rel, isDir = false)
 
 proc createDirIn*(root, rel: string): DirEntry =
@@ -389,6 +409,28 @@ when not defined(windows):
         return false
       raiseOSError(err, a & " -> " & b)
 
+when defined(windows):
+  const
+    MOVEFILE_REPLACE_EXISTING = 0x1'i32
+    ERROR_FILE_EXISTS = 80
+    ERROR_ALREADY_EXISTS = 183
+
+proc moveNoReplace(a, b, rel: string; isDir: bool; what: string) =
+  ## Renames `a` to `b`, raising `ExistsError` (naming `rel`) rather than
+  ## overwrite `b`. `what` names the move in other errors.
+  when defined(windows):
+    # No MOVEFILE_REPLACE_EXISTING: fails rather than overwrite.
+    if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
+      let err = osLastError()
+      if err.int in [ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS]:
+        raise newException(ExistsError, rel & " already exists")
+      raiseOSError(err, what)
+  else:
+    if not renameNoReplace(a, b, rel):
+      # Plain rename(2), which overwrites: only this check guards it.
+      checkFree(b, rel)
+      if isDir: moveDir(a, b) else: moveFile(a, b)
+
 proc renameIn*(root, src, dst: string): DirEntry =
   ## Renames or moves `src` to `dst` (missing folders above `dst` are
   ## created). Refuses to overwrite, and to move a folder into itself. On
@@ -404,14 +446,7 @@ proc renameIn*(root, src, dst: string): DirEntry =
     if isDir and b.isInside(a):
       raise newException(PathError, "cannot move a folder into itself: " & dst)
   createDir(b.parentDir)
-  when defined(windows):
-    # No MOVEFILE_REPLACE_EXISTING: fails rather than overwrite.
-    if moveFileExW(newWideCString(a), newWideCString(b), 0) == 0:
-      raiseOSError(osLastError(), src & " -> " & dst)
-  else:
-    if not renameNoReplace(a, b, dst):
-      # Plain rename(2), which overwrites: only `checkFree` above guards it.
-      if isDir: moveDir(a, b) else: moveFile(a, b)
+  moveNoReplace(a, b, dst, isDir, src & " -> " & dst)
   newEntry(root, dst, isDir)
 
 when defined(macosx):
@@ -471,3 +506,180 @@ proc trashIn*(root, rel: string) =
       raise newException(IOError, "could not move " & rel & " to the Trash")
   else:
     raise newException(IOError, "moving to the trash is not supported on this platform yet")
+
+# --- copies from the OS (drag and drop) ------------------------------------------
+# The page reads a dropped file and sends it in chunks (`nimium.nim` keeps
+# the uploads in progress and serves the chunk route). Targets go through
+# `resolveEntry` like every other path, twice: at the start and again just
+# before the rename. A clash is never settled silently: `cmAsk` reports it
+# and the page asks the user.
+
+type
+  ClashMode* = enum
+    cmAsk       ## a taken name is reported (`clash`), nothing is written
+    cmReplace   ## an existing file is replaced; a folder never is
+    cmKeepBoth  ## the next free name: `foo (2).nim`, `lib (2)`
+
+  Upload* = object
+    rel*: string        ## the target, relative to the root (its final name)
+    target*: string     ## the target's absolute path
+    part*: string       ## the temp file the chunks go to
+    mode*: ClashMode
+    size*: int64        ## bytes announced
+    written*: int64     ## bytes received so far
+
+  UploadStart* = object
+    clash*: string      ## "" (started), or what holds the name: "file" / "folder"
+    upload*: Upload
+
+  FolderStart* = object
+    clash*: string      ## "" (created or merged), or "file" (a file holds the name)
+    entry*: DirEntry    ## the folder (renamed with `cmKeepBoth`)
+
+proc kindAt(path: string): string =
+  if dirExists(path): "folder"
+  elif entryExists(path): "file"
+  else: ""
+
+proc keepBothName*(name: string; n: int; isDir: bool): string =
+  ## `name` with ` (n)` before its extension: `foo.nim` -> `foo (2).nim`,
+  ## `lib` -> `lib (2)`, `.gitignore` -> `.gitignore (2)`. A folder has no
+  ## extension (`v1.2` -> `v1.2 (2)`). A ` (k)` already there is replaced,
+  ## so `foo (2).nim` -> `foo (3).nim`, not `foo (2) (3).nim`.
+  var stem = name
+  var ext = ""
+  let dot = name.rfind('.')
+  if not isDir and dot > 0:
+    stem = name[0 ..< dot]
+    ext = name[dot .. ^1]
+  let open = stem.rfind(" (")
+  if open > 0 and stem.endsWith(')') and open + 2 < stem.len - 1 and
+      stem[open + 2 ..< stem.len - 1].allCharsInSet(Digits):
+    stem = stem[0 ..< open]
+  stem & " (" & $n & ")" & ext
+
+proc freePath(path: string; isDir: bool): string =
+  ## The first `keepBothName` next to `path` that nothing holds.
+  let (dir, name) = (path.parentDir, path.extractFilename)
+  for n in 2 .. 100_000:
+    result = dir / keepBothName(name, n, isDir)
+    if not entryExists(result): return
+  raise newException(IOError, "no free name for " & name)
+
+proc withName(rel, name: string): string =
+  let slash = rel.rfind('/')
+  if slash < 0: name else: rel[0 .. slash] & name
+
+proc checkCopyTarget(root, rel: string): string =
+  ## `rel` normalized, refused inside the top-level `.git` / `.nimium`.
+  discard resolveInside(root, rel)  # every check first: `relOf` assumes a path inside
+  result = relOf(root, rel)
+  let top = result.split('/')[0]
+  for hidden in HiddenNames:
+    if samePathText(top, hidden):
+      raise newException(PathError, "nimium doesn't copy into " & hidden)
+
+proc makeParents(path, rel: string) =
+  try: createDir(path.parentDir)
+  except OSError as e:
+    raise newException(IOError, "cannot create the folders for " & rel & " (" & e.msg & ")")
+
+proc beginUploadIn*(root, rel: string; size: int64; mode: ClashMode; tag: string): UploadStart =
+  ## Starts copying a file of `size` bytes to `rel`, creating missing
+  ## folders above it. With `cmAsk`, a taken name only fills `clash`.
+  ## `cmReplace` refuses a folder (`ExistsError`). `tag` (letters and
+  ## digits) makes the temp file's name unique.
+  if tag.len notin 1 .. 64 or not tag.allCharsInSet(Letters + Digits):
+    raise newException(ValueError, "bad upload tag")
+  if size < 0: raise newException(ValueError, "negative size")
+  var rel = checkCopyTarget(root, rel)
+  var path = resolveEntry(root, rel, "copy over")
+  let clash = kindAt(path)
+  if clash.len > 0:
+    case mode
+    of cmAsk: return UploadStart(clash: clash)
+    of cmReplace:
+      if clash == "folder":
+        raise newException(ExistsError, rel & " is a folder; it can't be replaced by a file")
+    of cmKeepBoth:
+      path = freePath(path, isDir = false)
+      rel = rel.withName(path.extractFilename)
+  makeParents(path, rel)
+  let part = path.parentDir / ("." & path.extractFilename & "." & tag & PartSuffix)
+  createNew(part, rel)
+  UploadStart(upload: Upload(rel: rel, target: path, part: part, mode: mode, size: size))
+
+proc appendUpload*(u: var Upload; offset: int64; data: string) =
+  ## Adds a chunk. `offset` must be exactly what was written so far (a
+  ## chunk sent twice or out of order is refused), and the total may not
+  ## pass the announced size.
+  if offset != u.written:
+    raise newException(ValueError, "chunk at " & $offset & ", expected " & $u.written)
+  if u.written + data.len > u.size:
+    raise newException(ValueError, "more data than announced for " & u.rel)
+  if not fileExists(u.part) or getFileSize(u.part) != u.written:
+    raise newException(IOError, "the partial copy of " & u.rel & " was changed or removed")
+  var f: File
+  if not open(f, u.part, fmAppend): raise newException(IOError, "cannot write " & u.rel)
+  try:
+    if data.len > 0 and writeBuffer(f, unsafeAddr data[0], data.len) != data.len:
+      raise newException(IOError, "cannot write " & u.rel & " (disk full?)")
+  finally:
+    close(f)
+  u.written += data.len
+
+proc cancelUpload*(u: Upload) =
+  ## Removes the temp file; the target is untouched.
+  if u.part.len > 0 and fileExists(u.part): removeFile(u.part)
+
+proc finishUpload*(root: string; u: var Upload): DirEntry =
+  ## Renames the complete temp file into place. `cmAsk`: `ExistsError` if
+  ## the name was taken meanwhile; `cmKeepBoth`: the next free name then.
+  ## The temp file stays for `cancelUpload` when this raises.
+  if u.written != u.size:
+    raise newException(IOError, u.rel & " is incomplete: " & $u.written & " of " & $u.size & " bytes")
+  if resolveEntry(root, u.rel, "copy over") != u.target:
+    raise newException(PathError, "the folder of " & u.rel & " changed during the copy")
+  case u.mode
+  of cmReplace:
+    if dirExists(u.target):
+      raise newException(ExistsError, u.rel & " is a folder; it can't be replaced by a file")
+    when defined(windows):
+      if moveFileExW(newWideCString(u.part), newWideCString(u.target), MOVEFILE_REPLACE_EXISTING) == 0:
+        raiseOSError(osLastError(), u.rel)
+    else:
+      moveFile(u.part, u.target)  # rename(2): replaces in one step
+  of cmAsk:
+    moveNoReplace(u.part, u.target, u.rel, false, u.rel)
+  of cmKeepBoth:
+    while true:
+      try:
+        moveNoReplace(u.part, u.target, u.rel, false, u.rel)
+        break
+      except ExistsError:
+        u.target = freePath(u.target, isDir = false)
+        u.rel = u.rel.withName(u.target.extractFilename)
+  u.part = ""
+  newEntry(root, u.rel, isDir = false)
+
+proc prepareFolderIn*(root, rel: string; mode: ClashMode): FolderStart =
+  ## A dropped folder: an existing folder of that name is merged into (its
+  ## files are asked about one by one), a missing one is created. A file of
+  ## that name is a clash (`cmAsk`), refused (`cmReplace`, `ExistsError`), or
+  ## avoided with the next free name (`cmKeepBoth`).
+  var rel = checkCopyTarget(root, rel)
+  var path = resolveEntry(root, rel, "copy over")
+  case kindAt(path)
+  of "folder": discard
+  of "file":
+    case mode
+    of cmAsk: return FolderStart(clash: "file")
+    of cmReplace: raise newException(ExistsError, rel & " is a file; it can't be replaced by a folder")
+    of cmKeepBoth:
+      path = freePath(path, isDir = true)
+      rel = rel.withName(path.extractFilename)
+      createDir(path)
+  else:
+    makeParents(path, rel)
+    createDir(path)
+  FolderStart(entry: newEntry(root, rel, isDir = true))
