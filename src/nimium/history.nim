@@ -24,6 +24,13 @@
 ##   (`aiTitle`) records; `entrypoint` on user records names the client
 ##   (`sdk-cli` is Nimium or another SDK host, `cli` a terminal).
 ##
+## Long chats load by size, not by event count: records range from about
+## 100 bytes to megabytes (a tool result with a whole file in it).
+## `loadTranscript` reads back from the end of the file (or from an event the
+## page already shows, for Load earlier) until it has about
+## `DefaultChunkBytes` of the transcript, so a chat opens at the same speed
+## whatever its length. The page (app.js) passes its own chunk size.
+##
 ## Everything here is pure: it takes the projects folder and the workspace
 ## path, so tests can point it at a temporary folder.
 
@@ -44,7 +51,7 @@ const
   MaxEncodedLen = 200     ## Claude Code cuts longer encoded folder names (plus a hash)
   MaxToolOutput = 2000    ## characters of a tool result sent to the page
   MaxTitle = 80
-  DefaultMaxEvents* = 1500
+  DefaultChunkBytes* = 3_000_000   ## transcript bytes per load (see loadTranscript)
 
 proc defaultProjectsDir*(): string =
   ## Where Claude Code keeps transcripts. Nimium starts claude without the
@@ -329,20 +336,75 @@ proc pageEvent(n: JsonNode): JsonNode =
       result = %*{"type": "system", "subtype": "compact_boundary", "uuid": uuid}
   else: discard
 
-proc loadTranscript*(path: string; maxEvents = DefaultMaxEvents): JsonNode =
-  ## `{"events": [...], "omitted": n}`: the records on the conversation's
-  ## current branch, oldest first, as page events; `omitted` counts earlier
-  ## ones left out to stay within `maxEvents`.
+iterator linesBackward(f: File; endPos: int64): tuple[at: int64; line: string] =
+  ## The lines of `f` that start before `endPos`, newest first, with the byte
+  ## offset each starts at. The last line need not end with a newline (a
+  ## record still being written then fails to parse and is skipped).
+  const Block = 1024 * 1024
+  var pos = endPos
+  var tail = ""     # the start of `data` past the last newline handled
+  while pos > 0:
+    let n = int(min(pos, Block.int64))
+    pos -= n
+    var data = newString(n)
+    f.setFilePos(pos)
+    if readBuffer(f, addr data[0], n) != n: break
+    data.add tail
+    var stop = data.len   # the line being cut out ends here
+    var i = data.len - 1
+    while i >= 0:
+      if data[i] == '\n':
+        if stop > i + 1: yield (pos + i + 1, data[i + 1 ..< stop])
+        stop = i
+      dec i
+    tail = data[0 ..< stop]
+  if tail.len > 0 and pos == 0: yield (0'i64, tail)
+
+proc linkOf(n: JsonNode): string =
+  ## The record before `n` on its branch (`logicalParentUuid` across a compaction).
+  result = n{"parentUuid"}.getStr
+  if result.len == 0: result = n{"logicalParentUuid"}.getStr
+
+proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): JsonNode =
+  ## `{"events": [...], "at": [...], "rest": n, "total": n}`: the records
+  ## on the conversation's current branch as page events, oldest first, read
+  ## back from the end of the transcript (or from the record `before`, left
+  ## out) until they span about `maxBytes` of it (`maxBytes <= 0`: all).
+  ## `at` is each event's byte offset in the file, `rest` the bytes before
+  ## the first event that may hold more of the branch (0: none), `total`
+  ## the file's size.
   ##
   ## The current branch is found by walking `parentUuid` back from the last
   ## main-chain message (and across compactions through
   ## `logicalParentUuid`), so abandoned branches (rewinds, edits) are left
-  ## out. Records whose chain cannot be followed are kept in file order.
-  var parent = initTable[string, string]()   # every record with a uuid
-  var kept: seq[JsonNode]                    # user / assistant / system records
-  var leaf = ""
-  for line in lines(path):
+  ## out. A parent is always written before its child, so one pass from the
+  ## end finds the branch. When a link leads to no record in the file, the
+  ## records before the last one found are shown in file order.
+  let total = getFileSize(path)
+  var f = open(path)
+  defer: f.close()
+  var events: seq[JsonNode]          # newest first
+  var offsets: seq[int64]
+  var skipped: seq[(int64, JsonNode)]  # main-chain records off the branch, newest first
+  var want = ""                      # the next record on the branch
+  var started = false                # the branch's newest record is found
+  var endPos = total
+  var rest = 0'i64
+  var lookingFor = before
+  for (at, line) in linesBackward(f, total):
     if line.len < 2 or line[0] != '{' or "\"uuid\":\"" notin line: continue
+    if lookingFor.len > 0:
+      if ("\"uuid\":\"" & lookingFor & "\"") notin line: continue
+      var n: JsonNode
+      try: n = parseJson(line)
+      except CatchableError: continue
+      if n{"uuid"}.getStr != lookingFor: continue
+      lookingFor = ""
+      want = linkOf(n)
+      started = true
+      endPos = at
+      if want.len == 0: break       # the branch's first record: nothing before it
+      continue
     if line.startsWith("{\"type\":\"api-request") or
         line.startsWith("{\"type\":\"file-history"): continue
     var n: JsonNode
@@ -350,29 +412,37 @@ proc loadTranscript*(path: string; maxEvents = DefaultMaxEvents): JsonNode =
     except CatchableError: continue
     let uuid = n{"uuid"}.getStr
     if uuid.len == 0: continue
-    var p = n{"parentUuid"}.getStr
-    if p.len == 0: p = n{"logicalParentUuid"}.getStr
-    parent[uuid] = p
     let kind = n{"type"}.getStr
-    if kind in ["user", "assistant", "system"] and not n{"isSidechain"}.getBool:
-      kept.add n
-      if kind != "system": leaf = uuid
-  var onBranch = initHashSet[string]()
-  var cur = leaf
-  while cur.len > 0 and not onBranch.containsOrIncl(cur):
-    if cur notin parent:   # a link to a record we don't have: show everything
-      onBranch.clear()
-      break
-    cur = parent[cur]
-  var events = newJArray()
-  for n in kept:
-    if onBranch.len > 0 and n{"uuid"}.getStr notin onBranch: continue
-    let ev = pageEvent(n)
-    if not ev.isNil: events.add ev
-  var omitted = 0
-  if events.len > maxEvents:
-    omitted = events.len - maxEvents
-    var tail = newJArray()
-    for i in omitted ..< events.len: tail.add events[i]
-    events = tail
-  %*{"events": events, "omitted": omitted}
+    let mainChain = kind in ["user", "assistant", "system"] and not n{"isSidechain"}.getBool
+    let onBranch = if started: uuid == want
+                   else: mainChain and kind != "system"   # the newest message
+    if not onBranch:
+      if started and mainChain: skipped.add (at, n)
+      continue
+    started = true
+    want = linkOf(n)
+    skipped.setLen(0)                # newer than this record: abandoned branches
+    if mainChain:
+      let ev = pageEvent(n)
+      if not ev.isNil:
+        events.add ev
+        offsets.add at
+        if maxBytes > 0 and endPos - at >= maxBytes and want.len > 0:
+          rest = at
+          break
+    if want.len == 0: break
+  if lookingFor.len > 0:
+    raise newException(HistoryError, "message not in the transcript: " & lookingFor)
+  if rest == 0 and want.len > 0:
+    # The branch leads to a record that isn't in the file: show what's before.
+    for (at, n) in skipped:
+      let ev = pageEvent(n)
+      if not ev.isNil:
+        events.add ev
+        offsets.add at
+  var evs = newJArray()
+  var ats = newJArray()
+  for i in countdown(events.high, 0):
+    evs.add events[i]
+    ats.add %offsets[i]
+  %*{"events": evs, "at": ats, "rest": rest, "total": total}

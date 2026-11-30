@@ -127,6 +127,11 @@ Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
 - `user` / `assistant` records have the same `message` shape as the live
   `user` / `assistant` events (one assistant record per content block) **and
   the same `uuid`**, so live events and transcript records can be matched.
+- A text block being streamed is not in the transcript yet: its `assistant`
+  record is written once the block is complete (seen 2026-11-30 on 2.1.330:
+  a chat rebuilt from the transcript mid-reply had the prompt but not the
+  reply so far). Nimium keeps the streamed text itself (`streamText` in
+  `app.js`).
 - The conversation is a tree (`uuid` / `parentUuid`). Compaction adds a
   `system` / `compact_boundary` record with `parentUuid: null` and
   `logicalParentUuid`. Skip records with `isSidechain` or `isMeta`.

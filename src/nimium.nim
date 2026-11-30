@@ -438,12 +438,13 @@ proc chatHistory(): seq[ChatSummary] {.expose.} =
   ## including ones started outside nimium.
   listChats(defaultProjectsDir(), root())
 
-proc chatTranscript(sessionId: string): JsonNode {.expose.} =
-  ## `{"events": [...], "omitted": n}` for an earlier chat, or `{"events": []}`
-  ## when it has no transcript (yet).
+proc chatTranscript(sessionId, before: string; maxBytes: int): JsonNode {.expose.} =
+  ## About `maxBytes` of a chat's transcript (0: all of it) as page events,
+  ## read back from its end or from the event `before` (see
+  ## `loadTranscript`), or no events when it has no transcript (yet).
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
-  if path.len == 0: %*{"events": [], "omitted": 0}
-  else: loadTranscript(path)
+  if path.len == 0: %*{"events": [], "at": [], "rest": 0, "total": 0}
+  else: loadTranscript(path, before, maxBytes)
 
 # --- app -----------------------------------------------------------------------------
 

@@ -625,6 +625,21 @@ button.icon svg {
 .note { font-size: 12px; color: var(--muted); text-align: center; }
 .note.error { color: var(--error); }
 
+/* Long chats: Load earlier / Load all at the top of the log (app.js). */
+.chat-earlier { display: flex; justify-content: center; gap: 8px; }
+.chat-earlier button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.chat-earlier button:hover:not(:disabled) { color: inherit; border-color: var(--muted); }
+.chat-earlier button:disabled { opacity: 0.5; cursor: default; }
+
 .tool {
   border: 1px solid var(--border);
   border-left: 3px solid var(--tool);

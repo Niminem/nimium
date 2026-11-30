@@ -28,6 +28,21 @@
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
 //
+// Memory (see docs/memory.md). Only the active chat has its messages on the
+// page. `hide` empties the log of the others; they keep handling every live
+// event (edits reported to the editor, approvals, busy state, the text being
+// streamed) without drawing it, and `rebuild` draws the log again from the
+// transcript when the chat is shown, the same way a reload does. What the
+// transcript lacks comes from elsewhere: approvals from
+// `claudeSessionState`, the reply being streamed from `streamText`, notes
+// made while hidden from `lateNotes`, and the last few live events from
+// `recent` (in case the transcript lags behind the stream).
+// Long chats load by size: the last `CHUNK_BYTES` of the transcript, then
+// "Load earlier" / "Load all" at the top (asking first above
+// `CONFIRM_ALL_BYTES`). A live chat drops its oldest messages as new ones
+// pass `dropAbove`; Load earlier brings them back. Sizes are transcript
+// bytes: live events count their stream-json line.
+//
 // Claude Code not usable. `claudeBanner` shows, above the chats, what's
 // wrong and the fix: not installed (install guide) or not signed in
 // (`claude auth login`). `neel.claudeAvailability` (`claude --version`,
@@ -83,6 +98,15 @@ function insideRel(p) {
 function relPath(p) {
   if (typeof p !== "string") return "";
   return insideRel(p) ?? p;
+}
+
+// Long chats (see "earlier messages").
+const CHUNK_BYTES = 3_000_000;         // transcript bytes per load
+const CONFIRM_ALL_BYTES = 50_000_000;  // Load all asks first above this
+const RECENT_EVENTS = 20;              // live events kept for a rebuild
+
+function sizeText(n) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
 }
 
 const filePathOf = (input) => input?.file_path ?? input?.notebook_path;
@@ -142,8 +166,23 @@ class Chat {
     this.quietExit = false;       // Nimium stopped the process itself: no "exited" note
     this.replaying = false;       // handling transcript events, not live ones
     this.loading = false;         // a transcript is loading: live events wait in `queue`
-    this.queue = [];
+    this.queue = [];              // [event, size] pairs
     this.ready = Promise.resolve();  // settles once the transcript is shown
+    this.shown = true;            // the log is drawn (false while hidden: see hide)
+    this.gen = 0;                 // bumped by hide: a transcript that arrives later isn't drawn
+    this.target = null;           // where `append` puts nodes while earlier messages are drawn
+    this.entries = [];            // shown events, oldest first: {uuid, size, at, node}
+    this.newEntries = null;       // collects them while earlier messages are drawn
+    this.current = null;          // the entry being handled
+    this.loadedBytes = 0;         // the entries' sizes added up
+    this.dropAbove = 2 * CHUNK_BYTES;  // a live chat drops its oldest entries past this
+    this.rest = 0;                // transcript bytes before the first entry that may hold more
+    this.earlierBar = null;
+    this.loadingEarlier = false;
+    this.streamText = "";         // the text block being streamed, drawn or not
+    this.streamOpen = false;
+    this.recent = [];             // the last live user/assistant events
+    this.lateNotes = [];          // notes made while hidden
     this.buildDom();
   }
 
@@ -181,6 +220,8 @@ class Chat {
   }
 
   append(node) {
+    if (this.current && !this.current.node) this.current.node = node;
+    if (this.target) return this.target.appendChild(node);
     if (this.replaying) return this.log.appendChild(node);
     const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 60;
     this.log.append(node);
@@ -188,8 +229,12 @@ class Chat {
     return node;
   }
 
-  note(text, isError = false) {
-    return this.append(el("div", isError ? "note error" : "note", text));
+  // `late`: a note the transcript won't have, kept while the chat is hidden.
+  note(text, isError = false, late = true) {
+    const node = el("div", isError ? "note error" : "note", text);
+    if (this.shown) return this.append(node);
+    if (late) this.lateNotes = [...this.lateNotes.slice(-19), node];
+    return node;
   }
 
   setStatus(text) { this.statusEl.textContent = text; }
@@ -208,11 +253,20 @@ class Chat {
   // Shows the transcript (when there is one) and puts back what a reloaded
   // page lost: a turn in progress and approvals still waiting. `live`: the
   // session is running in this Nimium process. `past`: the history entry it
-  // was opened from, if any.
+  // was opened from, if any. A hidden chat only gets its state back; its
+  // log is drawn when it is shown (`rebuild`). Restores run one at a time.
   restore(live, past = null) {
-    this.running = live;
     this.loading = true;
-    this.ready = (async () => {
+    const run = () => this.restoreNow(live, past);
+    this.ready = this.ready.then(run, run);
+    return this.ready;
+  }
+
+  async restoreNow(live, past) {
+    this.loading = true;
+    const drawing = this.shown;
+    if (drawing) this.clearLog();
+    try {
       let state = null;
       if (live) {
         try { state = await neel.claudeSessionState(this.id); } catch (_) { /* ended meanwhile */ }
@@ -220,44 +274,183 @@ class Chat {
         this.pending = state?.openTurns ?? 0;
         this.refresh();
       }
-      if (this.resumable) await this.loadTranscript();
+      if (drawing && this.resumable) await this.loadTranscript();
       if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
                   "If it is still open there, continuing here makes both write to the same conversation.", true);
       }
+      if (drawing && this.shown) {
+        // Live events the transcript may not have yet, then notes made while hidden.
+        this.replaying = true;
+        try { for (const ev of this.recent) this.handle(ev); } finally { this.replaying = false; }
+        for (const node of this.lateNotes) this.append(node);
+        this.lateNotes = [];
+        if (this.streamOpen) this.streamingEl = this.append(el("div", "msg assistant streaming", this.streamText));
+        this.openTextBlocks = this.streamOpen ? 1 : 0;
+      }
       for (const line of state?.pending ?? []) {
         try { this.handle(JSON.parse(line)); } catch (_) { /* not JSON */ }
       }
+    } finally {
       this.loading = false;
       const queued = this.queue;
       this.queue = [];
-      for (const ev of queued) this.handle(ev);
+      for (const [ev, size] of queued) this.handle(ev, size);
       if (!this.pending) this.setStatus(this.running ? "ready" : "");
       this.refresh();
-      this.log.scrollTop = this.log.scrollHeight;
-    })();
-    return this.ready;
+      if (this.shown) this.log.scrollTop = this.log.scrollHeight;
+    }
+  }
+
+  // Empties the log of a chat that isn't active (see the header). A chat
+  // with nothing on disk yet keeps its log.
+  hide() {
+    if (!this.shown || !this.resumable) return;
+    this.shown = false;
+    this.gen++;
+    this.clearLog();
+    this.lateNotes = [];
+  }
+
+  // Draws a hidden chat's log again (see the header).
+  rebuild() {
+    if (this.shown) return this.ready;
+    this.shown = true;
+    return this.restore(this.running);
+  }
+
+  clearLog() {
+    this.log.replaceChildren();
+    this.seen.clear();
+    this.tools.clear();
+    this.streamingEl = null;
+    this.entries = [];
+    this.loadedBytes = 0;
+    this.dropAbove = 2 * CHUNK_BYTES;
+    this.rest = 0;
+    this.earlierBar = null;
   }
 
   async loadTranscript() {
+    const gen = this.gen;
     const loading = this.note("Loading earlier messages…");
     let data;
     try {
-      data = await neel.chatTranscript(this.id);
+      data = await neel.chatTranscript(this.id, "", CHUNK_BYTES);
     } catch (e) {
       loading.remove();
-      this.note(`Could not load earlier messages: ${e.message}`, true);
+      if (gen === this.gen) this.note(`Could not load earlier messages: ${e.message}`, true, false);
       return;
     }
     loading.remove();
+    if (gen !== this.gen) return;   // hidden meanwhile
+    this.replay(data, data.total);
+    this.rest = data.rest;
+    this.showEarlierBar();
+    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.", false, false);
+  }
+
+  // Handles transcript events; `end`: where the last one's bytes end.
+  replay(data, end) {
     this.replaying = true;
     try {
-      if (data.omitted > 0) this.note(`${data.omitted} earlier messages aren't shown.`);
-      for (const ev of data.events) this.handle(ev);
+      data.events.forEach((ev, i) => {
+        const at = data.at[i];
+        this.handle(ev, (data.at[i + 1] ?? end) - at, at);
+      });
     } finally {
       this.replaying = false;
     }
-    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.");
+  }
+
+  // The bar at the top of a long chat: Load earlier, Load all.
+  showEarlierBar() {
+    if (this.rest <= 0) {
+      this.earlierBar?.remove();
+      this.earlierBar = null;
+      return;
+    }
+    if (!this.earlierBar) {
+      const bar = el("div", "chat-earlier");
+      const more = el("button", "chat-earlier-more");
+      const all = el("button", "chat-earlier-all");
+      more.type = all.type = "button";
+      more.addEventListener("click", () => this.loadEarlier(false));
+      all.addEventListener("click", () => this.loadEarlier(true));
+      bar.append(more, all);
+      this.earlierBar = bar;
+    }
+    const [more, all] = this.earlierBar.children;
+    more.textContent = `Load earlier (${sizeText(Math.min(CHUNK_BYTES, this.rest))})`;
+    all.textContent = `Load all (${sizeText(this.rest)})`;
+    all.hidden = this.rest <= CHUNK_BYTES;
+    if (this.log.firstChild !== this.earlierBar) this.log.prepend(this.earlierBar);
+  }
+
+  async loadEarlier(all) {
+    const first = this.entries[0];
+    if (this.loadingEarlier || !first) return;
+    if (all && this.rest > CONFIRM_ALL_BYTES &&
+        !confirm(`Load all earlier messages of this chat? That is ${sizeText(this.rest)} of transcript, ` +
+                 "which can make the page slow.")) return;
+    const gen = this.gen;
+    const buttons = [...this.earlierBar.children];
+    this.loadingEarlier = true;
+    for (const b of buttons) b.disabled = true;
+    let data;
+    try {
+      data = await neel.chatTranscript(this.id, first.uuid, all ? 0 : CHUNK_BYTES);
+    } catch (e) {
+      if (gen === this.gen) window.nimiumEditor?.notice(`Could not load earlier messages: ${e.message}`, true);
+      return;
+    } finally {
+      this.loadingEarlier = false;
+      for (const b of buttons) b.disabled = false;
+    }
+    if (gen !== this.gen) return;
+    const frag = document.createDocumentFragment();
+    this.target = frag;
+    this.newEntries = [];
+    try {
+      this.replay(data, first.at >= 0 ? first.at : Math.max(this.rest, data.at.at(-1) ?? 0));
+    } finally {
+      this.target = null;
+    }
+    this.entries = this.newEntries.concat(this.entries);
+    this.newEntries = null;
+    const fromBottom = this.log.scrollHeight - this.log.scrollTop;
+    this.earlierBar.after(frag);
+    this.log.scrollTop = this.log.scrollHeight - fromBottom;
+    this.rest = data.rest;
+    this.dropAbove = Math.max(this.dropAbove, this.loadedBytes + CHUNK_BYTES);
+    this.showEarlierBar();
+  }
+
+  // A live chat past `dropAbove`: drops its oldest entries down to
+  // `dropAbove - CHUNK_BYTES`, keeping the view where it is.
+  dropOldest() {
+    const keep = this.dropAbove - CHUNK_BYTES;
+    let i = 0, bytes = this.loadedBytes, dropped = 0;
+    while (i < this.entries.length - 1 && (bytes > keep || !this.entries[i].node)) {
+      bytes -= this.entries[i].size;
+      dropped += this.entries[i].size;
+      i++;
+    }
+    const first = this.entries[i];
+    if (i === 0 || !first.node?.isConnected) return;
+    const fromBottom = this.log.scrollHeight - this.log.scrollTop;
+    let n = this.earlierBar ? this.earlierBar.nextSibling : this.log.firstChild;
+    while (n && n !== first.node) {
+      const next = n.nextSibling;
+      n.remove();
+      n = next;
+    }
+    this.log.scrollTop = this.log.scrollHeight - fromBottom;
+    for (const e of this.entries.splice(0, i)) this.seen.delete(e.uuid);   // Load earlier draws them again
+    this.loadedBytes = bytes;
+    this.rest = first.at >= 0 ? first.at : this.rest + dropped;
+    for (const [id, card] of this.tools) if (!card.isConnected) this.tools.delete(id);
+    this.showEarlierBar();
   }
 
   // --- actions -----------------------------------------------------------------
@@ -310,20 +503,36 @@ class Chat {
 
   // --- events ------------------------------------------------------------------
 
-  handle(ev) {
+  // `size`: the event's bytes in the transcript (or its stream-json line),
+  // `at`: its offset in the transcript when it comes from there.
+  handle(ev, size = 0, at = -1) {
     if (ev.uuid && (ev.type === "user" || ev.type === "assistant")) {
       if (this.seen.has(ev.uuid)) return;
       this.seen.add(ev.uuid);
+      if (!this.replaying) this.recent = [...this.recent.slice(1 - RECENT_EVENTS), ev];
     }
-    switch (ev.type) {
-      case "nimium": return this.onNimium(ev);
-      case "system": return this.onSystem(ev);
-      case "stream_event": return this.onStream(ev);
-      case "assistant": return this.onAssistant(ev);
-      case "user": return this.onUser(ev);
-      case "control_request": return this.onControlRequest(ev);
-      case "result": return this.onResult(ev);
-      default: return;  // rate_limit_event, control_response, ...
+    // Every transcript event and live message is an entry (Load earlier
+    // starts from the first one); other live events (system, results) are
+    // not in the transcript.
+    if (this.shown && ev.uuid && (this.replaying || ev.type === "user" || ev.type === "assistant")) {
+      this.current = { uuid: ev.uuid, size, at, node: null };
+      (this.newEntries ?? this.entries).push(this.current);
+      this.loadedBytes += size;
+    }
+    try {
+      switch (ev.type) {
+        case "nimium": return this.onNimium(ev);
+        case "system": return this.onSystem(ev);
+        case "stream_event": return this.onStream(ev);
+        case "assistant": return this.onAssistant(ev);
+        case "user": return this.onUser(ev);
+        case "control_request": return this.onControlRequest(ev);
+        case "result": return this.onResult(ev);
+        default: return;  // rate_limit_event, control_response, ...
+      }
+    } finally {
+      this.current = null;
+      if (!this.replaying && !this.loading && this.shown && this.loadedBytes > this.dropAbove) this.dropOldest();
     }
   }
 
@@ -348,7 +557,7 @@ class Chat {
   }
 
   onSystem(ev) {
-    if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.");
+    if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, false);
     else if (ev.subtype === "init") this.setStatus(ev.model || "");
     else if (ev.subtype === "status" && ev.status === "requesting") this.setStatus("working…");
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
@@ -359,18 +568,25 @@ class Chat {
     const e = ev.event;
     if (e.type === "content_block_start" && e.content_block?.type === "text") {
       this.endStreaming();
-      this.streamingEl = this.append(el("div", "msg assistant streaming", e.content_block.text || ""));
+      this.streamOpen = true;
+      this.streamText = e.content_block.text || "";
+      if (this.shown) this.streamingEl = this.append(el("div", "msg assistant streaming", this.streamText));
       this.openTextBlocks++;
       this.setStatus("writing…");
-    } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && this.streamingEl) {
-      this.streamingEl.textContent += e.delta.text;
-      this.log.scrollTop = this.log.scrollHeight;
+    } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && this.streamOpen) {
+      this.streamText += e.delta.text;
+      if (this.streamingEl) {
+        this.streamingEl.textContent += e.delta.text;
+        this.log.scrollTop = this.log.scrollHeight;
+      }
     } else if (e.type === "content_block_stop") {
       this.endStreaming();
     }
   }
 
   endStreaming() {
+    this.streamOpen = false;
+    this.streamText = "";
     this.streamingEl?.classList.remove("streaming");
     this.streamingEl = null;
   }
@@ -378,7 +594,7 @@ class Chat {
   onAssistant(ev) {
     if (ev.error === "authentication_failed") {
       // Claude's own text says "Please run /login", which Nimium has no use for.
-      this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true);
+      this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true, false);
       if (!this.replaying) {
         this.authFailed = true;
         claudeBanner.show("signedOut");
@@ -386,24 +602,25 @@ class Chat {
       return;
     }
     if (ev.error) {
-      this.note(`${textOf(ev.message?.content) || ev.error}`, true);
+      this.note(`${textOf(ev.message?.content) || ev.error}`, true, false);
       return;
     }
     for (const block of ev.message?.content ?? []) {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
-        if (this.openTextBlocks > 0) this.openTextBlocks--;
-        else if (block.text) this.append(el("div", "msg assistant", block.text));
+        if (this.openTextBlocks > 0 && !this.replaying) this.openTextBlocks--;
+        else if (block.text && this.shown) this.append(el("div", "msg assistant", block.text));
       } else if (block.type === "tool_use") {
-        const card = el("div", "tool");
-        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input));
-        this.tools.set(block.id, card);
+        if (!this.replaying) this.setStatus(`running ${block.name}…`);
         const path = filePathOf(block.input);
         if (EDIT_TOOLS.has(block.name) && typeof path === "string" && !this.replaying) {
           this.edits.set(block.id, path);
         }
+        if (!this.shown) continue;
+        const card = el("div", "tool");
+        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input));
+        this.tools.set(block.id, card);
         this.append(card);
-        if (!this.replaying) this.setStatus(`running ${block.name}…`);
       }
     }
   }
@@ -414,7 +631,7 @@ class Chat {
     for (const block of content) {
       if (block.type === "prompt") {
         // Only in transcripts: live prompts are shown when they are sent.
-        this.append(el("div", "msg user", block.text));
+        if (this.shown) this.append(el("div", "msg user", block.text));
       } else if (block.type === "tool_result") {
         const path = this.edits.get(block.tool_use_id);
         this.edits.delete(block.tool_use_id);
@@ -427,7 +644,7 @@ class Chat {
         if (block.is_error) card.append(el("pre", "output", textOf(block.content).slice(0, 2000)));
       } else if (block.type === "text" && block.text.startsWith("[Request interrupted")) {
         this.endStreaming();
-        this.note("Stopped.");
+        this.note("Stopped.", false, false);
       }
     }
   }
@@ -438,6 +655,9 @@ class Chat {
     // After a reload a request can come both live and from `claudeSessionState`.
     if (this.seen.has(ev.request_id)) return;
     this.seen.add(ev.request_id);
+    this.setStatus("waiting for approval");
+    document.dispatchEvent(new CustomEvent("nimium:approval-waiting", { detail: { sessionId: this.id } }));
+    if (!this.shown) return;   // drawn by `rebuild`, from claudeSessionState
     const card = el("div", "approval");
     const q = el("p", "question");
     q.append("Claude wants to use ", el("strong", "", req.display_name || req.tool_name));
@@ -455,8 +675,6 @@ class Chat {
     actions.append(allow, deny);
     card.append(actions);
     this.append(card);
-    this.setStatus("waiting for approval");
-    document.dispatchEvent(new CustomEvent("nimium:approval-waiting", { detail: { sessionId: this.id } }));
     if (chats.get(activeId) === this) allow.focus();
   }
 
@@ -666,7 +884,9 @@ function activate(id) {
     c.tab.classList.toggle("active", on);
     c.tab.setAttribute("aria-selected", String(on));
     c.pane.classList.toggle("active", on);
+    if (!on) c.hide();
   }
+  chats.get(id)?.rebuild();
   $("#empty").hidden = chats.size > 0;
   chats.get(id)?.input.focus();
   document.dispatchEvent(new CustomEvent("nimium:chat-activated", { detail: { sessionId: id } }));
@@ -705,8 +925,8 @@ neel.expose("claudeEvents", (sessionId, lines) => {
   for (const line of lines) {
     let ev;
     try { ev = JSON.parse(line); } catch (_) { continue; }
-    if (chat.loading) chat.queue.push(ev);
-    else chat.handle(ev);
+    if (chat.loading) chat.queue.push([ev, line.length]);
+    else chat.handle(ev, line.length);
   }
 });
 

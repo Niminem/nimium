@@ -122,19 +122,81 @@ suite "history":
     check res["is_error"].getBool
     check res["content"].getStr.len < 2100
     check evs.len == 7
-    check tr["omitted"].getInt == 0
+    check tr["rest"].getInt == 0
+    check tr["at"].len == 7
 
-  test "transcript: only the newest events beyond the limit":
+  test "transcript: by size, from the end, then earlier from an event":
     var recs: seq[JsonNode]
     var parent = ""
     for i in 1..10:
-      recs.add user("u" & $i, parent, "prompt " & $i)
+      recs.add user("u" & $i, parent, "prompt " & $i & " " & repeat("x", 100))
       parent = "u" & $i
     writeTranscript(projects / encodeCwd(ws), idA, recs)
-    let tr = loadTranscript(findTranscript(projects, ws, idA), maxEvents = 4)
-    check tr["omitted"].getInt == 6
-    check tr["events"].len == 4
-    check tr["events"][0]["message"]["content"][0]["text"].getStr == "prompt 7"
+    let path = findTranscript(projects, ws, idA)
+    let lineLen = rec(recs[0]).len + 1
+    let tr = loadTranscript(path, maxBytes = 3 * lineLen)
+    check tr["events"].len == 3
+    check tr["events"][0]["message"]["content"][0]["text"].getStr.startsWith("prompt 8 ")
+    check tr["total"].getInt == getFileSize(path)
+    let rest = tr["rest"].getInt
+    check rest > 0 and rest == tr["at"][0].getInt
+    # Load earlier: from the first event shown.
+    let more = loadTranscript(path, before = "u8", maxBytes = 3 * lineLen)
+    check more["events"].len == 3
+    check more["events"][2]["uuid"].getStr == "u7"
+    check more["events"][0]["uuid"].getStr == "u5"
+    # Load all: the rest, down to the first record.
+    let all = loadTranscript(path, before = "u5", maxBytes = 0)
+    check all["events"].len == 4
+    check all["events"][0]["uuid"].getStr == "u1"
+    check all["rest"].getInt == 0
+    check loadTranscript(path, before = "u1")["events"].len == 0
+    check loadTranscript(path)["events"].len == 10   # small: all of it
+    expect HistoryError:
+      discard loadTranscript(path, before = "nope")
+
+  test "transcript: abandoned branches across chunks, long lines, a half-written last line":
+    let big = repeat("y", 1_500_000)   # longer than the 1 MiB read blocks
+    writeTranscript(projects / encodeCwd(ws), idA, [
+      user("u1", "", "first"),
+      assistant("a1", "u1", %*[{"type": "text", "text": "answer " & big}]),
+      user("old", "a1", "abandoned"),
+      assistant("oldA", "old", %*[{"type": "text", "text": "abandoned answer"}]),
+      user("u2", "a1", "second"),
+      assistant("a2", "u2", %*[{"type": "text", "text": "answer two"}]),
+    ])
+    let path = findTranscript(projects, ws, idA)
+    var f = open(path, fmAppend)
+    f.write("{\"type\":\"user\",\"uuid\":\"half")   # still being written
+    f.close()
+    let tr = loadTranscript(path, maxBytes = 100)
+    check tr["events"].len == 1
+    check tr["events"][0]["uuid"].getStr == "a2"
+    var uuids: seq[string]
+    var before = "a2"
+    var answer = ""
+    while true:
+      let more = loadTranscript(path, before = before, maxBytes = 100)
+      for i in countdown(more["events"].len - 1, 0):
+        uuids.add more["events"][i]["uuid"].getStr
+        if more["events"][i]["uuid"].getStr == "a1":
+          answer = more["events"][i]["message"]["content"][0]["text"].getStr
+      if more["rest"].getInt == 0: break
+      before = more["events"][0]["uuid"].getStr
+    check uuids == @["u2", "a1", "u1"]
+    check answer.len == "answer ".len + big.len
+
+  test "transcript: a link to a missing record shows what's before it":
+    writeTranscript(projects / encodeCwd(ws), idA, [
+      user("u1", "", "first"),
+      user("old", "u1", "kept: the link below is broken"),
+      user("u2", "gone", "after the break"),
+    ])
+    let tr = loadTranscript(findTranscript(projects, ws, idA))
+    var uuids: seq[string]
+    for e in tr["events"]: uuids.add e["uuid"].getStr
+    check uuids == @["u1", "old", "u2"]
+    check tr["rest"].getInt == 0
 
   test "ids that are not session ids are refused":
     expect HistoryError:

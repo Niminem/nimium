@@ -204,6 +204,12 @@ including ones started outside Nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
 its earlier messages, and sending a message continues it.
 
+A long chat opens on its last 3 MB of transcript. **Load earlier** at the
+top brings the next 3 MB, and **Load all** the rest (it asks first above
+50 MB). Find in the chat searches only the messages that are loaded. Only
+the chat you're looking at keeps its messages on the page: the others keep
+working in the background and are drawn again when you switch to them.
+
 Ctrl+F (Cmd+F on macOS) while you're in a chat (after a click on its tab,
 its messages or its message box) opens a find bar at the top of that chat.
 It searches only that chat's messages and highlights the matches as you
