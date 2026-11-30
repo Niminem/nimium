@@ -60,6 +60,15 @@
         </div>
         <button class="icon refusal-close" title="Dismiss" aria-label="Dismiss">×</button>
       </div>
+      <div id="doc-room" role="alert" hidden>
+        <span class="refusal-icon" aria-hidden="true">!</span>
+        <div class="refusal-text">
+          <strong class="refusal-title"></strong>
+          <span class="refusal-msg"></span>
+          <ul class="room-list"></ul>
+        </div>
+        <button class="icon refusal-close" title="Don't open it" aria-label="Don't open it">×</button>
+      </div>
       <div id="doc-host">
         <div id="md-preview" hidden></div>
         <div id="img-view" hidden></div>
@@ -96,6 +105,7 @@
         <span id="sb-checking" class="muted" hidden></span>
         <span id="sb-path"></span>
         <span id="sb-info" class="muted"></span>
+        <span id="sb-memory" class="muted" hidden></span>
         <button id="sb-wrap" type="button" aria-pressed="false" title="Word wrap (Alt+Z)">Wrap</button>
       </footer>
     </section>

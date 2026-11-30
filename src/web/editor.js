@@ -7,7 +7,9 @@
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
 // relative to the workspace and refuse anything that leaves it. Text files
 // open up to 50 MB (`MAX_TEXT_SIZE`); saves over 8 MB go in chunks (see
-// "saving big files"). The tree can
+// "saving big files"). The open text tabs share a memory budget of about
+// 500 MB, estimated from their sizes; a file that doesn't fit waits in a
+// banner until tabs are closed (see "memory budget"). The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
 // Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
 // Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu
@@ -791,12 +793,116 @@ function showOpen(doc, focus, preview) {
   return doc;
 }
 
+// --- memory budget ---
+// Every open text tab keeps its whole file in the page, at about 3x the
+// file's size (measured 2026-11-30: V8 keeps each line as its own string,
+// at 2 bytes per character once the text has any non-ASCII character).
+// Chrome doesn't report a page's memory reliably, so the budget is that
+// estimate (`docCost`, from the text's length) over the open text tabs;
+// image tabs aren't counted. The status bar shows it from MEMORY_SHOWN on,
+// amber from MEMORY_AMBER. A file that would take it past MEMORY_BUDGET
+// doesn't open: a banner names it, with the biggest open tabs and a Close
+// button each (closing a tab with unsaved changes still asks), and the
+// file opens by itself once there is room; × gives up on it. Files under
+// ALWAYS_ROOM always open, and opening into the preview tab counts the
+// file it replaces as freed. Nothing is ever closed without the user.
+
+const MB = 1e6;
+const COST_PER_CHAR = 3;
+const MEMORY_SHOWN = 100 * MB;
+const MEMORY_AMBER = 400 * MB;
+const MEMORY_BUDGET = 500 * MB;
+const ALWAYS_ROOM = 1 * MB;
+
+const docCost = (doc) => (doc.image ? 0 : doc.currentState.doc.length * COST_PER_CHAR);
+const megabytes = (n) => `${Math.round(n / MB)} MB`;
+
+function memoryUsed() {
+  let n = 0;
+  for (const doc of docs.values()) n += docCost(doc);
+  return n;
+}
+
+// The estimate once a file costing `cost` opened, as the preview tab or not.
+function memoryWith(cost, preview) {
+  const freed = preview && previewTab && !previewTab.isDirty() ? docCost(previewTab) : 0;
+  return memoryUsed() - freed + cost;
+}
+
+let waiting = null;   // {name, cost, preview, open}: the file the banner holds
+
+// Whether a file may open now; if not, the banner holds it and calls
+// `open` once there is room. `size`: its size in bytes, or a function that
+// gets it (asked only when the budget is close enough to matter).
+async function haveRoom(name, preview, size, open) {
+  if (memoryUsed() + MAX_TEXT_SIZE * COST_PER_CHAR <= MEMORY_BUDGET) return true;   // anything fits
+  if (typeof size === "function") {
+    try { size = (await size()).size; } catch { return true; }   // the read says what's wrong
+  }
+  if (size < ALWAYS_ROOM) return true;
+  const cost = size * COST_PER_CHAR;
+  if (memoryWith(cost, preview) <= MEMORY_BUDGET) return true;
+  waiting = { name, cost, preview, open };
+  showRoom();
+  return false;
+}
+
+function showRoom() {
+  const room = $("#doc-room");
+  room.querySelector(".refusal-title").textContent = `Not enough room for ${baseName(waiting.name)}`;
+  room.querySelector(".refusal-msg").textContent =
+    `Opening it would bring the open files to about ${megabytes(memoryWith(waiting.cost, waiting.preview))} ` +
+    `(the limit is ${megabytes(MEMORY_BUDGET)}). Close some of these and it opens:`;
+  const big = [...docs.values()].filter((d) => docCost(d) >= ALWAYS_ROOM)
+    .sort((a, b) => docCost(b) - docCost(a)).slice(0, 5);
+  room.querySelector(".room-list").replaceChildren(...big.map((doc) => {
+    const close = el("button", "", "Close");
+    close.type = "button";
+    close.addEventListener("click", () => closeDoc(doc, false, false));
+    const li = el("li");
+    li.append(el("span", "room-name", baseName(doc.label) + (doc.isDirty() ? " •" : "")),
+              el("span", "room-size", megabytes(docCost(doc))), close);
+    li.title = doc.label;
+    return li;
+  }));
+  room.hidden = false;
+}
+
+function hideRoom() {
+  waiting = null;
+  $("#doc-room").hidden = true;
+}
+$("#doc-room .refusal-close").addEventListener("click", hideRoom);
+
+// After a tab closed: open the waiting file if it fits now.
+function roomChanged() {
+  if (!waiting) return;
+  if (memoryWith(waiting.cost, waiting.preview) > MEMORY_BUDGET) { showRoom(); return; }
+  const { open } = waiting;
+  hideRoom();
+  open();
+}
+
+function showMemory() {
+  const used = memoryUsed();
+  const sb = $("#sb-memory");
+  sb.hidden = used < MEMORY_SHOWN;
+  if (sb.hidden) return;
+  sb.textContent = `~${megabytes(used)} in tabs`;
+  sb.classList.toggle("amber", used >= MEMORY_AMBER);
+  sb.title = `Estimated memory of the open files (about ${COST_PER_CHAR}× their size). ` +
+    `Files stop opening at ${megabytes(MEMORY_BUDGET)}.`;
+}
+
 // Opens a workspace file, or shows its tab if it is open. `preview` (the
 // default): in the preview tab (see above); false: in a tab of its own.
 async function openFile(path, { focus = true, preview = true } = {}) {
   const open = docs.get(path);
   if (open) return showOpen(open, focus, preview);
   if (isRasterImage(path)) return openImage(path, focus, preview);
+  if (!await haveRoom(path, preview, () => neel.statFile(path), () => openFile(path, { focus, preview }))) {
+    return null;
+  }
   let file;
   try {
     file = await neel.readTextFile(path);
@@ -827,9 +933,12 @@ function closeDoc(doc, force = false, focus = true) {
     const next = docs.get(paths[i + 1]) ?? docs.get(paths[i - 1]) ?? null;
     activateDoc(next, focus);
   }
+  showMemory();
+  roomChanged();
 }
 
 function updateStatus() {
+  showMemory();
   if (!active || !view) {
     $("#sb-path").textContent = "";
     $("#sb-info").textContent = "";
@@ -972,6 +1081,8 @@ function goTo(doc, line, col, toCol, focus = true) {
 async function openExternal(file, display, line, col = 1, { preview = true } = {}) {
   let doc = docs.get(file);
   if (!doc) {
+    const retry = () => openExternal(file, display, line, col, { preview });
+    if (!await haveRoom(display, preview, () => neel.statExternalFile(file), retry)) return;
     let text;
     try {
       text = await neel.readExternalFile(file);
@@ -1308,16 +1419,19 @@ function openDropped(dt) {
       activateDoc(doc);
       return;
     }
-    let text;
-    try {
-      text = await readDroppedFile(file);
-    } catch (e) {
-      showRefusal(file.name, e.message);
-      return;
-    }
-    const doc = new Doc(key, text, { display: file.name, dropped: true, handle, file });
-    docs.set(key, doc);
-    activateDoc(doc);
+    const openText = async () => {
+      let text;
+      try {
+        text = await readDroppedFile(file);
+      } catch (e) {
+        showRefusal(file.name, e.message);
+        return;
+      }
+      const doc = new Doc(key, text, { display: file.name, dropped: true, handle, file });
+      docs.set(key, doc);
+      activateDoc(doc);
+    };
+    if (await haveRoom(file.name, false, file.size, openText)) await openText();
   })();
 }
 

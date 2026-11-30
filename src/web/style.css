@@ -249,7 +249,7 @@ button.icon svg {
   stroke-linejoin: round;
 }
 
-#doc-refusal {
+#doc-refusal, #doc-room {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -260,7 +260,20 @@ button.icon svg {
   border-radius: var(--radius);
   font-size: 14px;
 }
-#doc-refusal[hidden] { display: none; }
+#doc-refusal[hidden], #doc-room[hidden] { display: none; }
+
+/* Not enough room for a file (editor.js, "memory budget"): amber, with the
+   biggest open tabs and a Close button each. */
+#doc-room { background: #2a2518; border-color: var(--warning); }
+#doc-room .refusal-icon { background: var(--warning); }
+#doc-room .refusal-title { color: var(--warning); }
+.room-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.room-list li { display: flex; align-items: center; gap: 10px; }
+.room-name { font-family: var(--mono); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-size { color: var(--muted); font-size: 13px; margin-left: auto; white-space: nowrap; }
+.room-list button { padding: 2px 10px; font-size: 13px; }
+#sb-memory[hidden] { display: none; }
+#sb-memory.amber { color: var(--warning); }
 .refusal-icon {
   flex: none;
   display: grid;
