@@ -31,7 +31,7 @@
 ##   to line 1 of the checked file and a warning is dropped.
 ##
 ## Running. `checkIn` runs `nim check --hints:off` on the file, in the file's
-## folder. Each file has at most one check: starting one marks any older
+## folder; files over `MaxCheckedSize` are skipped. Each file has at most one check: starting one marks any older
 ## check of the same file as superseded, and the older one kills its
 ## process and returns "cancelled". The child is polled (`pipes`), so a
 ## check also gives up after `CheckTimeoutMs` and on `stopChecks`. `nim` is
@@ -44,6 +44,9 @@ import files, pipes, toolchain
 
 const
   CheckTimeoutMs* = 60_000
+  MaxCheckedSize* = 5 * 1024 * 1024
+    ## Bigger files are not checked ("skipped"): generated code or data, where
+    ## a check could take long (decided 2026-11-30).
   PollMs = 50
 
 type
@@ -67,7 +70,8 @@ type
 
   CheckResult* = object
     status*: string    ## "done", "cancelled" (a newer check of the file
-                       ## started), "timeout" or "error" (see `message`)
+                       ## started), "skipped" (over `MaxCheckedSize`),
+                       ## "timeout" or "error" (see `message`)
     exitCode*: int
     problems*: seq[Problem]
     message*: string
@@ -213,6 +217,9 @@ proc checkIn*(root, rel: string; nimPath = ""; timeoutMs = CheckTimeoutMs): Chec
     return CheckResult(status: "error", message: "only .nim files are checked: " & rel)
   if not fileExists(path):
     return CheckResult(status: "error", message: "no such file: " & rel)
+  if getFileSize(path) > MaxCheckedSize:
+    return CheckResult(status: "skipped", message: rel & " is over " &
+      $(MaxCheckedSize div (1024 * 1024)) & " MB; nim check skips files that big")
   let exe = if nimPath.len > 0: nimPath else: toolExe("nim")
   if exe.len == 0:
     return CheckResult(status: "error", message: "nim not found on PATH")

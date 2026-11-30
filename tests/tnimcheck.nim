@@ -140,6 +140,12 @@ suite "checkIn (runs nim)":
     check checkIn(ws, "notes.txt").status == "error"
     expect PathError: discard checkIn(ws, "../outside.nim")
 
+  test "files over MaxCheckedSize are skipped":
+    writeFile(ws / "huge.nim", repeat("echo 1\n", MaxCheckedSize div 7 + 1))
+    let r = checkIn(ws, "huge.nim")
+    check r.status == "skipped" and "huge.nim" in r.message
+    removeFile(ws / "huge.nim")
+
   test "timeout":
     let r = checkIn(ws, "slow.nim", timeoutMs = 1)
     check r.status == "timeout"

@@ -34,6 +34,10 @@
 ## a half file under the real name. `prepareFolderIn` does the same for a
 ## dropped folder, which merges into an existing one. Nothing is copied into
 ## the top-level `.git` or `.nimium`.
+##
+## Saves of big files use the same chunks (`beginSaveAt`, `finishSave`; see
+## "chunked saves" at the end): the temp file takes the place of the file,
+## keeping its permissions, or is written into it where that can't be done.
 
 import std/[os, strutils, algorithm, times, unicode]
 
@@ -43,8 +47,9 @@ else:
   import std/posix
 
 const
-  MaxTextFileSize* = 10 * 1024 * 1024
-    ## Larger files are refused by `readTextIn` (a windowed viewer comes later).
+  MaxTextFileSize* = 50 * 1024 * 1024
+    ## Larger files are refused by `readTextIn` (a windowed viewer comes
+    ## later). editor.js's `MAX_TEXT_SIZE` is the same limit.
   HiddenNames* = [".git", ".nimium"]
     ## Never listed by `listDirIn`.
   MaxImageSize* = 32 * 1024 * 1024
@@ -648,14 +653,20 @@ proc makeParents(path, rel: string) =
   except OSError as e:
     raise newException(IOError, "cannot create the folders for " & rel & " (" & e.msg & ")")
 
+proc checkUploadArgs(size: int64; tag: string) =
+  if tag.len notin 1 .. 64 or not tag.allCharsInSet(Letters + Digits):
+    raise newException(ValueError, "bad upload tag")
+  if size < 0: raise newException(ValueError, "negative size")
+
+proc partFor(target, tag: string): string =
+  target.parentDir / ("." & target.extractFilename & "." & tag & PartSuffix)
+
 proc beginUploadIn*(root, rel: string; size: int64; mode: ClashMode; tag: string): UploadStart =
   ## Starts copying a file of `size` bytes to `rel`, creating missing
   ## folders above it. With `cmAsk`, a taken name only fills `clash`.
   ## `cmReplace` refuses a folder (`ExistsError`). `tag` (letters and
   ## digits) makes the temp file's name unique.
-  if tag.len notin 1 .. 64 or not tag.allCharsInSet(Letters + Digits):
-    raise newException(ValueError, "bad upload tag")
-  if size < 0: raise newException(ValueError, "negative size")
+  checkUploadArgs(size, tag)
   var rel = checkCopyTarget(root, rel)
   var path = resolveEntry(root, rel, "copy over")
   let clash = kindAt(path)
@@ -669,7 +680,7 @@ proc beginUploadIn*(root, rel: string; size: int64; mode: ClashMode; tag: string
       path = freePath(path, isDir = false)
       rel = rel.withName(path.extractFilename)
   makeParents(path, rel)
-  let part = path.parentDir / ("." & path.extractFilename & "." & tag & PartSuffix)
+  let part = partFor(path, tag)
   createNew(part, rel)
   UploadStart(upload: Upload(rel: rel, target: path, part: part, mode: mode, size: size))
 
@@ -747,3 +758,110 @@ proc prepareFolderIn*(root, rel: string; mode: ClashMode): FolderStart =
     makeParents(path, rel)
     createDir(path)
   FolderStart(entry: newEntry(root, rel, isDir = true))
+
+# --- chunked saves ------------------------------------------------------------
+# Saves of big text files (the page decides: over 8 MB, editor.js "saving big
+# files") reuse the upload machinery: `beginSaveAt` makes the hidden temp file
+# next to the file, the chunks arrive through `appendUpload`, and
+# `finishSave` puts the result in place of the file. Raw bytes skip the JSON
+# step of `writeTextAt`, and a save cut off midway leaves the file as it was.
+#
+# Putting a new file in place of the old one is not the same as writing into
+# it, so `finishSave` keeps what it can and otherwise writes into the file
+# as `writeTextAt` does:
+# - Windows: `ReplaceFileW`, which keeps the old file's attributes, ACL,
+#   creation time and alternate streams. It fails when another program has
+#   the file open without sharing delete (where writing into it may work).
+# - macOS / Linux: the old file's mode bits (an execute bit) are copied to
+#   the temp file before a rename(2) over it. A file owned by another user
+#   is written into, since a rename would make it ours.
+# - A file with more than one hard link is written into: a rename would
+#   split it from its other names.
+# - In a folder that can't take a new file, the temp file goes to the temp
+#   folder and is written into the file.
+# A symlink is followed: the temp file goes next to the file it points to.
+
+proc beginSaveAt*(path: string; size: int64; tag: string; label = path): Upload =
+  ## Starts a chunked save of `size` bytes (a BOM included: the page sends
+  ## the file's bytes as they go to disk) over the text file at `path`,
+  ## absolute and already vetted by the caller (`resolveInside`, or a file
+  ## nimsuggest pointed to). The file may be missing: the save creates it,
+  ## as `writeTextAt` would. `label` names it in errors.
+  checkUploadArgs(size, tag)
+  if dirExists(path): raise newException(IOError, "is a folder: " & label)
+  if not dirExists(path.parentDir):
+    raise newException(IOError, "folder does not exist for: " & label)
+  let target = if fileExists(path): realPath(path) else: path
+  var part = partFor(target, tag)
+  try:
+    createNew(part, label)
+  except OSError:
+    # A folder we may not add files to (the file itself may still be
+    # writable): the temp file goes to the temp folder, and `finishSave`
+    # writes into the file.
+    part = getTempDir() / ("nimium-save-" & tag & PartSuffix)
+    createNew(part, label)
+  Upload(rel: label, target: target, part: part, mode: cmReplace, size: size)
+
+proc writeInto(src, dst, label: string) =
+  ## Copies `src` into the existing `dst`, truncating it first.
+  var a, b: File
+  if not open(a, src, fmRead): raise newException(IOError, "cannot read the saved copy of " & label)
+  try:
+    if not open(b, dst, fmWrite): raise newException(IOError, "cannot write " & label)
+    try:
+      var buf = newString(1 shl 20)
+      while true:
+        let n = readBuffer(a, addr buf[0], buf.len)
+        if n <= 0: break
+        if writeBuffer(b, addr buf[0], n) != n:
+          raise newException(IOError, "cannot write " & label & " (disk full?)")
+    finally:
+      close(b)
+  finally:
+    close(a)
+
+when defined(windows):
+  proc replaceFileW(replaced, replacement, backup: WideCString; flags: int32;
+                    exclude, reserved: pointer): int32
+    {.stdcall, dynlib: "kernel32", importc: "ReplaceFileW".}
+  const
+    REPLACEFILE_IGNORE_MERGE_ERRORS = 0x2'i32
+    REPLACEFILE_IGNORE_ACL_ERRORS = 0x4'i32
+
+proc swapIn(u: Upload): bool =
+  ## Puts the temp file in place of the existing target; false, having done
+  ## nothing, when it should be written into instead (see above).
+  when defined(windows):
+    if getFileInfo(u.target).linkCount > 1: return false
+    # Without a backup name, a failure after the old file was removed
+    # (ERROR_UNABLE_TO_MOVE_REPLACEMENT) leaves no file there: writing into
+    # it then creates it again.
+    replaceFileW(newWideCString(u.target), newWideCString(u.part), nil,
+                 REPLACEFILE_IGNORE_MERGE_ERRORS or REPLACEFILE_IGNORE_ACL_ERRORS,
+                 nil, nil) != 0
+  else:
+    var st: Stat
+    if stat(u.target.cstring, st) != 0: return false
+    if st.st_nlink > 1 or st.st_uid != getuid(): return false
+    if chmod(u.part.cstring, Mode(st.st_mode.int and 0o7777)) != 0: return false
+    try:
+      moveFile(u.part, u.target)  # rename(2) in the same folder
+      true
+    except OSError:
+      false
+
+proc finishSave*(u: var Upload): FileStat =
+  ## Puts the complete save in place of the file (see above) and returns
+  ## the file's new stat. The temp file stays for `cancelUpload` when this
+  ## raises.
+  if u.written != u.size:
+    raise newException(IOError, u.rel & " is incomplete: " & $u.written & " of " & $u.size & " bytes")
+  if dirExists(u.target): raise newException(IOError, "is a folder: " & u.rel)
+  if not fileExists(u.target):
+    moveFile(u.part, u.target)  # deleted meanwhile: the save creates it
+  elif not swapIn(u):
+    writeInto(u.part, u.target, u.rel)
+    removeFile(u.part)
+  u.part = ""
+  statAt(u.target)

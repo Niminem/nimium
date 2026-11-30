@@ -19,8 +19,9 @@
 ##
 ## Besides Neel's WebSocket calls (the `{.expose.}` procs below), two custom
 ## routes: `PUT /upload/<id>?offset=N`, the chunks of files dropped into the
-## tree from the OS (see "copies from the OS"; `maxBodySize` is set just
-## above the page's 8 MiB chunks), and `GET /workspace/<path>`, images for
+## tree from the OS (see "copies from the OS") and of big saves (see
+## "chunked saves"; `maxBodySize` is set just above the page's 8 MiB
+## chunks), and `GET /workspace/<path>`, images for
 ## the Markdown preview and the image tabs (`workspaceImage`).
 ##
 ## One Nimium per workspace (`nimium/instance`): a second launch on a folder
@@ -124,7 +125,7 @@ proc statFile(relPath: string): FileStat {.expose.} =
   statIn(root(), relPath)
 
 proc readTextFile(relPath: string): TextFile {.expose.} =
-  ## Refused with `TooLargeError` over 10 MB and `BinaryFileError` for
+  ## Refused with `TooLargeError` over 50 MB and `BinaryFileError` for
   ## binary or non-UTF-8 files; `PathError` for paths outside the workspace.
   readTextIn(root(), relPath)
 
@@ -183,6 +184,9 @@ type
   PendingUpload = object
     upload: Upload
     lastUsed: float
+    save: bool       ## a chunked save (`saveBegin`), not a copy
+    external: bool   ## ... of a file outside the workspace
+    path: string     ## ... as the page named it
 
 var
   uploadLock: Lock
@@ -207,41 +211,49 @@ proc dropIdleUploads() =
       try: cancelUpload(uploads[id].upload) except OSError: discard
       uploads.del id
 
+proc newUploadId(): string =
+  var bytes: array[16, byte]
+  if not urandom(bytes): raise newException(OSError, "no random source")
+  for b in bytes: result.add toHex(b.int, 2).toLowerAscii
+
+proc addUpload(id: string; pending: PendingUpload) =
+  withLock uploadLock:
+    dropIdleUploads()
+    {.cast(gcsafe).}:
+      uploads[id] = pending
+
 proc uploadBegin(relPath: string; size: int64; mode = ""): UploadReply {.expose.} =
   ## Starts copying a dropped file of `size` bytes to `relPath`. `mode`: ""
   ## reports a taken name in `clash` and writes nothing; "replace" or
   ## "keepBoth" (the server picks `foo (2).nim`).
-  var bytes: array[16, byte]
-  if not urandom(bytes): raise newException(OSError, "no random source")
-  var id = ""
-  for b in bytes: id.add toHex(b.int, 2).toLowerAscii
+  let id = newUploadId()
   let start = beginUploadIn(root(), relPath, size, clashMode(mode), id)
   if start.clash.len > 0: return UploadReply(clash: start.clash)
-  withLock uploadLock:
-    dropIdleUploads()
-    {.cast(gcsafe).}:
-      uploads[id] = PendingUpload(upload: start.upload, lastUsed: epochTime())
+  addUpload(id, PendingUpload(upload: start.upload, lastUsed: epochTime()))
   UploadReply(id: id, path: start.upload.rel)
 
-proc takeUpload(id: string): Upload =
+proc takeUpload(id: string): PendingUpload =
   withLock uploadLock:
     {.cast(gcsafe).}:
-      if id notin uploads: raise newException(IOError, "no such copy in progress")
-      result = uploads[id].upload
+      if id notin uploads: raise newException(IOError, "no such copy or save in progress")
+      result = uploads[id]
       uploads.del id
 
 proc uploadFinish(id: string): DirEntry {.expose.} =
   ## Renames the complete copy into place (see `finishUpload`). On an error
   ## the partial copy is removed.
-  var u = takeUpload(id)
+  let pending = takeUpload(id)
+  var u = pending.upload
   try:
+    if pending.save: raise newException(ValueError, "not a copy: " & id)
     result = finishUpload(root(), u)
   except CatchableError:
     try: cancelUpload(u) except OSError: discard
     raise
 
 proc uploadCancel(id: string) {.expose.} =
-  try: cancelUpload(takeUpload(id))
+  ## Drops a copy or a chunked save; the target is untouched.
+  try: cancelUpload(takeUpload(id).upload)
   except IOError: discard  # already gone
 
 proc copyFolder(relPath: string; mode = ""): UploadReply {.expose.} =
@@ -328,6 +340,43 @@ proc statExternalFile(path: string): FileStat {.expose.} =
 proc writeExternalFile(path, text: string; bom = false): FileStat {.expose.} =
   ## Only after the user unlocked the tab (the page asks first).
   writeTextAt(pointedTo(path), text, bom)
+
+# --- chunked saves (see nimium/files, "chunked saves") -------------------------------
+# Saves of big files (editor.js decides) send the file's bytes, BOM included,
+# through the copies' chunk route: `saveBegin`, `PUT /upload/<id>?offset=N`,
+# then `saveFinish` (or `uploadCancel`). Smaller saves use `writeTextFile` /
+# `writeExternalFile`.
+
+proc savePath(path: string; external: bool): string =
+  if external: pointedTo(path) else: resolveInside(root(), path)
+
+proc saveBegin(path: string; size: int64; external = false): string {.expose.} =
+  ## Starts a chunked save of `size` bytes over a workspace file (`path`
+  ## relative), or with `external` over a file nimsuggest pointed to (the
+  ## page asked before unlocking it). Returns the id for the chunks.
+  let id = newUploadId()
+  let u = beginSaveAt(savePath(path, external), size, id, path)
+  addUpload(id, PendingUpload(upload: u, lastUsed: epochTime(), save: true,
+                              external: external, path: path))
+  id
+
+proc saveFinish(id: string): FileStat {.expose.} =
+  ## Puts the complete save in place of the file (see `finishSave`) and
+  ## returns its new stat, as `writeTextFile` does. On an error the partial
+  ## save is removed and the file is as it was.
+  let pending = takeUpload(id)
+  var u = pending.upload
+  try:
+    if not pending.save: raise newException(ValueError, "not a save: " & id)
+    # The path is checked again, as copies are: a folder above it may have
+    # become a link meanwhile.
+    let path = savePath(pending.path, pending.external)
+    if (if fileExists(path): realPath(path) else: path) != u.target:
+      raise newException(PathError, "the folder of " & pending.path & " changed during the save")
+    result = finishSave(u)
+  except CatchableError:
+    try: cancelUpload(u) except OSError: discard
+    raise
 
 # --- chat ----------------------------------------------------------------------------
 
@@ -488,9 +537,11 @@ proc main() =
   if open:
     createThread(opener, openWhenListening, port)
   try:
-    # A 10 MB file grows when JSON-escaped; leave room for saving one.
+    # Saves over 8 MB go in chunks; this is headroom for the rest that
+    # carries a whole file as JSON: a save just under that, `readTextFile`
+    # of a 50 MB file, nimsuggest's dirty text.
     startApp(webDir = "web", serve = true, port = port,
-             maxMessageSize = 48 * 1024 * 1024,
+             maxMessageSize = 128 * 1024 * 1024,
              routes = @[put("/upload/@id", uploadChunk),
                         get("/workspace/*path", workspaceImage)],
              maxBodySize = ChunkSize + 1024 * 1024)

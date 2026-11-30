@@ -11,7 +11,8 @@
 //     involved a moved or deleted one (see `pathChanged`). A file that
 //     imports a moved one but had no problems is not checked: nothing here
 //     knows who imports what.
-// Only .nim files are checked. `neel.nimCheck` (src/nimium/nimcheck.nim) runs
+// Only .nim files are checked, and none over 5 MB (`MaxCheckedSize`: the
+// server answers "skipped", a notice says so once per file). `neel.nimCheck` (src/nimium/nimcheck.nim) runs
 // `nim check` on the file alone, in its folder; a newer check of the same file
 // cancels the older one, and the page ignores answers that are not the newest.
 //
@@ -45,6 +46,7 @@ const isCheckable = (path) => /\.nim$/i.test(path);
 const problems = new Map();   // path -> [{severity, path, line, col, message, source}]
 const newest = new Map();     // checked path -> number of its newest check
 const changedThisTurn = new Set();
+const toldSkipped = new Set();  // paths whose "Not checked" notice was shown
 let checksStarted = 0;
 let everChecked = false;
 
@@ -64,6 +66,10 @@ async function check(path) {
   if (res.status === "done") {
     everChecked = true;
     replace(path, res.problems);
+  } else if (res.status === "skipped") {
+    replace(path, []);   // what an older check found no longer holds
+    if (!toldSkipped.has(path)) nimiumEditor.notice(`Not checked: ${res.message}.`);
+    toldSkipped.add(path);
   } else if (res.status !== "cancelled") {
     nimiumEditor.notice(`Could not check ${path}: ${res.message}`, true);
   }

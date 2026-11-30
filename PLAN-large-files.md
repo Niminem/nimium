@@ -19,7 +19,9 @@ the rest of the session can run without stopping:
 1. Size above which saves go in chunks (suggested: 8 MB). Answer: 8 MB.
 2. New `maxMessageSize` (suggested: 128 MiB). Answer: 128 MiB.
 3. Size above which `nim check` is skipped. Answer: 5 MB.
-4. Size above which the Markdown preview is off. Answer: 5 MB.
+4. Size above which the Markdown preview is off. Answer: 5 MB, lowered
+   to 1 MB after measuring in step 2 (README-style text: 1.7 s at 1 MB,
+   4 s at 2 MB, 6 s at 4 MB).
 5. Memory budget: where the status bar figure turns amber (suggested:
    400 MB) and where opening is blocked (suggested: 500 MB). Answer:
    amber at 400 MB, blocked at 500 MB.
@@ -79,6 +81,8 @@ out painting.
 - **Highlighting and typing are not a problem at 50 MB.** CodeMirror's
   `StreamLanguage` tokenizes near the viewport, not from the top of the
   file. No separate "large file" mode is needed for these.
+- After step 2 (chunked saves; debug build, browser pane visible): open
+  0.5 / 1.0 / 2.7 s and save 0.49 / 0.86 / 1.76 s at 10 / 20 / 50 MB.
 - Not measured: the Markdown preview of a big `.md` file (it renders the
   whole document as DOM) and `nim check` on big files.
 

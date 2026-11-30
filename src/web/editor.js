@@ -5,7 +5,9 @@
 // `view.setState` (an empty state once the last tab closes, so the hidden
 // view doesn't hold on to the closed file's text). Files go through the Nim procs in src/nimium/files.nim
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
-// relative to the workspace and refuse anything that leaves it. The tree can
+// relative to the workspace and refuse anything that leaves it. Text files
+// open up to 50 MB (`MAX_TEXT_SIZE`); saves over 8 MB go in chunks (see
+// "saving big files"). The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
 // Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
 // Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu
@@ -87,7 +89,8 @@
 //
 // Markdown tabs (.md, .markdown) switch between source and a read-only
 // preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
-// (mdpreview.js draws it over the editor; see "Markdown preview").
+// (mdpreview.js draws it over the editor; see "Markdown preview"), except
+// over 1 MB (`MAX_MD_PREVIEW`).
 //
 // Images (png, jpg, gif, webp, avif, bmp, ico) open in a read-only image tab
 // (imageview.js: fit, Ctrl/Cmd+wheel zoom, drag to pan, click for 100%),
@@ -377,8 +380,19 @@ class Doc {
   }
   write(text, bom) {
     if (this.dropped) return writeDropped(this.external, text, bom);
+    // Up to 3 bytes per UTF-16 unit: only text this long can pass the limit.
+    if (text.length * 3 > CHUNKED_SAVE_SIZE) {
+      const bytes = new Blob([bom ? "﻿" : "", text]);
+      if (bytes.size > CHUNKED_SAVE_SIZE) return saveInChunks(this.path, bytes, this.external !== null);
+    }
     return this.external ? neel.writeExternalFile(this.path, text, bom)
                          : neel.writeTextFile(this.path, text, bom);
+  }
+
+  // The Markdown preview is off for big files (MAX_MD_PREVIEW).
+  canPreview() {
+    if (this.image || !hasPreview(this.path)) return false;
+    return !isMarkdown(this.path) || this.currentState.doc.length <= MAX_MD_PREVIEW;
   }
 
   showLock() {
@@ -432,9 +446,9 @@ class Doc {
     this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.label)}`);
   }
 
-  // The preview button, on Markdown and SVG tabs only.
+  // The preview button, on Markdown and SVG tabs only (not big Markdown).
   showPreviewButton() {
-    if (this.image || !hasPreview(this.path)) {
+    if (!this.canPreview()) {
       this.previewBtn?.remove();
       this.previewBtn = null;
       return;
@@ -518,6 +532,32 @@ class Doc {
       this.saving = false;
     }
   }
+}
+
+// --- saving big files ---
+// A save over CHUNKED_SAVE_SIZE bytes doesn't go as one JSON string
+// (`writeTextFile`, about 75-100 ms per MB, and over the WebSocket's message
+// limit at about 45 MB). The file's bytes, BOM included, go in CHUNK slices
+// to `PUT /upload/<id>` (the route copies from the OS use), and `saveFinish`
+// puts them in place of the file on the server (files.nim, "chunked
+// saves"), returning the new stat as `writeTextFile` does. A save cut off
+// midway leaves the file as it was. Files dropped on the editor save
+// through their handle, whatever their size.
+
+const CHUNKED_SAVE_SIZE = 8 * 1024 * 1024;
+
+async function saveInChunks(path, bytes, external) {
+  const id = await neel.saveBegin(path, bytes.size, external);
+  try {
+    for (let off = 0; off < bytes.size; off += CHUNK) {
+      const res = await fetch(`/upload/${id}?offset=${off}`, { method: "PUT", body: bytes.slice(off, off + CHUNK) });
+      if (!res.ok) throw new Error((await res.text()) || `${res.status} ${res.statusText}`);
+    }
+  } catch (e) {
+    neel.uploadCancel(id).catch(() => {});
+    throw e;
+  }
+  return neel.saveFinish(id);
 }
 
 // --- word wrap ---------------------------------------------------------------------
@@ -963,6 +1003,12 @@ async function openExternal(file, display, line, col = 1, { preview = true } = {
 // Anything that reveals a line (find in files, problems, a `#L12` link)
 // switches back to the source.
 
+// The preview renders the whole document as DOM: Markdown tabs over this
+// many characters have no eye button, and Mod+Shift+V only says why.
+// Measured 2026-11-30 (Windows 11, README-style text): 1.7 s at 1 MB, 4 s
+// at 2 MB, 6 s at 4 MB.
+const MAX_MD_PREVIEW = 1024 * 1024;
+
 const preview = setupPreview({
   pane: $("#md-preview"),
   open: openFromPreview,
@@ -997,7 +1043,7 @@ function cursorSync() {
 // Switches `doc` between source and preview. `at` ({line, end, word}, from
 // a double-click): select `word` in those source lines, else go to `line`.
 function setPreview(doc, on, at = null) {
-  if (!doc || doc.image || doc.preview === on || (on && !hasPreview(doc.path))) return;
+  if (!doc || doc.image || doc.preview === on || (on && !doc.canPreview())) return;
   if (doc !== active) {
     doc.preview = on;
     doc.showPreviewState();
@@ -1050,6 +1096,10 @@ window.addEventListener("keydown", (e) => {
   if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
   e.preventDefault();
   e.stopPropagation();
+  if (!active.preview && !active.canPreview()) {
+    notice(`${baseName(active.label)} is too big to preview (over ${mib(MAX_MD_PREVIEW)}).`);
+    return;
+  }
   setPreview(active, !active.preview);
 }, true);
 
@@ -1176,7 +1226,7 @@ function setSvgPreview(doc, on) {
 // nim check, definition popup or completion there. Several files, or a
 // folder, are refused: the tree is where they get copied in.
 
-const MAX_TEXT_SIZE = 10 * 1024 * 1024;   // files.nim's MaxTextFileSize
+const MAX_TEXT_SIZE = 50 * 1024 * 1024;   // files.nim's MaxTextFileSize
 let droppedCount = 0;
 
 const mib = (n) => `${(n / 1048576).toFixed(1).replace(/\.0$/, "")} MiB`;
@@ -2244,6 +2294,8 @@ function loadFromDisk(doc, file) {
   doc.eol = file.text.includes("\r\n") ? "\r\n" : "\n";
   doc.missing = false;
   doc.setDirty(false);
+  if (doc.preview && !doc.canPreview()) setPreview(doc, false);   // grew too big
+  doc.showPreviewButton();
   if (doc === active) updateStatus();
 }
 

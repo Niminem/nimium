@@ -5,6 +5,7 @@
 import std/[os, strutils, unittest, times]
 when defined(windows):
   import std/osproc  # mklink /J for junctions
+  import std/winlean # file attributes and sharing for chunked saves
 import ../src/nimium/files
 
 let base = getTempDir() / "nimium-tfiles-" & $getCurrentProcessId()
@@ -449,5 +450,120 @@ suite "copies from the OS (chunked uploads)":
       check not fileExists(outside / "x.txt")
       when defined(windows): discard execCmdEx("cmd /c rmdir \"" & ws / "escape3" & "\"")
       else: removeFile(ws / "escape3")
+
+suite "chunked saves":
+  let dir = ws / "saves"
+  createDir(dir)
+
+  proc parts(): seq[string] =
+    for kind, name in walkDir(dir, relative = true):
+      if name.endsWith(PartSuffix): result.add name
+
+  proc save(path, data: string; chunk = 3; tag = "s1"): FileStat =
+    var u = beginSaveAt(path, data.len, tag)
+    var off = 0
+    while off < data.len:
+      let n = min(chunk, data.len - off)
+      appendUpload(u, off, data[off ..< off + n])
+      off += n
+    finishSave(u)
+
+  test "the saved bytes take the file's place, with its new stat":
+    let f = dir / "a.nim"
+    writeFile(f, "old text\n")
+    var u = beginSaveAt(f, 9, "s1")
+    check parts() == @[".a.nim.s1" & PartSuffix]
+    appendUpload(u, 0, "\xEF\xBB\xBFnew")   # the page sends the BOM itself
+    expect IOError: discard finishSave(u)    # incomplete
+    check readFile(f) == "old text\n"
+    appendUpload(u, 6, "!\n\n")
+    let s = finishSave(u)
+    check readFile(f) == "\xEF\xBB\xBFnew!\n\n"
+    check s.exists and s.size == 9 and s.mtime == statAt(f).mtime
+    check parts().len == 0
+    let t = readTextIn(ws, "saves/a.nim")
+    check t.bom and t.text == "new!\n\n"
+
+  test "a missing file is created; a folder is refused":
+    discard save(dir / "fresh.txt", "made")
+    check readFile(dir / "fresh.txt") == "made"
+    discard save(dir / "empty.txt", "")
+    check readFile(dir / "empty.txt") == ""
+    createDir(dir / "sub")
+    expect IOError: discard beginSaveAt(dir / "sub", 1, "s2")
+    expect IOError: discard beginSaveAt(dir / "nofolder" / "x.txt", 1, "s3")
+    expect ValueError: discard beginSaveAt(dir / "x.txt", 1, "../x")
+    # The file was deleted while the chunks came in: the save creates it.
+    writeFile(dir / "gone.txt", "x")
+    var u = beginSaveAt(dir / "gone.txt", 2, "s4")
+    appendUpload(u, 0, "ok")
+    removeFile(dir / "gone.txt")
+    discard finishSave(u)
+    check readFile(dir / "gone.txt") == "ok" and parts().len == 0
+
+  test "cancel leaves the file as it was":
+    writeFile(dir / "keep.txt", "old")
+    var u = beginSaveAt(dir / "keep.txt", 3, "s5")
+    appendUpload(u, 0, "ne")
+    cancelUpload(u)
+    check readFile(dir / "keep.txt") == "old" and parts().len == 0
+
+  test "a file with another hard link is written into":
+    writeFile(dir / "linked.txt", "one")
+    createHardlink(dir / "linked.txt", dir / "linked2.txt")
+    discard save(dir / "linked.txt", "two")
+    check readFile(dir / "linked.txt") == "two" and readFile(dir / "linked2.txt") == "two"
+    check getFileInfo(dir / "linked.txt").linkCount == 2 and parts().len == 0
+
+  test "a symlink is followed, and stays a link":
+    writeFile(dir / "real.txt", "one")
+    if tryLink(dir / "real.txt", dir / "link.txt", dir = false):
+      discard save(dir / "link.txt", "two")
+      check symlinkExists(dir / "link.txt") and readFile(dir / "real.txt") == "two"
+      check parts().len == 0
+      removeFile(dir / "link.txt")
+
+  when defined(windows):
+    test "Windows: the file's attributes are kept (ReplaceFileW)":
+      let f = dir / "hidden.txt"
+      writeFile(f, "one")
+      const Hidden = 0x2'i32
+      check setFileAttributesW(newWideCString(f), Hidden) != 0
+      discard save(f, "two")
+      check readFile(f) == "two" and (getFileAttributesW(newWideCString(f)) and Hidden) != 0
+
+    test "Windows: a file open without delete sharing is written into":
+      let f = dir / "busy.txt"
+      writeFile(f, "one")
+      let h = createFileW(newWideCString(f), GENERIC_READ,
+                          FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0)
+      check h != INVALID_HANDLE_VALUE
+      try:
+        discard save(f, "two")
+      finally:
+        discard closeHandle(h)
+      check readFile(f) == "two" and parts().len == 0
+  else:
+    test "POSIX: the file's mode bits are kept":
+      let f = dir / "run.sh"
+      writeFile(f, "echo 1\n")
+      setFilePermissions(f, {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpOthersRead})
+      discard save(f, "echo 2\n")
+      check readFile(f) == "echo 2\n"
+      check getFilePermissions(f) == {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpOthersRead}
+
+    test "POSIX: a file in a folder we can't write is written into":
+      let sub = dir / "locked"
+      createDir(sub)
+      writeFile(sub / "f.txt", "one")
+      setFilePermissions(sub, {fpUserRead, fpUserExec})
+      try:
+        # The temp file goes to the temp folder (root ignores the folder's
+        # mode, and then it goes next to the file as usual).
+        discard save(sub / "f.txt", "two", tag = "s6")
+        check readFile(sub / "f.txt") == "two"
+        check not fileExists(getTempDir() / ("nimium-save-s6" & PartSuffix))
+      finally:
+        setFilePermissions(sub, {fpUserRead, fpUserWrite, fpUserExec})
 
 cleanup()
