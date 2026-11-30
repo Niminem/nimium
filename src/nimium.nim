@@ -441,9 +441,10 @@ proc chatHistory(): seq[ChatSummary] {.expose.} =
 proc chatTranscript(sessionId, before: string; maxBytes: int): JsonNode {.expose.} =
   ## About `maxBytes` of a chat's transcript (0: all of it) as page events,
   ## read back from its end or from the event `before` (see
-  ## `loadTranscript`), or no events when it has no transcript (yet).
+  ## `loadTranscript`), or no events and `"missing": true` when it has no
+  ## transcript (not written yet, or moved or deleted).
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
-  if path.len == 0: %*{"events": [], "at": [], "rest": 0, "total": 0}
+  if path.len == 0: %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
   else: loadTranscript(path, before, maxBytes)
 
 # --- app -----------------------------------------------------------------------------

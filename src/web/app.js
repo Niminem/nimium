@@ -22,7 +22,8 @@
 // `replaying` set: no editor events, no scrolling per node. Live events that
 // arrive while a transcript loads are queued and played after it, and
 // user/assistant events are de-duplicated by `uuid` (live events and
-// transcript records share it).
+// transcript records share it). A chat whose transcript is gone (moved,
+// deleted, the workspace folder renamed) says so instead of staying blank.
 //
 // Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
 // gives back what the transcript can't: whether a turn is open and the
@@ -344,6 +345,14 @@ class Chat {
     }
     loading.remove();
     if (gen !== this.gen) return;   // hidden meanwhile
+    // A running chat's transcript may not be written yet; otherwise it was
+    // moved or deleted (or the workspace folder was renamed: Claude Code
+    // files transcripts under the folder's path).
+    if (data.missing && !this.running) {
+      this.note("This chat's transcript wasn't found in ~/.claude/projects: it was moved or deleted, " +
+                "or the workspace folder was renamed.", false, false);
+      return;
+    }
     this.replay(data, data.total);
     this.rest = data.rest;
     this.showEarlierBar();
