@@ -2,7 +2,8 @@
 //
 // One EditorView shows the active file; every open file keeps its own
 // EditorState (document, selection, undo history) and is swapped in with
-// `view.setState`. Files go through the Nim procs in src/nimium/files.nim
+// `view.setState` (an empty state once the last tab closes, so the hidden
+// view doesn't hold on to the closed file's text). Files go through the Nim procs in src/nimium/files.nim
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
 // relative to the workspace and refuse anything that leaves it. The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
@@ -689,6 +690,10 @@ function activateDoc(doc, focus = true) {
     if (mode === "md") preview.show(previewSource(doc), doc.previewScroll);
     if (mode === "image") imgView.show(imageSource(doc), doc.viewState);
     if (focus) focusDoc(doc);
+  } else if (view) {
+    // The last tab closed: the hidden view would keep its text (about 3x the
+    // file's size) until the next file opens.
+    view.setState(EditorState.create());
   }
   if (hasDoc) followInTree(doc); else markActiveInTree();
   updateStatus();
