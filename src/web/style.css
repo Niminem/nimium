@@ -1089,6 +1089,50 @@ body.chat-collapsed #fold-chat { right: 0; }
 ::highlight(md-find) { background-color: var(--match); color: var(--text); }
 ::highlight(md-find-current) { background-color: var(--accent); color: var(--accent-text); }
 
+/* Image viewer (imageview.js): #img-view lies over the editor in #doc-host
+   like #md-preview. The stage is at least as large as the scroller and
+   centers the image; JS sizes both for the zoom. The checkerboard is the
+   image's own background, so only its transparent pixels show it. */
+#img-view {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#img-view[hidden] { display: none; }
+#doc-host.img-viewing > .cm-editor { visibility: hidden; }
+.imgview-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; user-select: none; }
+.imgview-scroll.imgview-zoom-in { cursor: zoom-in; }
+.imgview-scroll.imgview-zoom-out { cursor: zoom-out; }
+.imgview-scroll.imgview-pannable { cursor: grab; }
+.imgview-scroll.imgview-dragging { cursor: grabbing; }
+.imgview-stage { display: grid; place-items: center; min-width: 100%; min-height: 100%; }
+.imgview-img {
+  display: block;
+  max-width: none;
+  background-color: #33363d;
+  background-image: conic-gradient(#4a4e57 25%, transparent 0 50%, #4a4e57 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+.imgview-img:not([src]) { visibility: hidden; }
+.imgview-img.imgview-pixelated { image-rendering: pixelated; }
+.imgview-msg {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  background: #2a1d20;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.imgview-msg[hidden] { display: none; }
+
 .md-body {
   max-width: 860px;
   margin: 0 auto;

@@ -133,6 +133,14 @@ tree, and web links open in a new browser tab. Images in the folder show
 too. Code blocks get Nim colors. Raw HTML shows as plain text. Ctrl+F in
 the preview opens a find bar for the preview, like the chat's.
 
+**Images.** PNG, JPG, GIF, WebP, AVIF, BMP and ICO files open in a
+read-only viewer, fitted to the tab. Ctrl+wheel (Cmd+wheel on macOS) or a
+trackpad pinch zooms around the pointer; a plain wheel or a drag moves
+around a zoomed image. Click switches between fit and 100%, double-click
+goes back to fit. The status bar shows the size and zoom. SVG files open
+as text; Ctrl+Shift+V or the eye button shows the image, unsaved changes
+included.
+
 **Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
 does the end of a Claude turn for the `.nim` files Claude changed. Errors are
 underlined in red and warnings in yellow, with the message on hover. The
@@ -237,6 +245,8 @@ Ctrl+Alt+H, and Option where it says Alt.
 | Esc | find bar | Close it, focus back in the editor |
 | Ctrl+Shift+V | Markdown tab | Switch between source and preview |
 | Ctrl+F | Markdown preview | Find in the preview (bar at the top) |
+| Ctrl+Shift+V | SVG tab | Switch between source and image |
+| Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0 | image | Zoom in or out around the pointer / zoom in / zoom out / fit |
 | Double-click | Markdown preview | Go to that word in the source |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
 | Alt+click | editor | Add a cursor |

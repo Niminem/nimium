@@ -51,8 +51,16 @@ when someone runs into them.
   file, a web link in a new tab; the preview at the cursor's height,
   back to the source at the preview's top after scrolling, double-click
   to the word; Mod+F in the preview; Mod+Shift+V in the chat's box still
-  pastes as plain text); dark scrollbars; Haiku chat with approve and
-  deny, reload mid-turn, history; takeover by a second tab, second launch,
+  pastes as plain text); the image viewer (a big image, a tiny pixel-art
+  one with transparency, a GIF, from the tree, quick open and a Markdown
+  link: fitted on the checkerboard; Ctrl/Cmd+wheel and a trackpad pinch
+  zoom around the pointer without zooming the page; a plain wheel or
+  two-finger scroll only pans; drag pans; click fit / 100%, double-click
+  fit; Mod+= / Mod+- / Mod+0 without the page zooming; status bar size and
+  zoom; the file replaced on disk reloads, keeping the zoom at the same
+  size; rename and delete from the tree; an image dropped from the file
+  manager; an SVG's eye button and Mod+Shift+V with unsaved edits); dark
+  scrollbars; Haiku chat with approve and deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button; the Claude banner (start nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
   load, one note on send, Copy command, Check again).
@@ -135,6 +143,19 @@ live update from disk, tabs keeping their mode and scroll, the preview at
 the cursor's height, back to the source at the preview's top after a wheel
 scroll, double-click to the word, its find bar, and Ctrl+Shift+V in the
 chat's box still pasting as plain text.
+The image viewer on 2026-11-30 in the Claude desktop browser pane: a
+2400×1600 PNG fitted and following the pane's width, Ctrl+wheel (dispatched
+events) keeping the point under the pointer and stopping at 100%, a
+real plain wheel and a drag panning without zooming, click fit / 100%,
+double-click to fit from both, Ctrl+= / Ctrl+- / Ctrl+0 (real keys), a
+16×16 sprite at 3200% pixelated on the checkerboard, a GIF, a fake PNG's
+message, zoom kept per tab, files replaced on disk (same size: zoom kept;
+new size: fitted), rename and delete from the tree, deleted from a shell,
+an image dropped as a File (read-only tab, URL revoked on close), and an
+SVG's Ctrl+Shift+V / eye button with unsaved edits, live updates from
+disk and the last good render kept under a message for broken XML. Then
+by hand in Chrome the same day: everything above with a real mouse, the
+page never zooming.
 
 ## macOS
 
@@ -169,6 +190,11 @@ chat's box still pasting as plain text.
 - The Markdown preview in Chrome: Cmd+Shift+V toggles it on a `.md` tab
   (Ctrl+Shift+V does nothing there), Cmd+F in the preview opens its find
   bar, and the rest of the full pass's preview items.
+- The image viewer in Chrome: a trackpad pinch and Cmd+wheel zoom around
+  the pointer at a comfortable speed (pinches arrive as small ctrl+wheel
+  deltas, a mouse's Cmd+wheel as accelerated ones) and never zoom the
+  page; a two-finger scroll only pans; Cmd+= / Cmd+- / Cmd+0 zoom the
+  image, not the page; Cmd+Shift+V on an `.svg` tab.
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
@@ -209,6 +235,9 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   a `text/uri-list` (then the path appears directly; note which it was).
 - Find in the chat (Ctrl+F in a chat), part of the full pass.
 - The Markdown preview (Ctrl+Shift+V), part of the full pass.
+- The image viewer, part of the full pass: a touchpad pinch zooms the image
+  (Chrome on Linux may not turn it into ctrl+wheel; note what it does),
+  two-finger scrolling only pans.
 
 ### Last verified
 

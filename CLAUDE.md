@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -34,6 +34,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
 | `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs; code blocks colored with nim-mode's tokenizer; `data-line` on every block |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync, double-click to source, its own find bar |
+| `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
@@ -152,6 +153,9 @@ nim r tests/tfiles.nim                    # one file
   source/preview switch and hands it the pane, `open` (a linked file),
   `showFolder` (a linked folder, in the tree) and `onDoubleClick`; it
   renders with `markdown.js`, which knows nothing of the editor.
+  `imageview.js` is imported by `editor.js` the same way: it gets the pane
+  and `onChange` (the status bar), editor.js hands it a source per tab and
+  keeps each tab's zoom (`state`).
   `search.js` (find in files) stands alone, like `problems.js`: it uses
   `nimiumEditor.reveal(path, line, col, {toCol, focus})` and
   `nimiumEditor.selectedText()`. The power button
@@ -249,6 +253,24 @@ nim r tests/tfiles.nim                    # one file
   the preview's top only if it was scrolled; double-click goes to the
   source at that word. Mod+F in the preview is its own find bar, like the
   chat's.
+
+- **Image viewer** (decided 2026-11-30, modeled on VS Code): png, jpg,
+  gif, webp, avif, bmp and ico open in a read-only image tab (no text, no
+  dirty state), from `GET /workspace/<path>`, or from the File when
+  dropped from the OS onto the editor. Centered on a checkerboard, fitted
+  to the pane (never upscaled), pixelated above 100%. **Zoom is
+  Ctrl+wheel (Cmd+wheel on macOS) only**, around the pointer, fit to
+  3200%; a trackpad pinch arrives as ctrl+wheel and works too. **A plain
+  wheel never zooms** (the user's choice, so Mac and Linux trackpads
+  scroll as usual): it pans, as does a drag. A click toggles fit and
+  100%; the second click of a double-click always fits (no click waits
+  for a second one). Mod+0 / Mod+= / Mod+- in the viewer. The status bar
+  shows `1920×1080 · 240 KB · 150%`. Images follow the disk like text tabs
+  (zoom kept at the same size). **SVG opens as text** (it's source), with
+  the Markdown preview's toggle (eye button, Mod+Shift+V) to the same
+  viewer, rendering the tab's text, unsaved edits included, as an `<img>`
+  blob, so no script in it runs. Other binary files (PDF, audio, video)
+  and non-UTF-8 text stay refused for now.
 
 - **Find in files** (decided 2026-11-27): Enter only, never while typing.
   Plain text, case insensitive unless Match case (Aa) is on; Whole word

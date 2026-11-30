@@ -74,6 +74,12 @@
 // preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
 // (mdpreview.js draws it over the editor; see "Markdown preview").
 //
+// Images (png, jpg, gif, webp, avif, bmp, ico) open in a read-only image tab
+// (imageview.js: fit, Ctrl/Cmd+wheel zoom, drag to pan, click for 100%),
+// from the workspace or dropped from the OS. SVG tabs are text, with the
+// same eye button and Mod+Shift+V switching to the rendered image (see
+// "images").
+//
 // Ctrl+P (Cmd+P on macOS), anywhere on the page, opens quick open
 // (quickopen.js): a box at the top of the editor area that finds a workspace
 // file by a fuzzy match on its path and opens it with `openFile`.
@@ -102,6 +108,9 @@ import { completionExtension } from "./completion.js";
 import { createFindPanel } from "./findpanel.js";
 import { setupQuickOpen } from "./quickopen.js";
 import { setupPreview, isMarkdown } from "./mdpreview.js";
+import {
+  setupImageView, isRasterImage, isSvg, MAX_IMAGE_SIZE, workspaceImageUrl, formatSize,
+} from "./imageview.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -253,6 +262,8 @@ let active = null;        // the Doc in the view
 let view = null;
 
 const isNim = (path) => /\.(nim|nims|nimble)$/i.test(path);
+// Tabs with a rendered view beside their source (the eye button).
+const hasPreview = (path) => isMarkdown(path) || isSvg(path);
 const language = new Compartment();   // swapped when a rename changes the extension
 const readOnly = new Compartment();   // external tabs, until unlocked
 const wrapping = new Compartment();   // word wrap, the same for every doc (setWrap)
@@ -268,10 +279,15 @@ class Doc {
   // then its absolute path. A file dropped on the editor from the OS has
   // `external.dropped` (see "files dropped on the editor"): `path` is then
   // only a key, and the file is read and written through `external.handle`.
-  constructor(path, file, external = null) {
+  // `image`: {size, url} for an image tab (see "images"): no text, always
+  // read-only; `url` is the object URL of a dropped image (null for the
+  // workspace's, which come from the server).
+  constructor(path, file, external = null, image = null) {
     this.path = path;
     this.external = external;
-    this.locked = external !== null;
+    this.image = image;
+    this.viewState = null;    // the image viewer's zoom and scroll while another tab shows
+    this.locked = external !== null || image !== null;
     this.bom = file.bom;
     this.eol = file.text.includes("\r\n") ? "\r\n" : "\n";
     this.mtime = file.mtime;
@@ -342,12 +358,14 @@ class Doc {
     this.lockPath.setAttribute("d", this.locked ? LOCK_PATHS.closed : LOCK_PATHS.open);
     this.lockBtn.classList.toggle("unlocked", !this.locked);
     const where = this.dropped ? "dropped from your file manager" : "outside the workspace";
-    const what = this.locked ? `Read-only (${where}). Click to edit.` : "Editable. Click to make read-only again.";
+    const what = this.image ? `Read-only (${where}).`
+      : this.locked ? `Read-only (${where}). Click to edit.` : "Editable. Click to make read-only again.";
     this.lockBtn.title = what;
     this.lockBtn.setAttribute("aria-label", what);
   }
 
   async toggleLock() {
+    if (this.image) { notice(`${this.label} is an image: it can only be viewed.`); return; }
     if (this.locked && this.dropped) {
       // Chrome's own prompt ("Allow 127.0.0.1 to edit ...?") is the confirm.
       // It needs the click's user activation, so nothing may come before it.
@@ -387,9 +405,9 @@ class Doc {
     this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.label)}`);
   }
 
-  // The preview button, on Markdown tabs only.
+  // The preview button, on Markdown and SVG tabs only.
   showPreviewButton() {
-    if (!isMarkdown(this.path)) {
+    if (this.image || !hasPreview(this.path)) {
       this.previewBtn?.remove();
       this.previewBtn = null;
       return;
@@ -426,10 +444,11 @@ class Doc {
   // After a rename on disk: new path, title and (maybe) language.
   setPath(path) {
     const wasNim = isNim(this.path);
+    if (this.preview && (isSvg(path) !== isSvg(this.path) || !hasPreview(path))) setPreview(this, false);
     this.path = path;
     this.showPath();
-    if (!isMarkdown(path) && this.preview) setPreview(this, false);
     this.showPreviewButton();
+    if (this.image && this === active) imgView.refresh();   // the URL has the path
     if (isNim(path) !== wasNim) {
       this.apply({ effects: language.reconfigure(isNim(path) ? nimLanguage : []) });
     }
@@ -444,7 +463,7 @@ class Doc {
   }
 
   async save() {
-    if (this.saving) return;
+    if (this.saving || this.image) return;
     if (this.locked) {
       notice(`${this.label} is read-only. Click the lock on its tab to edit it.`);
       return;
@@ -573,7 +592,9 @@ function extensionsFor(path, locked = false) {
     wrapping.of(wrapExtension()),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
-      if (u.docChanged && active?.preview) preview.refresh();
+      if (u.docChanged && active?.preview) {
+        if (isSvg(active.path)) imgView.refresh(SVG_REFRESH_MS); else preview.refresh();
+      }
       if (u.docChanged || u.selectionSet) updateStatus();
     }),
   ];
@@ -585,41 +606,56 @@ function ensureView() {
   return view;
 }
 
+// What a doc shows: "source" (CodeMirror), "md" (the Markdown preview) or
+// "image" (the image viewer: image tabs, and SVG tabs in preview).
+function modeOf(doc) {
+  if (doc.image) return "image";
+  if (!doc.preview) return "source";
+  return isSvg(doc.path) ? "image" : "md";
+}
+
+function focusDoc(doc) {
+  const mode = modeOf(doc);
+  if (mode === "image") imgView.focus();
+  else if (mode === "md") preview.focus();
+  else view?.focus();
+}
+
 // `focus`: move keyboard focus into the editor (everything but a single
 // click in the tree, which keeps it on the tree row).
 function activateDoc(doc, focus = true) {
   closeDefinition();
   if (active === doc && doc) {
-    if (focus) { if (doc.preview) preview.focus(); else view?.focus(); }
+    if (focus) focusDoc(doc);
     return;
   }
   if (active) {
     active.state = view.state;
     active.scrollTop = view.scrollDOM.scrollTop;   // laid out under the preview too
-    if (active.preview) active.previewScroll = preview.scrollTop;
+    const was = modeOf(active);
+    if (was === "md") active.previewScroll = preview.scrollTop;
+    if (was === "image") active.viewState = imgView.state ?? active.viewState;
     active.tab.classList.remove("active");
     active.tab.setAttribute("aria-selected", "false");
   }
   active = doc;
   const hasDoc = doc !== null;
+  const mode = hasDoc ? modeOf(doc) : null;
   $("#doc-empty").hidden = hasDoc;
   $("#doc-host").hidden = !hasDoc;
-  $("#doc-host").classList.toggle("md-previewing", hasDoc && doc.preview);
+  $("#doc-host").classList.toggle("md-previewing", mode === "md");
+  $("#doc-host").classList.toggle("img-viewing", mode === "image");
+  if (mode !== "md") preview.hide();
+  if (mode !== "image") imgView.hide();
   if (hasDoc) {
     ensureView().setState(doc.state);
     doc.tab.classList.add("active");
     doc.tab.setAttribute("aria-selected", "true");
     doc.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     requestAnimationFrame(() => { view.scrollDOM.scrollTop = doc.scrollTop; });
-    if (doc.preview) {
-      preview.show(previewSource(doc), doc.previewScroll);
-      if (focus) preview.focus();
-    } else {
-      preview.hide();
-      if (focus) view.focus();
-    }
-  } else {
-    preview.hide();
+    if (mode === "md") preview.show(previewSource(doc), doc.previewScroll);
+    if (mode === "image") imgView.show(imageSource(doc), doc.viewState);
+    if (focus) focusDoc(doc);
   }
   markActiveInTree();
   updateStatus();
@@ -628,6 +664,7 @@ function activateDoc(doc, focus = true) {
 async function openFile(path, { focus = true } = {}) {
   const open = docs.get(path);
   if (open) { activateDoc(open, focus); return open; }
+  if (isRasterImage(path)) return openImage(path, focus);
   let file;
   try {
     file = await neel.readTextFile(path);
@@ -651,6 +688,7 @@ function closeDoc(doc, force = false, focus = true) {
   const i = paths.indexOf(doc.path);
   docs.delete(doc.path);
   doc.tab.remove();
+  if (doc.image?.url) URL.revokeObjectURL(doc.image.url);
   if (active === doc) {
     active = null;
     const next = docs.get(paths[i + 1]) ?? docs.get(paths[i - 1]) ?? null;
@@ -669,11 +707,19 @@ function updateStatus() {
   const line = state.doc.lineAt(head);
   $("#sb-path").textContent = active.label + (active.dirty ? " •" : "");
   $("#sb-path").title = active.dropped ? active.tab.title : active.external ? active.path : "";
+  // The image viewer's size and zoom: "1920×1080 · 150%".
+  const info = modeOf(active) === "image" ? imgView.info() : null;
+  const pixels = info ? [`${info.width}×${info.height}`] : [];
+  const zoom = info ? [`${Math.round(info.scale * 100)}%`] : [];
+  if (active.image) {
+    $("#sb-info").textContent = [...pixels, formatSize(active.image.size), ...zoom].join(" · ");
+    return;
+  }
   $("#sb-info").textContent = [
     ...(active.external ? [active.locked ? "Read-only"
       : active.dropped ? "Editing the original file" : "Editing outside the workspace"] : []),
-    active.preview ? "Preview" : `Ln ${line.number}, Col ${head - line.from + 1}`,
-    isNim(active.path) ? "Nim" : isMarkdown(active.path) ? "Markdown" : "Plain text",
+    active.preview ? ["Preview", ...pixels, ...zoom].join(" · ") : `Ln ${line.number}, Col ${head - line.from + 1}`,
+    isNim(active.path) ? "Nim" : isMarkdown(active.path) ? "Markdown" : isSvg(active.path) ? "SVG" : "Plain text",
     active.eol === "\r\n" ? "CRLF" : "LF",
     active.bom ? "UTF-8 BOM" : "UTF-8",
   ].join("   ");
@@ -775,7 +821,7 @@ async function reveal(path, line, col = 1, { toCol, focus = true } = {}) {
 }
 
 function goTo(doc, line, col, toCol, focus = true) {
-  if (!doc || doc !== active) return;
+  if (!doc || doc !== active || doc.image) return;
   if (doc.preview) setPreview(doc, false);
   const pos = offsetOf(view.state, line, col);
   const head = toCol ? offsetOf(view.state, line, toCol) : pos;
@@ -856,13 +902,14 @@ function cursorSync() {
 // Switches `doc` between source and preview. `at` ({line, end, word}, from
 // a double-click): select `word` in those source lines, else go to `line`.
 function setPreview(doc, on, at = null) {
-  if (!doc || doc.preview === on || (on && !isMarkdown(doc.path))) return;
+  if (!doc || doc.image || doc.preview === on || (on && !hasPreview(doc.path))) return;
   if (doc !== active) {
     doc.preview = on;
     doc.showPreviewState();
     return;
   }
   closeDefinition();
+  if (isSvg(doc.path)) { setSvgPreview(doc, on); return; }
   if (on) {
     const sync = cursorSync();
     doc.preview = true;
@@ -903,7 +950,7 @@ function setPreview(doc, on, at = null) {
 window.addEventListener("keydown", (e) => {
   const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!mod || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
-  if (!active || !isMarkdown(active.path)) return;
+  if (!active || active.image || !hasPreview(active.path)) return;
   const focus = document.activeElement;
   if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
   e.preventDefault();
@@ -932,6 +979,95 @@ async function showInTree(rel) {
   const row = rowOf(rel) ?? $("#tree .row");
   row?.scrollIntoView({ block: "nearest" });
   row?.focus();
+}
+
+// --- images ------------------------------------------------------------------------
+// imageview.js draws #img-view over the editor in #doc-host, as the
+// Markdown preview does (`.img-viewing` hides CodeMirror, which keeps the
+// doc's state underneath). Two kinds of tab use it:
+//   - Image tabs (`doc.image`): a raster image by its extension
+//     (`isRasterImage`), checked here with `statFile` (exists, a file, at
+//     most MAX_IMAGE_SIZE, else the refusal banner) and then loaded from
+//     `GET /workspace/<path>?v=<mtime>`; dropped from the OS, from an object
+//     URL of the File (revoked on close). Their EditorState is an empty
+//     locked doc that never shows, so everything that walks the tabs
+//     (dirty checks, renames, wrap) works unchanged. No save, no reveal at
+//     a line. The disk check stats them like text tabs (`reloadImage`):
+//     a new mtime loads the image again, keeping the zoom if its size in
+//     pixels is the same. A rename keeps the tab (the URL follows the path).
+//   - SVG tabs in preview: the text, unsaved edits included, as a blob URL
+//     (`imageSource`), rendered again SVG_REFRESH_MS after each change.
+// Each tab keeps its zoom and scroll (`viewState`) while another shows.
+// The status bar shows the size in pixels, the file size and the zoom.
+
+const SVG_REFRESH_MS = 150;
+
+const imgView = setupImageView({
+  pane: $("#img-view"),
+  onChange: () => { if (active && modeOf(active) === "image") updateStatus(); },
+});
+
+// What the viewer loads for `doc` (see imageview.js's `show`).
+function imageSource(doc) {
+  if (doc.image) {
+    return { name: doc.label, owned: false, url: () => doc.image.url ?? workspaceImageUrl(doc.path, doc.mtime) };
+  }
+  return {
+    name: doc.label,
+    owned: true,
+    vector: true,
+    url: () => URL.createObjectURL(new Blob([doc.currentState.doc.toString()], { type: "image/svg+xml" })),
+  };
+}
+
+async function openImage(path, focus) {
+  let stat;
+  try {
+    stat = await neel.statFile(path);
+  } catch (e) {
+    showRefusal(path, e.message);
+    return null;
+  }
+  const problem = !stat.exists ? `No such file: ${path}`
+    : stat.isDir ? `${path} is a folder.`
+    : stat.size > MAX_IMAGE_SIZE ? `${path} is ${mib(stat.size)}. Images over ${mib(MAX_IMAGE_SIZE)} aren't supported.`
+    : null;
+  if (problem) { showRefusal(path, problem); return null; }
+  if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
+  const doc = new Doc(path, { text: "", bom: false, mtime: stat.mtime }, null, { size: stat.size, url: null });
+  docs.set(path, doc);
+  activateDoc(doc, focus);
+  return doc;
+}
+
+// The image file changed on disk (`stat` is its new state): load it again.
+async function reloadImage(doc, stat) {
+  if (doc.dropped) {
+    const file = await currentFile(doc.external);
+    if (docs.get(doc.path) !== doc) return;
+    URL.revokeObjectURL(doc.image.url);
+    doc.image.url = URL.createObjectURL(file);
+  }
+  doc.mtime = stat.mtime;
+  doc.image.size = stat.size;
+  if (doc === active) { imgView.refresh(); updateStatus(); }
+}
+
+// An SVG tab between its source and the rendered image.
+function setSvgPreview(doc, on) {
+  doc.preview = on;
+  if (on) {
+    $("#doc-host").classList.add("img-viewing");
+    imgView.show(imageSource(doc), doc.viewState);
+    imgView.focus();
+  } else {
+    doc.viewState = imgView.state ?? doc.viewState;
+    imgView.hide();
+    $("#doc-host").classList.remove("img-viewing");
+    view.focus();
+  }
+  doc.showPreviewState();
+  updateStatus();
 }
 
 // --- files dropped on the editor ---------------------------------------------------
@@ -1018,6 +1154,15 @@ function openDropped(dt) {
         return;
       }
     }
+    const key = `//dropped/${++droppedCount}/${file.name}`;
+    if (isRasterImage(file.name)) {
+      const doc = new Doc(key, { text: "", bom: false, mtime: file.lastModified / 1000 },
+        { display: file.name, dropped: true, handle, file },
+        { size: file.size, url: URL.createObjectURL(file) });
+      docs.set(key, doc);
+      activateDoc(doc);
+      return;
+    }
     let text;
     try {
       text = await readDroppedFile(file);
@@ -1025,7 +1170,6 @@ function openDropped(dt) {
       showRefusal(file.name, e.message);
       return;
     }
-    const key = `//dropped/${++droppedCount}/${file.name}`;
     const doc = new Doc(key, text, { display: file.name, dropped: true, handle, file });
     docs.set(key, doc);
     activateDoc(doc);
@@ -1999,12 +2143,16 @@ async function checkOnce(doc, loud) {
   const stat = await doc.stat();
   if (docs.get(doc.path) !== doc) return;
   if (!stat.exists) {
-    if (!doc.missing) notice(`${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
+    if (!doc.missing) {
+      notice(doc.image ? `${doc.label} was deleted on disk.`
+        : `${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
+    }
     doc.missing = true;
     return;
   }
   doc.missing = false;
   if (stat.mtime === doc.mtime) return;
+  if (doc.image) { await reloadImage(doc, stat); return; }
   const file = await doc.read();
   if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) return;
   const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
@@ -2073,7 +2221,7 @@ async function checkDiskTimes() {
 // The active editor's selected text when it lies on one line (find in files
 // fills its box with it), else "".
 function selectedText() {
-  if (!active || !view) return "";
+  if (!active || !view || modeOf(active) === "image") return "";
   if (active.preview) {
     const sel = window.getSelection();
     if (!sel?.rangeCount || !$("#md-preview").contains(sel.getRangeAt(0).commonAncestorContainer)) return "";
@@ -2088,8 +2236,7 @@ function selectedText() {
 // Focus the editor if a file is open (layout.js, when a panel with the focus folds away).
 function focusEditor() {
   if (!active || !view) return false;
-  if (active.preview) preview.focus();
-  else view.focus();
+  focusDoc(active);
   return true;
 }
 

@@ -17,7 +17,8 @@
 ## (`stampsIn`, cheap: one stat each) and re-lists or reloads what changed.
 ##
 ## `readImageIn` reads an image (by extension only: png, jpg, gif, webp,
-## avif, bmp, ico, svg) for the Markdown preview; nothing else is ever
+## avif, bmp, ico, svg) for the Markdown preview and the editor's image
+## tabs (imageview.js keeps the same list, minus svg); nothing else is ever
 ## served over plain HTTP.
 ##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
@@ -340,8 +341,8 @@ proc imageType*(rel: string): string =
     if e == ext: return mime
 
 proc readImageIn*(root, rel: string; maxSize = MaxImageSize): tuple[data, mime: string] =
-  ## An image file of the workspace, for the Markdown preview's `<img>`
-  ## (`GET /workspace/<path>` in nimium.nim). Only the types `imageType`
+  ## An image file of the workspace, for the Markdown preview's `<img>` and
+  ## the image tabs (`GET /workspace/<path>` in nimium.nim). Only the types `imageType`
   ## knows; anything else raises `PathError`, so the route never serves
   ## source files or secrets. Raises `TooLargeError` above `maxSize` bytes.
   result.mime = imageType(rel)

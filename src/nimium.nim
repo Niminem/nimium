@@ -21,7 +21,7 @@
 ## routes: `PUT /upload/<id>?offset=N`, the chunks of files dropped into the
 ## tree from the OS (see "copies from the OS"; `maxBodySize` is set just
 ## above the page's 8 MiB chunks), and `GET /workspace/<path>`, images for
-## the Markdown preview (`workspaceImage`).
+## the Markdown preview and the image tabs (`workspaceImage`).
 ##
 ## One nimium per workspace (`nimium/instance`): a second launch on a folder
 ## that already has one prints its URL, opens it (unless `--no-open`) and
@@ -260,7 +260,8 @@ proc uploadChunk(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
 
 proc workspaceImage(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
   ## `GET /workspace/<path>`: an image of the workspace for the Markdown
-  ## preview (`readImageIn`: image types only, inside the workspace). Neel
+  ## preview and the editor's image tabs (`readImageIn`: image types only,
+  ## inside the workspace; the page adds `?v=<mtime>`, ignored here). Neel
   ## has already refused other hosts and cross-site requests, so another
   ## site's `<img>` gets a 403. A cross-site top-level navigation still
   ## passes, so `sandbox` keeps an opened SVG from running scripts in
