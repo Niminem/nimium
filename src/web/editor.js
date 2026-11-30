@@ -3,14 +3,16 @@
 // One EditorView shows the active file; every open file keeps its own
 // EditorState (document, selection, undo history) and is swapped in with
 // `view.setState` (an empty state once the last tab closes, so the hidden
-// view doesn't hold on to the closed file's text). Files go through the Nim procs in src/nimium/files.nim
-// (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
-// relative to the workspace and refuse anything that leaves it. Text files
-// open up to 50 MB (`MAX_TEXT_SIZE`); saves over 8 MB go in chunks (see
-// "saving big files"). Bigger workspace files open read-only in a viewer
-// that loads only the lines on screen (bigview.js; see "files over 50 MB"). The open text tabs share a memory budget of about
-// 500 MB, estimated from their sizes; a file that doesn't fit waits in a
-// banner until tabs are closed (see "memory budget"). The tree can
+// view doesn't hold on to the closed file's text). Files go through the Nim
+// procs in src/nimium/files.nim (`listDir`, `readTextFile`, `writeTextFile`,
+// `statFile`), which take paths relative to the workspace and refuse
+// anything that leaves it. Text files open up to 50 MB (`MAX_TEXT_SIZE`);
+// saves over 8 MB go in chunks (see "saving big files"). Bigger workspace
+// files open read-only in a viewer that loads only the lines on screen
+// (bigview.js; see "files over 50 MB"). The open text tabs share a memory
+// budget of about 500 MB, estimated from their sizes; a file that doesn't
+// fit waits in a banner until tabs are closed (see "memory budget"). How it
+// all fits together, and why: docs/memory.md. The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
 // Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
 // Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu

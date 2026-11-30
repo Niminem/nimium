@@ -36,7 +36,8 @@
 ## while the search is still the newest, so the count fills in as the scan
 ## goes and a newer search cancels an older one by not asking further.
 ##
-## The procs take the workspace root, as files.nim's do.
+## The procs take the workspace root, as files.nim's do. How the viewer
+## fits with the rest of Nimium's memory use: docs/memory.md.
 
 import std/[os, strutils, tables, locks, times]
 import files, search

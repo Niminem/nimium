@@ -15,18 +15,20 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
-| `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
+| `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), images (by extension only) for the Markdown preview |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
+| `src/nimium/bigfile.nim` | The viewer for files over 50 MB, server side: a sparse line index per file, line ranges, find in chunks |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
-| `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
+| `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
+| `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -43,8 +45,9 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/nim-mode.js` | Nim syntax highlighting (and the bare tokenizer, `nimTokens`, for markdown.js) |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
+| `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` and `fakeclaude.nim` are fakes that `tsuggest` and `tclaudestatus` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` and `fakeclaude.nim` are fakes that `tsuggest` and `tclaudestatus` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -74,7 +77,9 @@ nim r tests/tfiles.nim                    # one file
   `--no-open`) and exits with 0. So if a start "does nothing", look for a
   running Nimium on that folder.
 - The frontend has no build step. Edits to `src/web/` show up after a page
-  reload. Nim changes need a rebuild and restart.
+  reload. Nim changes need a rebuild and restart. A release build
+  (`-d:release`) packs `src/web/` into the exe, so web edits need a rebuild
+  there; develop on the debug build.
 - Previews in the Claude desktop app use `.claude/launch.json`. That file is
   gitignored because it holds machine-specific paths, so create it on each
   machine. Example entry: `{"name": "nimium-serve", "runtimeExecutable":
@@ -341,6 +346,23 @@ nim r tests/tfiles.nim                    # one file
   shows a folded tree, and a folder collapsed afterwards stays collapsed
   until another activation. Files outside the workspace leave the tree alone.
 
+- **Big files and memory** (decided 2026-11-30; how it works, limits and
+  measurements in [docs/memory.md](docs/memory.md)). Files up to 50 MB open
+  in a normal editable tab; saves over 8 MB go in 8 MiB chunks and replace
+  the file (keeping its permissions; written into it where replacing can't
+  be done); Neel's message limit is 128 MiB. `nim check` skips files over
+  5 MB, the Markdown preview is off over 1 MB. A memory budget estimated at
+  3 bytes per character of the open text tabs: the status bar shows it from
+  100 MB, amber from 400 MB; a file that would pass 500 MB waits behind a
+  banner listing the biggest tabs to close (files under 1 MB always open;
+  nothing closes by itself). Files over 50 MB open in a read-only viewer
+  (no editing of files that big, ever): lines read from the server as they
+  scroll into view, find on the server, find in files over them too.
+  Files over 50 MB dropped on the editor from the OS stay refused (a
+  page-side viewer may come later). Only the active chat keeps its messages
+  on the page; long chats open on their last 3 MB of transcript, with Load
+  earlier and Load all (asking above 50 MB).
+
 ## Next up
 
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
@@ -401,8 +423,9 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   only roughly (see `markdown.js`). Claude's chat replies are still plain
   text; `markdown.js` could render them. Relative links and images don't
   resolve in files outside the workspace.
-- Chat history has no way to hide or delete entries. Long chats show only the
-  last 1500 events.
+- Chat history has no way to hide or delete entries. After switching chats,
+  answered approvals lose their "Allowed." mark and notes from before the
+  switch are gone (the transcript has neither).
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.

@@ -98,6 +98,13 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
   2026-11-28, see below), and that a really minimized window or background
   tab sends no `diskStamps` calls (DevTools, Network, WS frames; passed with
   `document.hidden` forced on in the pane).
+- Big files and long chats by hand in Chrome (passed in the Claude desktop
+  browser pane on 2026-11-30, see docs/memory.md): a 50 MB file opens,
+  types and saves; the memory figure and the "not enough room" banner
+  (open copies of a 50 MB file in their own tabs until it passes 500 MB); a
+  file over 50 MB in the viewer (scroll, find, go to line, a growing log);
+  a long chat's Load earlier / Load all, and switching chats while one is
+  streaming or waiting for an approval.
 
 ### Last verified
 
@@ -245,6 +252,20 @@ link in a real chat tool card (it calls the same `openFile`).
   Nimium from a plain terminal with `CLAUDE_CONFIG_DIR` at an empty folder
   instead.
 
+- Big files (docs/memory.md; checked on Windows 2026-11-30):
+  - A text file over 8 MB with an execute bit (`chmod +x`): edit, Cmd+S
+    (a chunked save), then `ls -li` shows a new inode (the file was
+    replaced) with the same mode and owner. `tfiles`'s "chunked saves"
+    tests cover this offline; this is the path through the browser.
+  - The fallbacks that write into the file instead: a file with a second
+    hard link (`ln big.nim big2.nim`; both names still show the new text
+    after the save), and a folder you can't create files in but the file is
+    writable (`chmod a-w` on the folder; the save still works).
+  - A file over 50 MB opens in the viewer: scrolling, Cmd+End, the
+    scrollbar dragged to the middle, find (Aa on and off), go to line
+    (Ctrl+G), find in files reaching it, and a log growing at the end
+    (`yes line >> huge.log` for a second) shows its new lines.
+
 ### Last verified
 
 2026-11-27, macOS 13.7, Intel, Nim 2.2.12, Claude Code 2.1.330: `nimble
@@ -288,6 +309,19 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   code 4, or note what it was); without `xdg-open` on the `PATH`, the
   notice says it comes with xdg-utils; a file with an execute bit asks
   first. `tshell`'s POSIX opener tests pass.
+- Big files (docs/memory.md; checked on Windows 2026-11-30):
+  - A text file over 8 MB with an execute bit (`chmod +x`): edit, Ctrl+S
+    (a chunked save), then `ls -li` shows a new inode (the file was
+    replaced) with the same mode and owner. `tfiles`'s "chunked saves"
+    tests cover this offline; this is the path through the browser.
+  - The fallbacks that write into the file instead: a file with a second
+    hard link (`ln big.nim big2.nim`; both names still show the new text
+    after the save), and a folder you can't create files in but the file is
+    writable (`chmod a-w` on the folder; the save still works).
+  - A file over 50 MB opens in the viewer: scrolling, Ctrl+End, the
+    scrollbar dragged to the middle, find (Aa on and off), go to line
+    (Ctrl+G), find in files reaching it, and a log growing at the end
+    (`yes line >> huge.log` for a second) shows its new lines.
 
 ### Last verified
 

@@ -29,7 +29,8 @@
 ## `loadTranscript` reads back from the end of the file (or from an event the
 ## page already shows, for Load earlier) until it has about
 ## `DefaultChunkBytes` of the transcript, so a chat opens at the same speed
-## whatever its length. The page (app.js) passes its own chunk size.
+## whatever its length. The page (app.js) passes its own chunk size (see
+## docs/memory.md).
 ##
 ## Everything here is pure: it takes the projects folder and the workspace
 ## path, so tests can point it at a temporary folder.
