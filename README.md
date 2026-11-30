@@ -45,7 +45,9 @@ you moved to with Tab. Delete asks first and moves
 it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 Reveal in File Explorer (Reveal in Finder on macOS, Open Containing Folder
-on Linux) in the right-click menu shows the item in your file manager.
+on Linux) in the right-click menu shows the item in your file manager, and
+Open with Default App opens a file (a PDF, a video) in the app your system
+uses for it; programs and scripts ask first.
 The tree keeps up with the disk by itself, whatever changes it (Claude, a
 terminal, a build): within about 2 seconds while the page is visible, and
 at once when you come back to the window.

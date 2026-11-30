@@ -18,7 +18,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), images (by extension only) for the Markdown preview |
-| `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), and finding a file dropped on the chat in the file manager's selection |
+| `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -300,6 +300,17 @@ nim r tests/tfiles.nim                    # one file
   file manager's selection; nothing is copied. Dragging out of the browser
   was ruled out (Chrome-only `DownloadURL`, single files); Reveal in File
   Explorer / Finder / Open Containing Folder replaces it.
+
+- **Open with Default App** (decided 2026-11-30): for files the editor
+  can't show (PDF, audio, video, Office, archives), the tree's menu (files
+  only; a folder is Reveal's job) and the "Can't open" banner (binary or
+  too large workspace files) hand the file to the OS, as a double-click
+  would, the same on Windows, macOS and Linux. No Windows-only Open With…
+  picker; Windows shows its own picker for a type with no app. Programs
+  and scripts (`runsWhenOpened` in `shell.nim`: a fixed extension list,
+  `PATHEXT`, execute bits) open only after a confirm. Previews of PDF,
+  audio and video in the editor may come later; serving them would need
+  byte ranges on the HTTP route.
 
 ## Next up
 

@@ -151,6 +151,16 @@ proc revealEntry(relPath: string) {.expose.} =
   ## nimium/shell). A link is shown itself, not its target.
   revealPath(resolveEntry(root(), relPath, "reveal"))
 
+proc openWithDefaultApp(relPath: string; confirmed = false): bool {.expose.} =
+  ## Opens a workspace file with the OS's default app (see nimium/shell);
+  ## true once it was handed to the OS. A file that may run when opened
+  ## (`runsWhenOpened`) is opened only when `confirmed`: false means the
+  ## page should ask the user and call again.
+  let path = defaultAppTarget(root(), relPath)
+  if not confirmed and runsWhenOpened(path): return false
+  openWithDefault(path)
+  true
+
 proc locateDropped(items: seq[DroppedItem]): seq[string] {.expose.} =
   ## Absolute paths of items dropped on the chat, from the file manager's
   ## selection (see nimium/shell); "" for each one not found.

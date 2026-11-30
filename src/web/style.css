@@ -273,6 +273,9 @@ button.icon svg {
 .refusal-text { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .refusal-title { color: var(--error); }
 .refusal-close { font-size: 18px; line-height: 1; }
+.refusal-actions { margin-top: 8px; }
+.refusal-actions[hidden] { display: none; }
+.refusal-open { padding: 3px 10px; font-size: 13px; }
 
 #doc-host { flex: 1; min-height: 0; position: relative; }
 #doc-host[hidden] { display: none; }

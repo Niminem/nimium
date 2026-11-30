@@ -18,13 +18,41 @@
 ## the list is empty and the page asks the user to paste the path. `locate`
 ## then matches the dropped items against those paths by name, kind, size
 ## and modification time; it is pure, so `tests/tshell.nim` covers it.
+##
+## `openWithDefault` opens a file with the OS's default app, as a
+## double-click in the file manager does: `ShellExecuteExW` with the type's
+## default verb on Windows (no shell, so nothing to quote: `&`, `^`, `%`
+## are plain characters; a type with no app gets Windows' own "How do you
+## want to open this file?" picker, the `openas` verb), `open` on macOS,
+## `xdg-open` on Linux. Files only: a folder would open in the file
+## manager, which is Reveal's job. It works the same on every OS; a
+## Windows-only Open With… picker was ruled out. `defaultAppTarget`
+## resolves the workspace path (`resolveInside`, so a link counts only if
+## its target is in the workspace too) and refuses folders.
+##
+## Opening a program or a script with its default app runs it, so nimium
+## never does that unasked: `runsWhenOpened` names the files that may run
+## (one extension list on every OS, `RunExtensions`, plus `PATHEXT` on
+## Windows and any execute bit on macOS and Linux) and the page asks the
+## user first. Some of them only open in an editor on a given machine
+## (`.js`, `.py`): asking costs a click, running something by surprise
+## costs more.
+##
+## On POSIX the opener runs in an orphaned subshell that prints its exit
+## code. nimium waits up to `OpenWaitMs` for it, so a missing `xdg-open` or
+## a type with no app is reported (`openFailure`), and otherwise moves on
+## (the generic `xdg-open` waits for the app to exit) without leaving a
+## zombie behind. `tests/tshell.nim` drives that with a fake opener.
 
 import std/[os, osproc, strutils, times]
 when defined(windows):
-  import std/base64
-import pipes
+  import std/[base64, widestrs, winlean]
+import files, pipes
 
 type
+  OpenError* = object of CatchableError
+    ## The OS could not open a file with its default app.
+
   DroppedItem* = object
     ## What the page knows about a dropped item.
     name*: string
@@ -165,3 +193,144 @@ proc revealPath*(path: string) =
                          options = {poParentStreams})
     discard p.waitForExit(5000)
     p.close()
+
+# --- Open with Default App ----------------------------------------------------------
+
+const
+  RunExtensions* = [
+    # Windows: programs, installers, shortcuts and what Windows Script Host runs
+    ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+    ".wsh", ".msc", ".msi", ".msp", ".scr", ".pif", ".cpl", ".hta", ".reg", ".inf",
+    ".lnk", ".url", ".scf", ".appref-ms", ".application",
+    # macOS and Linux: scripts and packages
+    ".command", ".tool", ".sh", ".bash", ".zsh", ".csh", ".ksh", ".fish", ".run",
+    ".appimage", ".desktop", ".pkg", ".mpkg", ".workflow", ".scpt", ".applescript",
+    ".terminal",
+    # interpreters a machine may have associated
+    ".py", ".pyw", ".pl", ".rb", ".jar"]
+    ## Lower case. Files that may run when opened with their default app.
+  OpenWaitMs* = 3000
+    ## POSIX: how long to wait for the opener's exit code.
+
+proc runsWhenOpened*(path: string): bool =
+  ## Whether opening the file `path` with its default app may run it
+  ## (see the module header). The page asks before opening such a file.
+  let ext = path.splitFile.ext.toLowerAscii
+  if ext in RunExtensions: return true
+  when defined(windows):
+    if ext.len > 0:
+      for e in getEnv("PATHEXT").split(';'):
+        if cmpIgnoreCase(e.strip, ext) == 0: return true
+  else:
+    let perms = try: getFilePermissions(path) except OSError: {}
+    if perms * {fpUserExec, fpGroupExec, fpOthersExec} != {}: return true
+
+proc defaultAppTarget*(root, rel: string): string =
+  ## The absolute path of the workspace file `rel` to open with its default
+  ## app. Raises `PathError` outside the workspace (a link whose target is
+  ## outside too) and `OpenError` for folders and missing files. Messages
+  ## don't name the file: the page does.
+  result = resolveInside(root, rel)
+  if dirExists(result):
+    raise newException(OpenError, "it is a folder; only files open with their default app.")
+  if not fileExists(result):
+    raise newException(OpenError, "no such file.")
+
+proc openFailure*(opener: string; code: int): string =
+  ## The message for a POSIX opener (`open`, `xdg-open`) that exited with
+  ## `code`.
+  let tool = opener.extractFilename
+  if code == 127:
+    result = tool & " was not found"
+    if tool == "xdg-open": result.add " (it comes with xdg-utils)"
+    result.add "."
+  elif tool == "xdg-open" and code == 3:
+    result = "xdg-open found no tool to open files with (is a desktop environment set up?)."
+  elif (tool == "xdg-open" and code == 4) or (tool == "open" and code == 1):
+    result = "no default app is set for this type of file."
+  else:
+    result = tool & " failed (exit code " & $code & ")."
+
+when defined(windows):
+  type ShellExecuteInfoW = object
+    cbSize: uint32
+    fMask: uint32
+    hwnd: Handle
+    lpVerb, lpFile, lpParameters, lpDirectory: WideCString
+    nShow: int32
+    hInstApp: Handle
+    lpIDList: pointer
+    lpClass: WideCString
+    hkeyClass: Handle
+    dwHotKey: uint32
+    hIconOrMonitor: Handle
+    hProcess: Handle
+
+  proc shellExecuteExW(info: ptr ShellExecuteInfoW): WINBOOL
+    {.stdcall, dynlib: "shell32", importc: "ShellExecuteExW".}
+  proc coInitializeEx(reserved: pointer; coInit: uint32): int32
+    {.stdcall, dynlib: "ole32", importc: "CoInitializeEx".}
+  proc coUninitialize() {.stdcall, dynlib: "ole32", importc: "CoUninitialize".}
+
+  const
+    SeeMaskNoAsync = 0x100'u32       # return only once the launch is done (a pool thread)
+    SeeMaskFlagNoUi = 0x400'u32      # errors come back to us, not as a message box
+    CoinitApartmentThreaded = 0x2'u32
+    CoinitDisableOle1Dde = 0x4'u32
+    SwShowNormal = 1'i32
+    ErrorNoAssociation = 1155'i32
+    ErrorCancelled = 1223'i32        # the user said no (UAC, the picker)
+
+  proc shellExecute(verb, path: string; mask: uint32): int32 =
+    ## 0, or the Windows error code. `verb` "" is the type's default verb,
+    ## what a double-click runs.
+    let wverb = newWideCString(verb)
+    let wpath = newWideCString(path)
+    let wdir = newWideCString(path.parentDir)
+    var info = ShellExecuteInfoW(fMask: mask, nShow: SwShowNormal)
+    info.cbSize = uint32(sizeof(info))
+    info.lpFile = wpath
+    info.lpDirectory = wdir
+    if verb.len > 0: info.lpVerb = wverb
+    if shellExecuteExW(addr info) != 0: 0'i32 else: getLastError()
+
+else:
+  proc runOpener*(opener, path: string; waitMs = OpenWaitMs) =
+    ## Runs `opener path` in an orphaned subshell that prints its exit code;
+    ## raises `OpenError` if that is not 0 within `waitMs`. Returns as soon
+    ## as the opener succeeded, or after `waitMs` if it is still running.
+    const script = "( \"$0\" \"$1\" </dev/null >/dev/null 2>&1; echo \"$?\" ) &"
+    var p: Process
+    try:
+      p = startProcess("/bin/sh", args = ["-c", script, opener, path], options = {})
+    except OSError as e:
+      raise newException(OpenError, "could not start " & opener & ": " & e.msg)
+    defer: p.close()
+    discard p.waitForExit(5000)  # the outer sh, which exits at once
+    var output = ""
+    let deadline = epochTime() + waitMs / 1000
+    while '\n' notin output and epochTime() < deadline:
+      let (data, eof) = p.readAvailable(50)
+      output.add data
+      if eof: break
+    let code = try: parseInt(output.strip) except ValueError: 0  # still running
+    if code != 0:
+      raise newException(OpenError, openFailure(opener, code))
+
+proc openWithDefault*(path: string) =
+  ## Opens the file `path` (absolute) with the OS's default app, without
+  ## waiting for the app. Raises `OpenError` when the OS reports a failure.
+  ## Callers check `runsWhenOpened` first.
+  when defined(windows):
+    let hr = coInitializeEx(nil, CoinitApartmentThreaded or CoinitDisableOle1Dde)
+    defer:
+      if hr >= 0: coUninitialize()
+    var err = shellExecute("", path, SeeMaskNoAsync or SeeMaskFlagNoUi)
+    if err == ErrorNoAssociation:
+      err = shellExecute("openas", path, SeeMaskNoAsync)
+    if err != 0 and err != ErrorCancelled:
+      raise newException(OpenError, osErrorMsg(OSErrorCode(err)).strip)
+  elif defined(macosx):
+    runOpener("open", path)
+  else:
+    runOpener("xdg-open", path)

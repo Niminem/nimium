@@ -9,7 +9,13 @@
 // Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
 // Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu
 // has Reveal in File Explorer / Finder (Open Containing Folder on Linux,
-// `revealEntry`).
+// `revealEntry`) and, for files, Open with Default App
+// (`openWithDefaultApp`): the OS opens it as a double-click would, the same
+// on every OS. A file that may run when opened (a program, a script) is
+// opened only after a confirm; the server decides which ones those are
+// (`runsWhenOpened` in src/nimium/shell.nim). The "Can't open" banner
+// offers the same button for a workspace file the editor refuses (binary,
+// too large), so a PDF is one click from its app.
 //
 // Files from the OS (Chrome never gives their paths). Dropped on the tree
 // they are copied in, in chunks (`uploadBegin`, `PUT /upload/<id>`,
@@ -179,13 +185,21 @@ function copyProgress(text, fraction = null) {
 function hideCopyBox() { $("#copy-box").hidden = true; }
 
 // A file that cannot be opened (too large, binary, refused) gets a banner in
-// the editor area that stays until it is dismissed.
-function showRefusal(path, message) {
+// the editor area that stays until it is dismissed. `openable`: a workspace
+// file that exists, which gets Open with Default App.
+let refusedPath = null;
+
+function showRefusal(path, message, { openable = false } = {}) {
+  refusedPath = openable ? path : null;
   $("#doc-refusal .refusal-title").textContent = `Can't open ${baseName(path)}`;
   $("#doc-refusal .refusal-msg").textContent = message;
+  $("#doc-refusal .refusal-actions").hidden = !openable;
   $("#doc-refusal").hidden = false;
 }
 $("#doc-refusal .refusal-close").addEventListener("click", () => { $("#doc-refusal").hidden = true; });
+$("#doc-refusal .refusal-open").addEventListener("click", async () => {
+  if (refusedPath && await openWithDefaultApp(refusedPath)) $("#doc-refusal").hidden = true;
+});
 
 // --- theme -------------------------------------------------------------------------
 // Colors come from the CSS variables in style.css, so the editor follows the
@@ -669,7 +683,7 @@ async function openFile(path, { focus = true } = {}) {
   try {
     file = await neel.readTextFile(path);
   } catch (e) {
-    showRefusal(path, e.message);
+    showRefusal(path, e.message, { openable: e.name === "BinaryFileError" || e.name === "TooLargeError" });
     return null;
   }
   if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
@@ -1032,7 +1046,7 @@ async function openImage(path, focus) {
     : stat.isDir ? `${path} is a folder.`
     : stat.size > MAX_IMAGE_SIZE ? `${path} is ${mib(stat.size)}. Images over ${mib(MAX_IMAGE_SIZE)} aren't supported.`
     : null;
-  if (problem) { showRefusal(path, problem); return null; }
+  if (problem) { showRefusal(path, problem, { openable: stat.exists && !stat.isDir }); return null; }
   if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
   const doc = new Doc(path, { text: "", bom: false, mtime: stat.mtime }, null, { size: stat.size, url: null });
   docs.set(path, doc);
@@ -1551,6 +1565,22 @@ async function revealPath(path) {
   }
 }
 
+// Hands a workspace file to the OS's default app (`openWithDefaultApp`,
+// src/nimium/shell.nim). The server says when the file may run when opened;
+// then it asks here first. True once the OS has it.
+async function openWithDefaultApp(path) {
+  try {
+    if (await neel.openWithDefaultApp(path, false)) return true;
+    if (!confirm(`${baseName(path)} may run as a program when opened with its default app.\n\nOpen it anyway?`)) {
+      return false;
+    }
+    return await neel.openWithDefaultApp(path, true);
+  } catch (e) {
+    notice(`Could not open ${path}: ${e.message}`, true);
+    return false;
+  }
+}
+
 // --- context menu ---
 
 const menu = $("#tree-menu");
@@ -1565,8 +1595,9 @@ function showMenu(x, y, entry) {
     items.push(null,
       ["Rename…", () => startRename(entry.path), IS_MAC ? "↩" : "F2"],
       ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"],
-      null,
-      [REVEAL, () => revealPath(entry.path)]);
+      null);
+    if (!entry.isDir) items.push(["Open with Default App", () => openWithDefaultApp(entry.path)]);
+    items.push([REVEAL, () => revealPath(entry.path)]);
   }
   menu.replaceChildren(...items.map((item) => {
     if (!item) return el("hr");

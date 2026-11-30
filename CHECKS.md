@@ -28,7 +28,10 @@ when someone runs into them.
   doesn't replace nimium; one file dropped on the editor (read-only tab,
   the lock asks Chrome for write access, Mod+S writes the original), one
   dropped on the chat ("Reference: <path>"), Reveal in the tree's
-  menu; `nim check` on save and
+  menu; Open with Default App (a text file and a PDF from the tree's menu
+  and from the "Can't open" banner, a name with spaces, `&` and `%`, a
+  script asks first and No runs nothing, a folder has no such item);
+  `nim check` on save and
   after a Claude turn, the problems panel; definition popup, read-only
   stdlib tab, unlock and save; Ctrl+Space with filtering and Enter, the
   crash retry on a file that imports Neel; Alt+click for a second cursor;
@@ -156,6 +159,17 @@ SVG's Ctrl+Shift+V / eye button with unsaved edits, live updates from
 disk and the last good render kept under a message for broken XML. Then
 by hand in Chrome the same day: everything above with a real mouse, the
 page never zooming.
+Open with Default App on 2026-11-30 in the Claude desktop browser pane:
+`notes & 100% ^x.txt` from the tree's menu opened in Notepad under its
+own name; a PDF from the "Can't open" banner reached Edge (on that
+machine Windows put up its own "Pick an app" first, for any launch of a
+`.pdf`: `ShellExecuteExW` succeeded and Windows chose to ask), and the
+banner closed; a type with no app showed Windows' picker; `run.bat` asked
+first and No ran nothing; folders have no such item; a missing file, a
+folder, `..` and an absolute path were refused by the server. Then by
+hand in Chrome the same day: all of the above with the user's own files,
+the banner's button, the confirm for a script (Cancel and OK), and
+Windows' picker for a type with no app.
 
 ## macOS
 
@@ -195,6 +209,11 @@ page never zooming.
   deltas, a mouse's Cmd+wheel as accelerated ones) and never zoom the
   page; a two-finger scroll only pans; Cmd+= / Cmd+- / Cmd+0 zoom the
   image, not the page; Cmd+Shift+V on an `.svg` tab.
+- Open with Default App: a PDF from the tree's menu and from the "Can't
+  open" banner opens in Preview; a `.command` and a `chmod +x` file with
+  no extension ask first (No runs nothing); a type with no app shows the
+  notice "no default app is set for this type of file" (or macOS's own
+  dialog: note which). `tshell`'s POSIX opener tests pass.
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
@@ -238,6 +257,11 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
 - The image viewer, part of the full pass: a touchpad pinch zooms the image
   (Chrome on Linux may not turn it into ctrl+wheel; note what it does),
   two-finger scrolling only pans.
+- Open with Default App (`xdg-open`): a PDF opens in the desktop's viewer
+  and nimium answers at once; a type with no app gives a notice (exit
+  code 4, or note what it was); without `xdg-open` on the `PATH`, the
+  notice says it comes with xdg-utils; a file with an execute bit asks
+  first. `tshell`'s POSIX opener tests pass.
 
 ### Last verified
 
