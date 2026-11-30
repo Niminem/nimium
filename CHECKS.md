@@ -62,7 +62,15 @@ when someone runs into them.
   fit; Mod+= / Mod+- / Mod+0 without the page zooming; status bar size and
   zoom; the file replaced on disk reloads, keeping the zoom at the same
   size; rename and delete from the tree; an image dropped from the file
-  manager; an SVG's eye button and Mod+Shift+V with unsaved edits); dark
+  manager; an SVG's eye button and Mod+Shift+V with unsaved edits); the
+  preview tab (clicking through files in the tree reuses one italic tab in
+  place; typing, Mod+S, a double-click on the file in the tree, Enter /
+  Cmd+Down on its row and a double-click on the tab each make it a normal
+  tab; scrolling, a click in the text, Mod+F and the Markdown preview
+  switch don't; quick open, find in files, problems, a definition and a
+  chat link land in it; an open file just shows its tab; a file reloaded
+  from disk stays a preview; a file dropped on the editor opens a normal
+  tab); dark
   scrollbars; Haiku chat with approve and deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button; the Claude banner (start Nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
@@ -170,6 +178,20 @@ folder, `..` and an absolute path were refused by the server. Then by
 hand in Chrome the same day: all of the above with the user's own files,
 the banner's button, the confirm for a script (Cancel and OK), and
 Windows' picker for a type with no app.
+The preview tab on 2026-11-30 in the Claude desktop browser pane: clicks
+through the tree reusing one italic tab (in place when it isn't last);
+typing, Ctrl+S from the tree row, a double-click and Enter on the tree
+row, and a double-click on the tab each pinning it; a wheel scroll, a
+click in the text, Ctrl+F, an empty paste, Alt+Z and the Markdown eye
+button not pinning it; quick open, find in files, a problems row, a
+Ctrl+click definition (in the workspace and the stdlib's read-only tab),
+`nimiumEditor.openFile` (the chat's link) and a Markdown link landing in
+it; an image in it; an open file only activating; a change on disk
+reloading it as a preview; F2 rename and Ctrl+Z in the tree keeping it;
+a delete from the tree closing it; a file dropped on the editor
+(a synthetic drop) opening a normal tab. Then by hand in Chrome the same
+day: all of the above, with a real drop from Explorer. Not checked: a
+link in a real chat tool card (it calls the same `openFile`).
 
 ## macOS
 
@@ -214,6 +236,9 @@ Windows' picker for a type with no app.
   no extension ask first (No runs nothing); a type with no app shows the
   notice "no default app is set for this type of file" (or macOS's own
   dialog: note which). `tshell`'s POSIX opener tests pass.
+- The preview tab in Chrome, part of the full pass: Cmd+S and Cmd+Down on
+  a tree row pin it, a Cmd+click definition lands in it, a trackpad's
+  double-click on the tab and on the tree row pins it.
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
@@ -254,6 +279,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   a `text/uri-list` (then the path appears directly; note which it was).
 - Find in the chat (Ctrl+F in a chat), part of the full pass.
 - The Markdown preview (Ctrl+Shift+V), part of the full pass.
+- The preview tab, part of the full pass.
 - The image viewer, part of the full pass: a touchpad pinch zooms the image
   (Chrome on Linux may not turn it into ctrl+wheel; note what it does),
   two-finger scrolling only pans.

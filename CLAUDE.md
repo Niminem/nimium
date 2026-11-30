@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module), read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
@@ -131,7 +131,9 @@ nim r tests/tfiles.nim                    # one file
 - Don't reuse the chat's global CSS class names `.tab`, `.pane` and `.dot` for
   other components. Give new components their own prefix (`.doc-tab`, `.history-item`, ...).
 - The chat (`app.js`) and the editor (`editor.js`) are loosely coupled:
-  `window.nimiumEditor.openFile(rel)` and `refreshTree()`, plus DOM events
+  `window.nimiumEditor.openFile(rel, {focus, preview})` and `refreshTree()`
+  (`openFile`, `reveal` and `openExternal` open in the preview tab unless
+  passed `preview: false`), plus DOM events
   `nimium:file-changed` {path} and `nimium:turn-ended`. `problems.js` listens
   to those and to the editor's `nimium:file-saved` {path},
   `nimium:path-moved` {from, to, isDir} and `nimium:path-deleted` {path}, and uses
@@ -157,7 +159,7 @@ nim r tests/tfiles.nim                    # one file
   and `onChange` (the status bar), editor.js hands it a source per tab and
   keeps each tab's zoom (`state`).
   `search.js` (find in files) stands alone, like `problems.js`: it uses
-  `nimiumEditor.reveal(path, line, col, {toCol, focus})` and
+  `nimiumEditor.reveal(path, line, col, {toCol, focus, preview})` and
   `nimiumEditor.selectedText()`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
@@ -311,6 +313,25 @@ nim r tests/tfiles.nim                    # one file
   `PATHEXT`, execute bits) open only after a confirm. Previews of PDF,
   audio and video in the editor may come later; serving them would need
   byte ranges on the HTTP route.
+
+- **Preview tab** (decided 2026-11-30, as in VS Code / Cursor): browsing
+  files fills one preview tab (name in italics) instead of piling up tabs.
+  Opens as preview: a single click in the tree, quick open, find in files,
+  problems rows, go-to-definition (outside-the-workspace tabs too), file
+  links in the chat's tool cards, links in the Markdown preview, images
+  like any file. Opening another file as a preview replaces the one there,
+  in the same place in the tab bar, dropping its tab state. **Pinned (a
+  normal tab) by:** any edit (typing, paste, undo/redo that changes the
+  text, a replace from the find bar; a reload from disk doesn't count),
+  Mod+S, a double-click on its file in the tree (or Enter / Cmd+Down there,
+  the keyboard's double-click; both still focus the editor), a
+  double-click on the tab, and a new file made in the tree. **Not pinned
+  by:** scrolling, **a click or the cursor in the text** (the user's
+  choice), focus, Mod+F, the Markdown / SVG source-preview switch. An
+  already open file just shows its tab (normal or preview). A file dropped
+  from the OS opens in a normal tab. No setting to turn it off. Open tabs
+  aren't saved across reloads, so neither is the flag. External tabs lost
+  their italics (the lock marks them); italics now mean the preview tab.
 
 ## Next up
 

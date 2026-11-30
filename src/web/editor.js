@@ -26,6 +26,14 @@
 // editor"). A file dropped anywhere else is refused, so Chrome never
 // navigates away from Nimium; the chat (app.js) takes its own drops.
 //
+// The preview tab, as in VS Code: files opened while browsing (a click in
+// the tree, quick open, find in files, problems, definitions, links in the
+// chat and the Markdown preview) share one tab, named in italics, which an
+// edit, Mod+S, a double-click on it, or a double-click / Enter on its file
+// in the tree turns into a normal tab. `openFile(path, {preview})`,
+// `reveal(..., {preview})` and `openExternal(..., {preview})` default to
+// `preview: true` (see "the preview tab").
+//
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
 // Cmd+Backspace delete, Shift+F10 / the menu key) act on it; a double-click
@@ -101,7 +109,7 @@
 // Loaded as a module after neel.js and app.js (see index.html).
 
 import {
-  EditorState, EditorView, Compartment, keymap, lineNumbers, highlightActiveLine,
+  EditorState, EditorView, Compartment, StateEffect, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor,
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
   indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
@@ -281,6 +289,9 @@ const hasPreview = (path) => isMarkdown(path) || isSvg(path);
 const language = new Compartment();   // swapped when a rename changes the extension
 const readOnly = new Compartment();   // external tabs, until unlocked
 const wrapping = new Compartment();   // word wrap, the same for every doc (setWrap)
+// Marks the transaction of a reload from disk (loadFromDisk): the one doc
+// change that doesn't pin the preview tab (see "the preview tab").
+const fromDisk = StateEffect.define();
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const LOCK_PATHS = {
@@ -342,6 +353,7 @@ class Doc {
     this.tab.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
     this.tab.addEventListener("auxclick", (e) => { if (e.button === 1) closeDoc(this); });
     this.tab.addEventListener("click", () => activateDoc(this));
+    this.tab.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) pinDoc(this); });
     $("#doc-tabs").append(this.tab);
   }
 
@@ -477,6 +489,7 @@ class Doc {
   }
 
   async save() {
+    pinDoc(this);
     if (this.saving || this.image) return;
     if (this.locked) {
       notice(`${this.label} is read-only. Click the lock on its tab to edit it.`);
@@ -606,6 +619,11 @@ function extensionsFor(path, locked = false) {
     wrapping.of(wrapExtension()),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
+      // An edit pins the preview tab; a reload from disk doesn't.
+      if (u.docChanged && active === previewTab &&
+          u.transactions.some((tr) => tr.docChanged && !tr.effects.some((e) => e.is(fromDisk)))) {
+        pinDoc(active);
+      }
       if (u.docChanged && active?.preview) {
         if (isSvg(active.path)) imgView.refresh(SVG_REFRESH_MS); else preview.refresh();
       }
@@ -675,10 +693,64 @@ function activateDoc(doc, focus = true) {
   updateStatus();
 }
 
-async function openFile(path, { focus = true } = {}) {
+// --- the preview tab ---
+// As in VS Code: browsing files (a click in the tree, quick open, find in
+// files, problems, definitions, links in the chat and the Markdown preview)
+// shows them in one preview tab, its name in italics, instead of a tab
+// each. Opening another file as a preview replaces the file in that tab,
+// in the same place in the tab bar; the old file's tab state is dropped.
+// The tab becomes a normal one (`pinDoc`) on an edit (any doc change but a
+// reload from disk: `fromDisk`), on Mod+S, on a double-click on the tab,
+// and when its file is opened with `preview: false` (a double-click or
+// Enter in the tree, a new file). Nothing else pins it: not scrolling, not
+// a click or the cursor in its text, not the focus, not find, not the
+// Markdown / SVG preview switch. A file that is already open just shows its
+// tab, whichever kind it is. Files dropped on the editor from the OS open
+// in a normal tab. Edits pin, so the preview tab never holds unsaved text;
+// if it did, it would be pinned rather than replaced. Not kept across page
+// reloads (no tab is).
+
+let previewTab = null;   // the Doc in the preview tab, or null
+
+function pinDoc(doc) {
+  if (!doc || doc !== previewTab) return;
+  previewTab = null;
+  doc.tab.classList.remove("preview-tab");
+}
+
+// Puts a newly made doc into `docs`: as the preview tab (`preview`),
+// replacing the file there if there is one, else as a normal tab at the end.
+function addDoc(doc, preview) {
+  if (preview && previewTab?.isDirty()) pinDoc(previewTab);
+  const old = preview ? previewTab : null;
+  if (old) {
+    old.tab.replaceWith(doc.tab);
+    const order = [...docs.values()].map((d) => (d === old ? doc : d));
+    docs.clear();
+    for (const d of order) docs.set(d.path, d);
+    if (old.image?.url) URL.revokeObjectURL(old.image.url);
+  } else {
+    docs.set(doc.path, doc);
+  }
+  if (preview) {
+    previewTab = doc;
+    doc.tab.classList.add("preview-tab");
+  }
+}
+
+// Shows a file that is already open; `preview: false` pins its tab.
+function showOpen(doc, focus, preview) {
+  if (!preview) pinDoc(doc);
+  activateDoc(doc, focus);
+  return doc;
+}
+
+// Opens a workspace file, or shows its tab if it is open. `preview` (the
+// default): in the preview tab (see above); false: in a tab of its own.
+async function openFile(path, { focus = true, preview = true } = {}) {
   const open = docs.get(path);
-  if (open) { activateDoc(open, focus); return open; }
-  if (isRasterImage(path)) return openImage(path, focus);
+  if (open) return showOpen(open, focus, preview);
+  if (isRasterImage(path)) return openImage(path, focus, preview);
   let file;
   try {
     file = await neel.readTextFile(path);
@@ -686,9 +758,9 @@ async function openFile(path, { focus = true } = {}) {
     showRefusal(path, e.message, { openable: e.name === "BinaryFileError" || e.name === "TooLargeError" });
     return null;
   }
-  if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
+  if (docs.has(path)) return showOpen(docs.get(path), focus, preview);  // opened twice at once
   const doc = new Doc(path, file);
-  docs.set(path, doc);
+  addDoc(doc, preview);
   activateDoc(doc, focus);
   return doc;
 }
@@ -700,6 +772,7 @@ function closeDoc(doc, force = false, focus = true) {
   }
   const paths = [...docs.keys()];
   const i = paths.indexOf(doc.path);
+  if (doc === previewTab) previewTab = null;
   docs.delete(doc.path);
   doc.tab.remove();
   if (doc.image?.url) URL.revokeObjectURL(doc.image.url);
@@ -829,9 +902,9 @@ function setProblems(path, problems) {
 // Opens `path` with the cursor at a 1-based line and nim column. With
 // `toCol` (a nim column on the same line) the text up to it is selected;
 // `focus: false` opens the file but leaves the keyboard focus where it is
-// (find in files, search.js).
-async function reveal(path, line, col = 1, { toCol, focus = true } = {}) {
-  goTo(await openFile(findDoc(path)?.path ?? path, { focus }), line, col, toCol, focus);
+// (find in files, search.js). `preview` as for openFile (default true).
+async function reveal(path, line, col = 1, { toCol, focus = true, preview = true } = {}) {
+  goTo(await openFile(findDoc(path)?.path ?? path, { focus, preview }), line, col, toCol, focus);
 }
 
 function goTo(doc, line, col, toCol, focus = true) {
@@ -848,8 +921,9 @@ function goTo(doc, line, col, toCol, focus = true) {
 }
 
 // Opens a file outside the workspace that nimsuggest pointed to, read-only,
-// at a 1-based line and nim column. `display` is its short name.
-async function openExternal(file, display, line, col = 1) {
+// at a 1-based line and nim column. `display` is its short name. `preview`
+// as for openFile (default true).
+async function openExternal(file, display, line, col = 1, { preview = true } = {}) {
   let doc = docs.get(file);
   if (!doc) {
     let text;
@@ -862,9 +936,10 @@ async function openExternal(file, display, line, col = 1) {
     doc = docs.get(file);
     if (!doc) {
       doc = new Doc(file, text, { file, display });
-      docs.set(file, doc);
+      addDoc(doc, preview);
     }
   }
+  if (!preview) pinDoc(doc);
   activateDoc(doc);
   goTo(doc, line, col);
 }
@@ -1034,7 +1109,7 @@ function imageSource(doc) {
   };
 }
 
-async function openImage(path, focus) {
+async function openImage(path, focus, preview) {
   let stat;
   try {
     stat = await neel.statFile(path);
@@ -1047,9 +1122,9 @@ async function openImage(path, focus) {
     : stat.size > MAX_IMAGE_SIZE ? `${path} is ${mib(stat.size)}. Images over ${mib(MAX_IMAGE_SIZE)} aren't supported.`
     : null;
   if (problem) { showRefusal(path, problem, { openable: stat.exists && !stat.isDir }); return null; }
-  if (docs.has(path)) { activateDoc(docs.get(path), focus); return docs.get(path); }  // opened twice at once
+  if (docs.has(path)) return showOpen(docs.get(path), focus, preview);  // opened twice at once
   const doc = new Doc(path, { text: "", bom: false, mtime: stat.mtime }, null, { size: stat.size, url: null });
-  docs.set(path, doc);
+  addDoc(doc, preview);
   activateDoc(doc, focus);
   return doc;
 }
@@ -1257,15 +1332,16 @@ async function treeRow(entry, depth, stamps) {
       await fillDir(children, entry.path, depth + 1, stamps);
     }
   } else {
-    // A click opens the file and leaves focus on the row (so F2 / Del work);
-    // a double-click (or Enter, see the tree's keydown) moves on into the
-    // editor. Safari doesn't focus buttons on click, hence row.focus().
+    // A click opens the file in the preview tab and leaves focus on the row
+    // (so F2 / Del work); a double-click (or Enter, see the tree's keydown)
+    // keeps it open in a normal tab and moves on into the editor. Safari
+    // doesn't focus buttons on click, hence row.focus().
     row.addEventListener("click", () => {
       select(entry.path);
       row.focus();
       openFile(entry.path, { focus: false });
     });
-    row.addEventListener("dblclick", () => openFile(entry.path));
+    row.addEventListener("dblclick", () => openFile(entry.path, { preview: false }));
   }
   return li;
 }
@@ -1469,7 +1545,7 @@ async function startCreate(isDir, folder = targetFolder()) {
     const entry = isDir ? await neel.createFolder(rel) : await neel.createFile(rel);
     await expandTo(isDir ? entry.path : parentOf(entry.path));
     select(entry.path);
-    if (!isDir) await openFile(entry.path);
+    if (!isDir) await openFile(entry.path, { preview: false });
   } catch (e) {
     notice(`Could not create ${rel}: ${e.message}`, true);
   }
@@ -1659,7 +1735,7 @@ $("#tree").addEventListener("keydown", (e) => {
   if (openKey && !entry.isDir) {
     e.preventDefault();
     select(entry.path);
-    openFile(entry.path);
+    openFile(entry.path, { preview: false });
   }
   else if (e.key === "F2" || (IS_MAC && e.key === "Enter" && plain)) {
     e.preventDefault();
@@ -2132,7 +2208,7 @@ function lineChanges(old, text) {
 function loadFromDisk(doc, file) {
   const text = file.text.replace(/\r\n?/g, "\n");
   const old = doc.currentState.doc.toString();
-  if (text !== old) doc.apply({ changes: lineChanges(old, text) });
+  if (text !== old) doc.apply({ changes: lineChanges(old, text), effects: fromDisk.of(null) });
   doc.savedDoc = doc.currentState.doc;
   doc.mtime = file.mtime;
   doc.bom = file.bom;

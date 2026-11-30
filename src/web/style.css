@@ -224,9 +224,11 @@ button.icon svg {
 .doc-tab.dirty .close::before { content: "●"; font-size: 11px; color: var(--accent); }
 .doc-tab.dirty .close:hover { font-size: inherit; }
 .doc-tab.dirty .close:hover::before { content: none; }
-/* files outside the workspace (stdlib, nimble packages), see editor.js */
+/* the preview tab (see editor.js), one at a time */
+.doc-tab.preview-tab .name { font-style: italic; }
+/* files outside the workspace (stdlib, nimble packages), see editor.js; the
+   lock marks them (italics mean the preview tab) */
 .doc-tab.external { padding-left: 4px; }
-.doc-tab.external .name { font-style: italic; }
 .doc-tab .lock {
   display: flex;
   border: none;

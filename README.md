@@ -116,7 +116,11 @@ and Esc closes the bar. The chevron on the left shows a Replace row:
 Enter there replaces the selected match, Ctrl+Alt+Enter (or Replace all)
 all of them. Read-only tabs have no Replace row.
 
-**Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
+**Tabs.** Click a file to open it. As in VS Code, files you only browse
+(a click in the tree, quick open, search results, definitions, links) share
+one preview tab, its name in italics; editing or saving it, or a
+double-click on it or on the file in the tree, keeps it open as a normal
+tab. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. When Claude, or anything else, changes an
 open file, its tab reloads; if the tab has unsaved changes, Nimium asks
 before reloading it. A single file dragged from your file manager onto the editor opens
