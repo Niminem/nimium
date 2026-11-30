@@ -34,12 +34,12 @@
 // relative paths get `data-md-href` (the caller resolves them against the
 // file's folder); any other scheme (`javascript:`, `file:`, ...) renders as
 // inert text. Only web links get an `href`, so a middle-click can never open
-// nimium itself in a second tab (which would take the window over).
+// Nimium itself in a second tab (which would take the window over).
 // Headings get GitHub's ids (lowercase, punctuation dropped, spaces to
 // `-`, `-1`, `-2` for repeats).
 //
 // Images: http(s) and `data:image/` sources load as they are; for a
-// relative one `imageSrc(path)` gives the URL (nimium's `/workspace/`
+// relative one `imageSrc(path)` gives the URL (Nimium's `/workspace/`
 // route) or null, and null or a failed load shows the alt text instead.
 //
 // Code blocks are colored with the Nim tokenizer (`nimTokens` from

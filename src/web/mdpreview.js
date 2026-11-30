@@ -22,7 +22,7 @@
 // preview, at `#heading` if given), and anything else is reported in a
 // notice. Files outside the workspace (stdlib, dropped from the OS) have no
 // folder in the workspace, so their relative links and images don't
-// resolve. Images come from nimium's `GET /workspace/<path>` route.
+// resolve. Images come from Nimium's `GET /workspace/<path>` route.
 //
 // Scroll sync, as asked for (2026-11-30): going to the preview puts the
 // block holding the cursor at the height the cursor had in the editor

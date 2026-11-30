@@ -1,4 +1,4 @@
-// The parts of CodeMirror 6 that nimium's page uses, re-exported from one
+// The parts of CodeMirror 6 that Nimium's page uses, re-exported from one
 // module. Add an export here and rebuild (see README.md) to use more.
 export {
   EditorState, EditorSelection, Compartment, StateEffect, StateField, Prec, Text,

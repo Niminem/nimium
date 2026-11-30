@@ -1,8 +1,8 @@
-## Tests for nimium/instance.nim (the one-nimium-per-workspace lock).
+## Tests for nimium/instance.nim (the one-Nimium-per-workspace lock).
 ##
 ##   nim r tests/tinstance.nim
 ##
-## A second `tryLock` in the same process conflicts like a second nimium
+## A second `tryLock` in the same process conflicts like a second Nimium
 ## would: a second open on Windows, a second open file for flock on POSIX.
 
 import std/[os, unittest]

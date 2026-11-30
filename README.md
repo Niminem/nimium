@@ -1,4 +1,4 @@
-# nimium
+# Nimium
 Browser-based IDE for Nim (with first-class AI chat integration)
 
 The frontend is plain HTML/CSS/JS in `src/web/`; the backend is Nim, glued
@@ -16,17 +16,17 @@ nim c -o:nimium.exe src/nimium.nim   # -o:nimium on Linux and macOS
 ./nimium [folder] [--port:N] [--no-open]
 ```
 
-nimium runs as a local server on http://127.0.0.1:8765 (or the next free
+Nimium runs as a local server on http://127.0.0.1:8765 (or the next free
 port) and opens that URL in your default browser. `folder` defaults to the
 current directory. `--port:N` pins the port, and `--no-open` skips opening
 the browser. Use `127.0.0.1`, not `localhost`.
 
-Closing the tab doesn't stop nimium, so running chats keep going. Stop it
+Closing the tab doesn't stop Nimium, so running chats keep going. Stop it
 with the power button at the bottom left of the file tree (it asks first,
 and names any unsaved files and chats still working), Ctrl-C, or by closing
 the terminal.
 
-Only one nimium runs per folder. Starting it again on the same folder opens
+Only one Nimium runs per folder. Starting it again on the same folder opens
 the running one instead (and `--port` is ignored). Only one browser tab can
 use it at a time: opening it in a second tab or on another device takes it
 over, and the first one shows a notice.
@@ -68,13 +68,13 @@ it's folded the tab sits at the window edge, and a click brings the panel
 back at the width it had. Ctrl+H folds and opens the tree, Ctrl+Alt+H the
 chat (Ctrl on macOS too, not Cmd). Dragging a splitter a little past the
 panel's smallest width also folds it, and dragging a folded panel's edge
-out opens it again. nimium remembers this per folder. When Claude asks for
+out opens it again. Nimium remembers this per folder. When Claude asks for
 an approval in a folded chat, its tab pulses.
 
 **Word wrap.** Alt+Z (Option+Z on macOS), from anywhere on the page, or
 Wrap at the right of the status bar, wraps long lines to the editor's
 width instead of scrolling sideways. It applies to every open file, and
-nimium remembers it per folder (off at first). A wrapped line's extra rows
+Nimium remembers it per folder (off at first). A wrapped line's extra rows
 start at its own indentation, the line number shows on its first row only,
 and Home / End move along the row the cursor is on.
 
@@ -118,7 +118,7 @@ all of them. Read-only tabs have no Replace row.
 
 **Tabs.** Click a file to open it. A dot on the tab means unsaved changes;
 Ctrl+S (Cmd+S on macOS) saves. When Claude, or anything else, changes an
-open file, its tab reloads; if the tab has unsaved changes, nimium asks
+open file, its tab reloads; if the tab has unsaved changes, Nimium asks
 before reloading it. A single file dragged from your file manager onto the editor opens
 read-only without being copied into the folder; click the lock and allow
 Chrome's prompt to edit it, and Ctrl+S saves the original. That tab has no
@@ -184,7 +184,7 @@ Opus, Sonnet or Haiku), then type and press Enter to send (Shift+Enter for a
 new line). Stop interrupts the current reply.
 
 Drop files or folders from File Explorer or Finder on the chat to add
-`Reference: <path>` lines to your message; nothing is copied. nimium finds
+`Reference: <path>` lines to your message; nothing is copied. Nimium finds
 the path from what's selected in the file manager (macOS asks once to let
 the terminal control Finder). On Linux, or if it can't tell, it asks you to
 copy the path in your file manager and paste it.
@@ -196,7 +196,7 @@ off after a restart. If the page reloads while Claude is working or waiting
 for an approval, the chat and the Allow / Deny card come back.
 
 The clock button next to **+** lists earlier chats for the folder,
-including ones started outside nimium (terminal, VS Code, desktop app), read
+including ones started outside Nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
 its earlier messages, and sending a message continues it.
 
@@ -208,7 +208,7 @@ word. The counter says which match you're on ("3 of 12"); Enter and
 Shift+Enter (or the arrows) go to the next and previous match, and Esc
 closes it. Anywhere else Ctrl+F stays the editor's find bar or Chrome's.
 
-When the page loads, nimium checks that Claude Code is installed and signed
+When the page loads, Nimium checks that Claude Code is installed and signed
 in (`claude --version`, `claude auth status`: no tokens, about 0.3 s, the
 page doesn't wait for it). If not, a banner above the chat says what's
 wrong: an install guide link, or `claude auth login` to run in a terminal,
@@ -217,8 +217,8 @@ and **Check again**. A chat that fails for either reason shows it too.
 Each chat tab runs one `claude -p` process in stream-json mode, managed by
 `src/nimium/claude.nim`; the wire format is documented in
 `spikes/claude-headless/FINDINGS.md`. It gets the same environment as
-nimium, so it behaves like `claude` typed in that terminal. Only when a
-Claude app started nimium (a Claude Code shell, the desktop app's preview)
+Nimium, so it behaves like `claude` typed in that terminal. Only when a
+Claude app started Nimium (a Claude Code shell, the desktop app's preview)
 are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 
 ## Keyboard shortcuts

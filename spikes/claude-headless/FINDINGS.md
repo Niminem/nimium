@@ -1,4 +1,4 @@
-# Spike: driving Claude Code headlessly (for nimium's chat sidebar)
+# Spike: driving Claude Code headlessly (for Nimium's chat sidebar)
 
 Run on 2026-11-25 against Claude Code **2.1.330** on Windows 11, using `--model haiku`
 to keep it cheap. Driver: [`driver.py`](driver.py). Raw event logs go in `logs/`
@@ -23,13 +23,13 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - **Several turns in one process work.** Write one JSON line per user message.
   The process exits 0 once stdin is closed and the last turn has finished.
 - **`--session-id <uuid>` is respected.** Every event carries that `session_id`,
-  so nimium picks the tab's ID itself.
+  so Nimium picks the tab's ID itself.
 - **`--resume <uuid>` in a new process restores the conversation.** It has to run
   from the same cwd. Transcripts are stored at
   `~/.claude/projects/<cwd with non-alphanumerics → '-'>/<uuid>.jsonl`.
 - **`--permission-prompt-tool stdio`** sends approval requests in-band over
   stdin/stdout. No MCP server and no `initialize` handshake were needed.
-- **Strip the host's environment.** When nimium runs inside another Claude host,
+- **Strip the host's environment.** When Nimium runs inside another Claude host,
   remove the `CLAUDE*`/`ANTHROPIC*` variables that host injects. The child then
   uses the user's own `claude auth login`.
 
@@ -68,7 +68,7 @@ The order of one turn:
      "permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}],
      "tool_use_id":"toolu_..."}}
    ```
-   The turn waits until nimium answers with a `control_response` (above).
+   The turn waits until Nimium answers with a `control_response` (above).
 6. `user`: carries the `tool_result` (`tool_use_id`, `content`, `is_error`).
 7. Further `system` events: `thinking_tokens` (an estimated running count, which
    is good for a "thinking…" indicator), `permission_denied` (when no prompt tool
@@ -100,7 +100,7 @@ Outcomes that were observed:
 - `CLAUDE_CONFIG_DIR=<empty folder>` simulates a signed-out user without
   touching the real login.
 
-## Implications for nimium
+## Implications for Nimium
 
 - **Approvals:** use `--permission-prompt-tool stdio` and render `can_use_tool` as
   an Allow/Deny card in the chat tab. Offer `permission_suggestions` as an
@@ -117,7 +117,7 @@ Outcomes that were observed:
 ## Transcripts on disk (for chat history)
 
 Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
-`claude-vscode` and `sdk-cli` (nimium) sessions. nimium reads them in
+`claude-vscode` and `sdk-cli` (Nimium) sessions. Nimium reads them in
 `src/nimium/history.nim`; its header has the details.
 
 - `~/.claude/projects/<encoded cwd>/<session>.jsonl`, compact JSON, one record

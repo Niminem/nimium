@@ -22,7 +22,7 @@
 ##   part; their `logicalParentUuid` links back to the part before it;
 ## - titles come from `custom-title` (`customTitle`) and `ai-title`
 ##   (`aiTitle`) records; `entrypoint` on user records names the client
-##   (`sdk-cli` is nimium or another SDK host, `cli` a terminal).
+##   (`sdk-cli` is Nimium or another SDK host, `cli` a terminal).
 ##
 ## Everything here is pure: it takes the projects folder and the workspace
 ## path, so tests can point it at a temporary folder.
@@ -33,7 +33,7 @@ type
   ChatSummary* = object
     id*: string
     title*: string
-    origin*: string      ## "nimium", "terminal", "VS Code", "desktop app", or the raw entrypoint
+    origin*: string      ## "Nimium", "terminal", "VS Code", "desktop app", or the raw entrypoint
     modified*: float     ## transcript mtime, Unix seconds
     prompts*: int        ## user prompts in the transcript (not tool results)
     model*: string       ## model of the last answer, e.g. "claude-haiku-5-5"; "" if none
@@ -47,7 +47,7 @@ const
   DefaultMaxEvents* = 1500
 
 proc defaultProjectsDir*(): string =
-  ## Where Claude Code keeps transcripts. nimium starts claude without the
+  ## Where Claude Code keeps transcripts. Nimium starts claude without the
   ## host's `CLAUDE*` variables (see claude.nim), so `CLAUDE_CONFIG_DIR` is
   ## not honoured here either.
   getHomeDir() / ".claude" / "projects"
@@ -85,7 +85,7 @@ proc isSessionId(s: string): bool =
 
 proc originName(entrypoint: string): string =
   case entrypoint
-  of "sdk-cli", "sdk-ts", "sdk-py": "nimium"
+  of "sdk-cli", "sdk-ts", "sdk-py": "Nimium"
   of "cli": "terminal"
   of "claude-vscode": "VS Code"
   of "claude-desktop": "desktop app"

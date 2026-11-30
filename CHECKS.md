@@ -25,7 +25,7 @@ when someone runs into them.
   (a folder with subfolders merging into an existing one, each kind of
   clash with Replace / Skip / Keep both and "Do this for the rest", a file
   over 8 MiB for the progress, Cancel), a file dropped elsewhere on the page
-  doesn't replace nimium; one file dropped on the editor (read-only tab,
+  doesn't replace Nimium; one file dropped on the editor (read-only tab,
   the lock asks Chrome for write access, Mod+S writes the original), one
   dropped on the chat ("Reference: <path>"), Reveal in the tree's
   menu; Open with Default App (a text file and a PDF from the tree's menu
@@ -64,7 +64,7 @@ when someone runs into them.
   size; rename and delete from the tree; an image dropped from the file
   manager; an SVG's eye button and Mod+Shift+V with unsaved edits); dark
   scrollbars; Haiku chat with approve and deny, reload mid-turn, history; takeover by a second tab, second launch,
-  power button; the Claude banner (start nimium with a `PATH` without
+  power button; the Claude banner (start Nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
   load, one note on send, Copy command, Check again).
 
@@ -193,12 +193,12 @@ Windows' picker for a type with no app.
 - Copies from Finder into the tree (as on Windows: a folder, each kind of
   clash, a big file), a file dropped on the editor and saved, Reveal in
   Finder. A file dropped on the chat: the first time macOS asks whether the
-  terminal that runs nimium may control Finder (`osascript`, see
+  terminal that runs Nimium may control Finder (`osascript`, see
   `shell.nim`); allowed, the path appears; denied, the copy-the-path notice.
 - Folding the side panels in Chrome: Ctrl+H in the editor folds the tree
   and deletes nothing (CodeMirror's Emacs-style Ctrl+H), also in the tree
   and the chat input; Ctrl+Option+H folds the chat; Cmd+H still hides
-  Chrome (the system's key, not nimium's).
+  Chrome (the system's key, not Nimium's).
 - Word wrap in Chrome: Option+Z toggles it from the editor, the tree and
   the chat input, and types no "Ω" there.
 - The Markdown preview in Chrome: Cmd+Shift+V toggles it on a `.md` tab
@@ -217,7 +217,7 @@ Windows' picker for a type with no app.
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
-  nimium from a plain terminal with `CLAUDE_CONFIG_DIR` at an empty folder
+  Nimium from a plain terminal with `CLAUDE_CONFIG_DIR` at an empty folder
   instead.
 
 ### Last verified
@@ -258,7 +258,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   (Chrome on Linux may not turn it into ctrl+wheel; note what it does),
   two-finger scrolling only pans.
 - Open with Default App (`xdg-open`): a PDF opens in the desktop's viewer
-  and nimium answers at once; a type with no app gives a notice (exit
+  and Nimium answers at once; a type with no app gives a notice (exit
   code 4, or note what it was); without `xdg-open` on the `PATH`, the
   notice says it comes with xdg-utils; a file with an execute bit asks
   first. `tshell`'s POSIX opener tests pass.

@@ -1,13 +1,13 @@
-## nimium/instance.nim - one nimium per workspace.
+## nimium/instance.nim - one Nimium per workspace.
 ##
-## The running nimium holds an OS lock on `<workspace>/.nimium/server.lock`
+## The running Nimium holds an OS lock on `<workspace>/.nimium/server.lock`
 ## and writes `{"port": N, "pid": N}` into it once it has picked a port. A
 ## second `nimium` on the same folder fails to take the lock, reads the port
 ## and hands over to the running one (`src/nimium.nim` opens its URL and
 ## exits) instead of starting a second server that would write the same
 ## `.nimium/*.json` and run `claude` in the same folder.
 ##
-## The lock belongs to the process, so the OS drops it when nimium exits or
+## The lock belongs to the process, so the OS drops it when Nimium exits or
 ## crashes; a leftover file never blocks a start, and its old port is simply
 ## overwritten by the next owner.
 ## - Windows: the file is opened without FILE_SHARE_WRITE, so a second open

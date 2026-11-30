@@ -4,7 +4,7 @@
 //   - image tabs: a raster image (png, jpg/jpeg, gif, webp, avif, bmp, ico)
 //     opens read-only, with no CodeMirror text (the tab's EditorState is an
 //     empty, locked doc that stays hidden). Workspace images come from
-//     nimium's `GET /workspace/<path>` route (files.nim's `readImageIn`:
+//     Nimium's `GET /workspace/<path>` route (files.nim's `readImageIn`:
 //     image types only, inside the workspace), with `?v=<mtime>` so a file
 //     changed on disk loads again; one dropped from the OS comes from an
 //     object URL of the dropped File, which editor.js revokes on close.

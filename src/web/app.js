@@ -1,4 +1,4 @@
-// app.js - nimium's chat sidebar.
+// app.js - Nimium's chat sidebar.
 //
 // Each tab is one Claude Code session. Its id is a UUID made here and passed to
 // `neel.claudeStart`, so a tab and its session share one id from the start.
@@ -16,7 +16,7 @@
 // `window.nimiumEditor.openFile`.
 //
 // Earlier chats. `neel.chatHistory` lists the workspace's Claude Code
-// transcripts (including sessions started outside nimium) and
+// transcripts (including sessions started outside Nimium) and
 // `neel.chatTranscript` returns one as events shaped like the live ones (see
 // src/nimium/history.nim), which go through the same `handle` with
 // `replaying` set: no editor events, no scrolling per node. Live events that
@@ -139,7 +139,7 @@ class Chat {
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
     this.seen = new Set();        // uuids of user/assistant events already shown
     this.authFailed = false;      // this turn failed to sign in: stop the process at its end
-    this.quietExit = false;       // nimium stopped the process itself: no "exited" note
+    this.quietExit = false;       // Nimium stopped the process itself: no "exited" note
     this.replaying = false;       // handling transcript events, not live ones
     this.loading = false;         // a transcript is loading: live events wait in `queue`
     this.queue = [];
@@ -207,7 +207,7 @@ class Chat {
 
   // Shows the transcript (when there is one) and puts back what a reloaded
   // page lost: a turn in progress and approvals still waiting. `live`: the
-  // session is running in this nimium process. `past`: the history entry it
+  // session is running in this Nimium process. `past`: the history entry it
   // was opened from, if any.
   restore(live, past = null) {
     this.running = live;
@@ -221,7 +221,7 @@ class Chat {
         this.refresh();
       }
       if (this.resumable) await this.loadTranscript();
-      if (past && past.origin !== "nimium" && Date.now() / 1000 - past.modified < 600) {
+      if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
                   "If it is still open there, continuing here makes both write to the same conversation.", true);
       }
@@ -302,7 +302,7 @@ class Chat {
     card.classList.add("answered");
     $(".question", card).append(el("strong", "", allow ? "  Allowed." : "  Denied."));
     try {
-      await neel.claudeRespond(this.id, requestId, allow, allow ? "" : "The user declined this in nimium.");
+      await neel.claudeRespond(this.id, requestId, allow, allow ? "" : "The user declined this in Nimium.");
     } catch (e) {
       this.note(`Could not answer: ${e.message}`, true);
     }
@@ -335,7 +335,7 @@ class Chat {
       case "exited":
         this.running = false;
         if (this.quietExit) {
-          this.quietExit = false;  // stopped by nimium after a failed sign-in
+          this.quietExit = false;  // stopped by Nimium after a failed sign-in
         } else if (this.pending > 0 || ev.code !== 0) {
           this.note(`Claude exited (code ${ev.code}). Send a message to resume.`, ev.code !== 0);
         }
@@ -377,7 +377,7 @@ class Chat {
 
   onAssistant(ev) {
     if (ev.error === "authentication_failed") {
-      // Claude's own text says "Please run /login", which nimium has no use for.
+      // Claude's own text says "Please run /login", which Nimium has no use for.
       this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true);
       if (!this.replaying) {
         this.authFailed = true;
@@ -600,7 +600,7 @@ const claudeBanner = {
     const missing = kind === "missing";
     this.title.textContent = missing ? "Claude Code isn't installed" : "Claude Code isn't signed in";
     this.msg.textContent = missing
-      ? "The chat runs the claude command, and nimium can't find it. Install Claude Code, then check again. The editor works without it."
+      ? "The chat runs the claude command, and Nimium can't find it. Install Claude Code, then check again. The editor works without it."
       : "Run this in a terminal and sign in, then check again:";
     this.title.title = detail;
     this.cmd.textContent = "claude auth login";
@@ -817,12 +817,12 @@ window.nimiumChat = {
 (async () => {
   workspace = await neel.workspaceRoot();
   $("#workspace").textContent = workspace;
-  document.title = `nimium — ${workspace.split(/[\\/]/).pop()}`;
+  document.title = `Nimium — ${workspace.split(/[\\/]/).pop()}`;
   claudeBanner.check();  // not awaited: the page doesn't wait for claude
 
   const saved = await neel.loadChatList();
   for (const s of saved) chats.set(s.id, new Chat(s));
-  // Sessions still running in this nimium process (the page was reloaded).
+  // Sessions still running in this Nimium process (the page was reloaded).
   const live = new Set(await neel.claudeSessions());
   activate(saved.length ? saved[0].id : null);
   for (const c of chats.values()) c.restore(live.has(c.id));

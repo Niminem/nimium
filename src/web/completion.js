@@ -119,7 +119,7 @@ export function toOptions(suggestions) {
 
 function failure(r) {
   return r.status === "timeout" ? `nimsuggest gave no answer. ${r.message ?? ""}`
-    : r.status === "stopped" ? "nimium is shutting down."
+    : r.status === "stopped" ? "Nimium is shutting down."
     : `nimsuggest failed: ${r.message ?? r.status}`;
 }
 

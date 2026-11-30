@@ -1,6 +1,6 @@
-# nimium: notes for Claude
+# Nimium: notes for Claude
 
-nimium is a browser-based IDE for Nim with a Claude Code chat sidebar. Most
+Nimium is a browser-based IDE for Nim with a Claude Code chat sidebar. Most
 code in this project is written by AI agents through that chat, with only a
 little hand-coding. The user wrote [Neel](https://github.com/Niminem/Neel),
 the library that connects the two halves.
@@ -16,7 +16,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
-| `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
+| `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), images (by extension only) for the Markdown preview |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
@@ -63,16 +63,16 @@ nim r tests/tfiles.nim                    # one file
   you rebuild. If another session's server is using it, build to a different
   output path instead (`-o:<scratch>/nimium-dev.exe`): Neel resolves `webDir`
   against the source folder at compile time, so the copy still serves `src/web/`.
-- nimium always runs in Neel's serve mode: one shared window, and it runs
+- Nimium always runs in Neel's serve mode: one shared window, and it runs
   until the power button, Ctrl-C or a closed terminal, not until the tab
   closes. Without `--port` it takes 8765 or the next free port. Without
   `--no-open` it opens the user's default browser, so always pass
   `--no-open` when you start it yourself.
 - Use `127.0.0.1`, not `localhost`: Neel checks `Host` and `Origin`.
-- One nimium process serves one workspace folder, and only one may: a second
+- One Nimium process serves one workspace folder, and only one may: a second
   `nimium` on a folder that has one prints its URL, opens it (unless
   `--no-open`) and exits with 0. So if a start "does nothing", look for a
-  running nimium on that folder.
+  running Nimium on that folder.
 - The frontend has no build step. Edits to `src/web/` show up after a page
   reload. Nim changes need a rebuild and restart.
 - Previews in the Claude desktop app use `.claude/launch.json`. That file is
@@ -80,7 +80,7 @@ nim r tests/tfiles.nim                    # one file
   machine. Example entry: `{"name": "nimium-serve", "runtimeExecutable":
   "<repo>\\nimium.exe", "runtimeArgs": ["<some test folder>", "--port:8765", "--no-open"],
   "port": 8765, "url": "http://127.0.0.1:8765"}`. Use a scratch folder as the
-  workspace so test chats and `.nimium/` don't land in the repo. If a nimium
+  workspace so test chats and `.nimium/` don't land in the repo. If a Nimium
   is already running on that folder, the preview's process exits at once and
   nothing listens on its port.
 - macOS, repo under `~/Desktop` or `~/Documents`: a binary started by the
@@ -161,16 +161,16 @@ nim r tests/tfiles.nim                    # one file
   `nimiumEditor.selectedText()`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
-- Claude child processes get nimium's whole environment, like `claude` in a
-  terminal. Only when a Claude app started nimium (`CLAUDECODE` or
+- Claude child processes get Nimium's whole environment, like `claude` in a
+  terminal. Only when a Claude app started Nimium (`CLAUDECODE` or
   `CLAUDE_AGENT_SDK_VERSION` set) are all `CLAUDE*`/`ANTHROPIC*` variables
   dropped, so they use the user's own `claude auth login`. That's the case
-  whenever an agent starts nimium (a Claude Code shell, the desktop preview).
+  whenever an agent starts Nimium (a Claude Code shell, the desktop preview).
   `claudeStatus` uses the same environment (`childEnv`).
 - To test without Claude Code or signed out, without touching the real
-  login: start nimium with a `PATH` that leaves `claude` out, or with
+  login: start Nimium with a `PATH` that leaves `claude` out, or with
   `USERPROFILE` / `HOME` pointing at an empty folder (`CLAUDE_CONFIG_DIR`
-  doesn't reach the chats when a Claude app started nimium). Keep that
+  doesn't reach the chats when a Claude app started Nimium). Keep that
   folder's path short: Windows' 260-character limit breaks transcripts.
 - Claude Code's wire protocol and transcript format are undocumented. Parse
   them defensively, skip anything unknown, and update FINDINGS.md when you
@@ -197,7 +197,7 @@ nim r tests/tfiles.nim                    # one file
   Cmd/Ctrl+click or Mod+I (definition popup) and Ctrl+Space. At most one
   process, started on the first question (measured 2026-11-26, macOS Intel,
   Nim 2.2.12: 1.8 s and 65 MB for a small file, 3.2-4.5 s and 180 MB for
-  nimium itself, then about 0.25 s per question, about +1 MB per question
+  Nimium itself, then about 0.25 s per question, about +1 MB per question
   while editing). Project = the file asked about, kept for files in its
   folder or below and outside the workspace. Unsaved text goes as a dirty
   file in the temp folder, only when the tab is unsaved. Stopped after 5 min
@@ -325,7 +325,7 @@ Discuss each step with the user before starting it.
    - Diff of each file Claude edits, with Accept / Revert. To discuss with
      the user before building: inline in the editor or side by side; one
      edit or everything a turn changed in the file; Revert needs the file
-     as it was, so nimium must keep a copy when the tool request arrives,
+     as it was, so Nimium must keep a copy when the tool request arrives,
      before the edit runs; edits through Bash are never seen (the same gap
      as `nim check`).
 2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
@@ -363,9 +363,9 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   signature there.
 
 - Continuing a chat that's still open in another Claude app (terminal,
-  VS Code, desktop) makes both processes write to the same transcript. nimium
+  VS Code, desktop) makes both processes write to the same transcript. Nimium
   only shows a warning when the transcript changed in the last 10 minutes.
-  `--fork-session` would avoid this, but nimium would then need to adopt the
+  `--fork-session` would avoid this, but Nimium would then need to adopt the
   new session id from the `init` event.
 - The Markdown renderer leaves out raw HTML, footnotes, math, Mermaid and
   `:emoji:`, and follows lazy continuation lines and rare emphasis cases

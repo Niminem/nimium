@@ -151,7 +151,7 @@ export async function showDefinition(view, pos, { context, open }) {
   } else {
     const text = r.status === "done" ? `No definition found${word ? ` for ${view.state.sliceDoc(word.from, word.to)}` : ""}.`
       : r.status === "timeout" ? `nimsuggest gave no answer. ${r.message ?? ""}`
-      : r.status === "stopped" ? "nimium is shutting down."
+      : r.status === "stopped" ? "Nimium is shutting down."
       : `nimsuggest failed: ${r.message ?? r.status}`;
     children = [el("div", r.status === "done" ? "def-status" : "def-status def-error", text)];
   }

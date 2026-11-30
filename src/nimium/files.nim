@@ -641,7 +641,7 @@ proc checkCopyTarget(root, rel: string): string =
   let top = result.split('/')[0]
   for hidden in HiddenNames:
     if samePathText(top, hidden):
-      raise newException(PathError, "nimium doesn't copy into " & hidden)
+      raise newException(PathError, "Nimium doesn't copy into " & hidden)
 
 proc makeParents(path, rel: string) =
   try: createDir(path.parentDir)

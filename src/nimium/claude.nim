@@ -32,8 +32,8 @@
 ## lines, to be handled like fresh events).
 ##
 ## Environment. A chat's claude should behave like `claude` typed in the
-## user's own terminal, so it gets nimium's whole environment. The exception
-## is a nimium started by a Claude app (a Claude Code shell sets
+## user's own terminal, so it gets Nimium's whole environment. The exception
+## is a Nimium started by a Claude app (a Claude Code shell sets
 ## `CLAUDECODE`, the desktop app's preview `CLAUDE_AGENT_SDK_VERSION`): that
 ## app's own `CLAUDE*` / `ANTHROPIC*` variables would make the child act as
 ## part of the app's session, so every such variable is dropped, the user's
@@ -52,7 +52,7 @@ type
   EventSink* = proc(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.}
     ## Receives a batch of event lines (JSON text) for one session. Called on
     ## the session's owner thread; `ctx` is the value given to `startSession`
-    ## (nimium passes the Neel window id).
+    ## (Nimium passes the Neel window id).
 
   SessionOptions* = object
     cwd*: string             ## working directory; "" = this process's cwd
@@ -170,13 +170,13 @@ proc claudeArgs(id: string; opts: SessionOptions): seq[string] =
   result.add opts.extraArgs
 
 proc startedByClaudeApp*(): bool =
-  ## nimium itself runs under a Claude app (a Claude Code shell, the desktop
+  ## Nimium itself runs under a Claude app (a Claude Code shell, the desktop
   ## app's preview), whose variables must not reach the chats.
   existsEnv("CLAUDECODE") or existsEnv("CLAUDE_AGENT_SDK_VERSION")
 
 proc childEnv*(keepHost = false): StringTableRef =
   ## The environment for a claude child: nil (inherit everything, as a
-  ## terminal would) unless nimium was started by a Claude app; then this
+  ## terminal would) unless Nimium was started by a Claude app; then this
   ## process's environment without any CLAUDE* / ANTHROPIC* variable, so the
   ## child uses the user's own `claude auth login`.
   if keepHost or not startedByClaudeApp(): return nil

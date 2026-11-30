@@ -1,4 +1,4 @@
-"""Spike: drive the Claude Code CLI headlessly over stream-json, the way nimium's
+"""Spike: drive the Claude Code CLI headlessly over stream-json, the way Nimium's
 Nim backend would. Logs every stdout line so we can see the real wire format.
 
 Usage: python driver.py <scenario> <workdir> <logdir>
@@ -17,7 +17,7 @@ os.makedirs(WORKDIR, exist_ok=True)
 os.makedirs(LOGDIR, exist_ok=True)
 
 # Start from a clean environment: drop everything the host Claude app injected,
-# so the child behaves like a claude launched by a standalone nimium.
+# so the child behaves like a claude launched by a standalone Nimium.
 env = {k: v for k, v in os.environ.items()
        if not k.upper().startswith(("CLAUDE", "ANTHROPIC"))}
 

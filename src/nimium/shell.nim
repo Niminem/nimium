@@ -13,7 +13,7 @@
 ## `managerSelection` asks the file manager what is selected (the item being
 ## dragged always is): Explorer through the Shell.Application COM object
 ## (PowerShell, every open window and tab) plus the Desktop folders, Finder
-## through AppleScript (the first time, macOS asks whether nimium's terminal
+## through AppleScript (the first time, macOS asks whether Nimium's terminal
 ## may control Finder). Linux file managers have no such interface, so there
 ## the list is empty and the page asks the user to paste the path. `locate`
 ## then matches the dropped items against those paths by name, kind, size
@@ -30,7 +30,7 @@
 ## resolves the workspace path (`resolveInside`, so a link counts only if
 ## its target is in the workspace too) and refuses folders.
 ##
-## Opening a program or a script with its default app runs it, so nimium
+## Opening a program or a script with its default app runs it, so Nimium
 ## never does that unasked: `runsWhenOpened` names the files that may run
 ## (one extension list on every OS, `RunExtensions`, plus `PATHEXT` on
 ## Windows and any execute bit on macOS and Linux) and the page asks the
@@ -39,7 +39,7 @@
 ## costs more.
 ##
 ## On POSIX the opener runs in an orphaned subshell that prints its exit
-## code. nimium waits up to `OpenWaitMs` for it, so a missing `xdg-open` or
+## code. Nimium waits up to `OpenWaitMs` for it, so a missing `xdg-open` or
 ## a type with no app is reported (`openFailure`), and otherwise moves on
 ## (the generic `xdg-open` waits for the app to exit) without leaving a
 ## zombie behind. `tests/tshell.nim` drives that with a fake opener.

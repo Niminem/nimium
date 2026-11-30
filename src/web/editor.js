@@ -1,4 +1,4 @@
-// editor.js - nimium's file tree and editor (CodeMirror 6).
+// editor.js - Nimium's file tree and editor (CodeMirror 6).
 //
 // One EditorView shows the active file; every open file keeps its own
 // EditorState (document, selection, undo history) and is swapped in with
@@ -24,7 +24,7 @@
 // editor opens in a read-only tab backed by a File System Access handle,
 // which saves back to the original once unlocked ("files dropped on the
 // editor"). A file dropped anywhere else is refused, so Chrome never
-// navigates away from nimium; the chat (app.js) takes its own drops.
+// navigates away from Nimium; the chat (app.js) takes its own drops.
 //
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
@@ -74,7 +74,7 @@
 // "word wrap").
 //
 // Ctrl+F (Cmd+F) in the editor opens the find/replace bar at the top of the
-// editor: CodeMirror's search with nimium's own compact panel (findpanel.js).
+// editor: CodeMirror's search with Nimium's own compact panel (findpanel.js).
 //
 // Markdown tabs (.md, .markdown) switch between source and a read-only
 // preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
@@ -1207,7 +1207,7 @@ $("#docs").addEventListener("drop", (e) => {
 }, true);
 
 // Anywhere else a file dropped from the OS would make Chrome open it in
-// place of nimium. Places that take drops (the tree, the editor, the chat)
+// place of Nimium. Places that take drops (the tree, the editor, the chat)
 // call preventDefault first; everywhere else the drop is refused.
 document.addEventListener("dragover", (e) => {
   if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;

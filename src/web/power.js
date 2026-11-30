@@ -1,7 +1,7 @@
 // power.js - the power button, and the screen shown once the page has lost
 // the server for good.
 //
-// nimium runs as a server until it is stopped (see src/nimium.nim): closing
+// Nimium runs as a server until it is stopped (see src/nimium.nim): closing
 // the tab does not stop it. The power button asks first, naming the chats
 // that are mid-turn (`window.nimiumChat.busyCount()`, app.js) and the files
 // with unsaved changes (`window.nimiumEditor.unsavedPaths()`, editor.js),
@@ -30,7 +30,7 @@ function show(title, message) {
 $("#power").addEventListener("click", async () => {
   const busy = window.nimiumChat?.busyCount() ?? 0;
   const unsaved = window.nimiumEditor?.unsavedPaths() ?? [];
-  let question = "Shut down nimium?";
+  let question = "Shut down Nimium?";
   if (busy) {
     question += `\n\n${busy === 1 ? "1 Claude chat is" : `${busy} Claude chats are`}` +
       " still working and will be stopped.";
@@ -48,13 +48,13 @@ $("#power").addEventListener("click", async () => {
 neel.onclose((code, reconnecting) => {
   if (reconnecting) return;
   if (code === 1000 || code === 1001) {
-    show("nimium stopped", "Run nimium again to start it, then reload this page.");
+    show("Nimium stopped", "Run Nimium again to start it, then reload this page.");
   } else if (code === 4000) {
-    show("nimium is open somewhere else",
-      "Only one tab can use nimium at a time. Reload to use it here instead.");
+    show("Nimium is open somewhere else",
+      "Only one tab can use Nimium at a time. Reload to use it here instead.");
   } else {
-    show("Lost the connection to nimium",
-      "It tries again when you come back to this tab. If nimium was stopped, start it and reload.");
+    show("Lost the connection to Nimium",
+      "It tries again when you come back to this tab. If Nimium was stopped, start it and reload.");
   }
 });
 neel.onreconnect(() => { overlay.hidden = true; });

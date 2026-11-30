@@ -1,8 +1,8 @@
-## nimium - a browser-based IDE for Nim, with Claude Code chat built in.
+## Nimium - a browser-based IDE for Nim, with Claude Code chat built in.
 ##
 ##   nimium [folder] [--port:N] [--no-open]
 ##
-## `folder` is the workspace (default: the current directory). nimium always
+## `folder` is the workspace (default: the current directory). Nimium always
 ## runs as a server (Neel's serve mode) on http://127.0.0.1:<port> and keeps
 ## running until Ctrl-C, closing the terminal, or the power button in the
 ## page (`quitNimium`). Closing the browser tab does not stop it, so running
@@ -23,7 +23,7 @@
 ## above the page's 8 MiB chunks), and `GET /workspace/<path>`, images for
 ## the Markdown preview and the image tabs (`workspaceImage`).
 ##
-## One nimium per workspace (`nimium/instance`): a second launch on a folder
+## One Nimium per workspace (`nimium/instance`): a second launch on a folder
 ## that already has one prints its URL, opens it (unless `--no-open`) and
 ## exits with 0, whatever `--port` says. The page then moves to the new tab,
 ## as for any second tab in serve mode.
@@ -64,7 +64,7 @@ proc workspaceRoot(): string {.expose.} =
   {.cast(gcsafe).}: workspace
 
 # --- page state in <workspace>/.nimium/ --------------------------------------------
-# The page's own data; nimium only stores it. Kept in the workspace, not in
+# The page's own data; Nimium only stores it. Kept in the workspace, not in
 # localStorage, because the port (and so the origin) can change between runs.
 
 var stateLock: Lock
@@ -275,7 +275,7 @@ proc workspaceImage(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
   ## has already refused other hosts and cross-site requests, so another
   ## site's `<img>` gets a 403. A cross-site top-level navigation still
   ## passes, so `sandbox` keeps an opened SVG from running scripts in
-  ## nimium's origin. `no-cache`: an image changed on disk shows on the next
+  ## Nimium's origin. `no-cache`: an image changed on disk shows on the next
   ## render.
   try:
     let img = readImageIn(root(), req.param("path"))
@@ -422,7 +422,7 @@ proc openWhenListening(port: int) {.thread.} =
       sleep(50)
 
 proc handOver(open: bool) =
-  ## Another nimium holds this workspace: point at it and return. It takes
+  ## Another Nimium holds this workspace: point at it and return. It takes
   ## the lock before it picks a port, so wait a little for the port.
   var port = 0
   let deadline = epochTime() + 5
@@ -431,9 +431,9 @@ proc handOver(open: bool) =
     if port > 0 or epochTime() >= deadline: break
     sleep(100)
   if port == 0:
-    quit "nimium: another nimium is starting on " & workspace &
+    quit "Nimium: another Nimium is starting on " & workspace &
          " but has not published its port; see " & lockPath(workspace), 1
-  echo "nimium: already running for ", workspace, " on http://127.0.0.1:", port
+  echo "Nimium: already running for ", workspace, " on http://127.0.0.1:", port
   if open:
     openWhenListening(port)
 
@@ -447,7 +447,7 @@ proc main() =
     elif arg.startsWith("--port:") or arg.startsWith("--port="):
       try: port = parseInt(arg["--port:".len .. ^1])
       except ValueError: quit Usage, 2
-      if port notin 1 .. 65535: quit "nimium: not a port: " & $port, 2
+      if port notin 1 .. 65535: quit "Nimium: not a port: " & $port, 2
     elif arg in ["-h", "--help"]:
       echo Usage
       return
@@ -457,7 +457,7 @@ proc main() =
       folder = arg
   workspace = absolutePath(if folder.len > 0: folder else: getCurrentDir())
   if not dirExists(workspace):
-    quit "nimium: not a folder: " & workspace, 2
+    quit "Nimium: not a folder: " & workspace, 2
   var lock: InstanceLock  # held until the process exits
   var locked = false
   try:
@@ -467,22 +467,22 @@ proc main() =
     locked = true
   except OSError, IOError:
     let e = getCurrentException()
-    stderr.writeLine "nimium: no workspace lock, a second nimium could start here: ", e.msg
+    stderr.writeLine "Nimium: no workspace lock, a second Nimium could start here: ", e.msg
   if port > 0:
     if not portFree(port):
-      quit "nimium: port " & $port & " is in use (another nimium?)", 1
+      quit "Nimium: port " & $port & " is in use (another Nimium?)", 1
   else:
     for p in DefaultPort ..< DefaultPort + PortTries:
       if portFree(p):
         port = p
         break
     if port == 0:
-      quit "nimium: ports " & $DefaultPort & "-" & $(DefaultPort + PortTries - 1) &
+      quit "Nimium: ports " & $DefaultPort & "-" & $(DefaultPort + PortTries - 1) &
            " are all in use; pick one with --port:N", 1
   if locked:
     try: lock.publish(port)
-    except OSError as e: stderr.writeLine "nimium: ", e.msg
-  echo "nimium: ", workspace, " on http://127.0.0.1:", port,
+    except OSError as e: stderr.writeLine "Nimium: ", e.msg
+  echo "Nimium: ", workspace, " on http://127.0.0.1:", port,
        " (Ctrl-C or the power button stops it)"
   var opener: Thread[int]
   if open:
