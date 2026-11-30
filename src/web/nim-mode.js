@@ -242,11 +242,17 @@ function indent(state, textAfter, cx) {
   return col;
 }
 
+function blankLine(state) { state.inString = false; }
+
+// The tokenizer alone, for code outside an editor: markdown.js colors
+// Markdown code blocks with it through a small stream of its own.
+export const nimTokens = { startState, token, blankLine };
+
 export const nimLanguage = StreamLanguage.define({
   name: "nim",
   startState,
   token,
-  blankLine(state) { state.inString = false; },
+  blankLine,
   indent,
   languageData: {
     commentTokens: { line: "#", block: { open: "#[", close: "]#" } },

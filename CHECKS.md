@@ -45,7 +45,13 @@ when someone runs into them.
   renamed, deleted, an open folder deleted: the tree follows within about
   2 s; a clean open tab reloads; a tab with unsaved changes asks only once
   the window gets focus; nothing is lost while a new name is being typed in
-  the tree); dark scrollbars; Haiku chat with approve and
+  the tree); the Markdown preview (Mod+Shift+V and the eye button, live
+  updates from disk, workspace and web images, links to a file, a `#L12`
+  line, a folder, another `.md` at a `#heading`, a `#heading` in the same
+  file, a web link in a new tab; the preview at the cursor's height,
+  back to the source at the preview's top after scrolling, double-click
+  to the word; Mod+F in the preview; Mod+Shift+V in the chat's box still
+  pastes as plain text); dark scrollbars; Haiku chat with approve and
   deny, reload mid-turn, history; takeover by a second tab, second launch,
   power button; the Claude banner (start nimium with a `PATH` without
   `claude`, then with `HOME` / `USERPROFILE` at an empty folder: banner on
@@ -122,6 +128,13 @@ new name being typed in the tree survived a change; a Claude file-changed
 event showed a new file at once. The pause while hidden, with
 `document.hidden` forced on: no `diskStamps` messages in 6.5 s (3 in 4.5 s
 while visible), and they resumed once it was visible again.
+The Markdown preview on 2026-11-30, in the Claude desktop browser pane and
+then by hand in Chrome: Ctrl+Shift+V and the eye button, rendering, links
+of every kind (a web link in a new Chrome tab), images through the route,
+live update from disk, tabs keeping their mode and scroll, the preview at
+the cursor's height, back to the source at the preview's top after a wheel
+scroll, double-click to the word, its find bar, and Ctrl+Shift+V in the
+chat's box still pasting as plain text.
 
 ## macOS
 
@@ -153,6 +166,9 @@ while visible), and they resumed once it was visible again.
   Chrome (the system's key, not nimium's).
 - Word wrap in Chrome: Option+Z toggles it from the editor, the tree and
   the chat input, and types no "Ω" there.
+- The Markdown preview in Chrome: Cmd+Shift+V toggles it on a `.md` tab
+  (Ctrl+Shift+V does nothing there), Cmd+F in the preview opens its find
+  bar, and the rest of the full pass's preview items.
 - The Claude banner: Claude Code keeps the login in the Keychain on
   macOS. Check that a signed-in Mac shows no banner, and that a signed-out
   one does. If `HOME` at an empty folder still looks signed in, start
@@ -192,6 +208,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes
   a `text/uri-list` (then the path appears directly; note which it was).
 - Find in the chat (Ctrl+F in a chat), part of the full pass.
+- The Markdown preview (Ctrl+Shift+V), part of the full pass.
 
 ### Last verified
 

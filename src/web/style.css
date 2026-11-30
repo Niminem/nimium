@@ -274,7 +274,7 @@ button.icon svg {
 .refusal-title { color: var(--error); }
 .refusal-close { font-size: 18px; line-height: 1; }
 
-#doc-host { flex: 1; min-height: 0; }
+#doc-host { flex: 1; min-height: 0; position: relative; }
 #doc-host[hidden] { display: none; }
 #doc-empty {
   flex: 1;
@@ -1051,3 +1051,130 @@ body.chat-collapsed #fold-chat { right: 0; }
 .chat-findbar[hidden] { display: none; }
 ::highlight(chat-find) { background-color: var(--match); color: var(--text); }
 ::highlight(chat-find-current) { background-color: var(--accent); color: var(--accent-text); }
+
+/* Markdown preview (mdpreview.js, markdown.js): #md-preview lies over the
+   editor in #doc-host, which stays laid out (only invisible), so CodeMirror
+   keeps its scroll position and measures; .md-body is the rendered document. */
+.doc-tab .doc-preview-btn {
+  display: flex;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.doc-tab .doc-preview-btn:hover { color: var(--text); background: var(--bg-input); }
+.doc-tab .doc-preview-btn[aria-pressed="true"] { color: var(--accent); }
+.doc-tab .doc-preview-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+#md-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#md-preview[hidden] { display: none; }
+#doc-host.md-previewing > .cm-editor { visibility: hidden; }
+.md-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; }
+.md-findbar { padding: 4px 6px; border-bottom: 1px solid var(--border); background: var(--bg-raised); }
+.md-findbar[hidden] { display: none; }
+::highlight(md-find) { background-color: var(--match); color: var(--text); }
+::highlight(md-find-current) { background-color: var(--accent); color: var(--accent-text); }
+
+.md-body {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 32px 48px;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.md-body > :first-child { margin-top: 0; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 {
+  margin: 1.5em 0 0.6em;
+  line-height: 1.3;
+  font-weight: 600;
+  scroll-margin-top: 8px;
+}
+.md-body h1 { font-size: 1.9em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+.md-body h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+.md-body h3 { font-size: 1.2em; }
+.md-body h4 { font-size: 1em; }
+.md-body h5 { font-size: 0.9em; }
+.md-body h6 { font-size: 0.85em; color: var(--muted); }
+.md-body p, .md-body ul, .md-body ol, .md-body blockquote, .md-body .md-pre, .md-body .md-table-wrap {
+  margin: 0 0 1em;
+}
+.md-body ul, .md-body ol { padding-left: 2em; }
+.md-body li > p { margin: 0.5em 0; }
+.md-body .md-tight > li > p { margin: 0; }
+.md-body li > ul, .md-body li > ol { margin: 0; }
+.md-body li + li { margin-top: 0.2em; }
+.md-body li.md-task { list-style: none; }
+.md-body .md-task-box { margin: 0 0.5em 0 -1.4em; vertical-align: -1px; accent-color: var(--accent); }
+.md-body blockquote {
+  padding: 0 1em;
+  color: var(--muted);
+  border-left: 3px solid var(--border);
+}
+.md-body hr { height: 1px; margin: 1.5em 0; border: none; background: var(--border); }
+.md-body a.md-link { color: var(--tool); text-decoration: none; cursor: pointer; }
+.md-body a.md-link:hover { text-decoration: underline; }
+.md-body .md-link-inert { color: var(--muted); text-decoration: underline dotted; }
+.md-body code.md-code {
+  padding: 0.15em 0.4em;
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--bg-input);
+  border-radius: 4px;
+}
+.md-body .md-pre {
+  padding: 12px 16px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.md-body .md-pre code { font-family: inherit; white-space: pre; }
+.md-body .md-table-wrap { overflow-x: auto; }
+.md-body table { border-collapse: collapse; }
+.md-body th, .md-body td { padding: 5px 12px; border: 1px solid var(--border); }
+.md-body th { font-weight: 600; background: var(--bg-raised); }
+.md-body tbody tr:nth-child(2n) { background: rgba(255, 255, 255, 0.02); }
+.md-body .md-img { max-width: 100%; vertical-align: middle; }
+.md-body .md-img-alt {
+  display: inline-block;
+  padding: 1px 6px;
+  color: var(--muted);
+  font-size: 0.9em;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+.md-body del { color: var(--muted); }
+/* Code blocks, colored by nim-mode.js's tokenizer (the editor's colors) */
+.md-syn-kw { color: var(--syn-keyword); }
+.md-syn-opkw { color: var(--syn-keyword); font-style: italic; }
+.md-syn-comment { color: var(--syn-comment); font-style: italic; }
+.md-syn-doc { color: var(--syn-doc); font-style: italic; }
+.md-syn-string { color: var(--syn-string); }
+.md-syn-raw { color: var(--syn-raw); }
+.md-syn-escape { color: var(--syn-escape); }
+.md-syn-number { color: var(--syn-number); }
+.md-syn-pragma { color: var(--syn-pragma); }
+.md-syn-type { color: var(--syn-type); }
+.md-syn-fn { color: var(--syn-function); }
+.md-syn-op { color: var(--syn-operator); }
+.md-syn-punct { color: var(--syn-punct); }

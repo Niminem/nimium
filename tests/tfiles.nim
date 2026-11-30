@@ -159,6 +159,20 @@ suite "operations":
     expect TooLargeError: discard readTextIn(ws, "big.txt", maxSize = 1000)
     check readTextIn(ws, "big.txt").text.len == 2000
 
+  test "images for the Markdown preview":
+    createDir(ws / "img")
+    writeFile(ws / "img" / "a.PNG", "\x89PNG\0data")
+    writeFile(ws / "img" / "b.svg", "<svg/>")
+    writeFile(ws / "img" / "big.gif", repeat('x', 2000))
+    let png = readImageIn(ws, "img/a.PNG")
+    check png.mime == "image/png" and png.data == "\x89PNG\0data"
+    check readImageIn(ws, "img/b.svg").mime == "image/svg+xml"
+    check imageType("x/y.jpeg") == "image/jpeg" and imageType("x.nim") == ""
+    expect PathError: discard readImageIn(ws, "src/b.nim")       # not an image type
+    expect PathError: discard readImageIn(ws, "../outside/x.png")
+    expect IOError: discard readImageIn(ws, "img/missing.png")
+    expect TooLargeError: discard readImageIn(ws, "img/big.gif", maxSize = 1000)
+
   test "statFile":
     check not statIn(ws, "nope").exists
     check statIn(ws, "src").isDir

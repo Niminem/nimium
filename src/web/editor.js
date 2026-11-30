@@ -70,6 +70,10 @@
 // Ctrl+F (Cmd+F) in the editor opens the find/replace bar at the top of the
 // editor: CodeMirror's search with nimium's own compact panel (findpanel.js).
 //
+// Markdown tabs (.md, .markdown) switch between source and a read-only
+// preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
+// (mdpreview.js draws it over the editor; see "Markdown preview").
+//
 // Ctrl+P (Cmd+P on macOS), anywhere on the page, opens quick open
 // (quickopen.js): a box at the top of the editor area that finds a workspace
 // file by a fuzzy match on its path and opens it with `openFile`.
@@ -97,6 +101,7 @@ import { definitionExtension, closeDefinition } from "./definition.js";
 import { completionExtension } from "./completion.js";
 import { createFindPanel } from "./findpanel.js";
 import { setupQuickOpen } from "./quickopen.js";
+import { setupPreview, isMarkdown } from "./mdpreview.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -299,6 +304,10 @@ class Doc {
       this.showLock();
     }
     this.showPath();
+    this.preview = false;     // a Markdown tab showing its preview (see "Markdown preview")
+    this.previewScroll = 0;
+    this.previewBtn = null;
+    this.showPreviewButton();
     this.closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeDoc(this); });
     this.tab.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
     this.tab.addEventListener("auxclick", (e) => { if (e.button === 1) closeDoc(this); });
@@ -378,11 +387,49 @@ class Doc {
     this.closeBtn.setAttribute("aria-label", `Close ${baseName(this.label)}`);
   }
 
+  // The preview button, on Markdown tabs only.
+  showPreviewButton() {
+    if (!isMarkdown(this.path)) {
+      this.previewBtn?.remove();
+      this.previewBtn = null;
+      return;
+    }
+    if (this.previewBtn) return;
+    const btn = this.previewBtn = el("button", "doc-preview-btn");
+    btn.type = "button";
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    const eye = document.createElementNS(SVG_NS, "path");
+    eye.setAttribute("d", "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Zm6.5 2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z");
+    svg.append(eye);
+    btn.append(svg);
+    btn.addEventListener("mousedown", (e) => e.preventDefault());   // keep the focus where it is
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this !== active) activateDoc(this);
+      setPreview(this, !this.preview);
+    });
+    this.closeBtn.before(btn);
+    this.showPreviewState();
+  }
+
+  showPreviewState() {
+    this.tab.classList.toggle("previewing", this.preview);
+    if (!this.previewBtn) return;
+    const what = this.preview ? `Show the source (${MOD}+Shift+V)` : `Preview (${MOD}+Shift+V)`;
+    this.previewBtn.title = what;
+    this.previewBtn.setAttribute("aria-label", what.replace(/ \(.*\)$/, ""));
+    this.previewBtn.setAttribute("aria-pressed", String(this.preview));
+  }
+
   // After a rename on disk: new path, title and (maybe) language.
   setPath(path) {
     const wasNim = isNim(this.path);
     this.path = path;
     this.showPath();
+    if (!isMarkdown(path) && this.preview) setPreview(this, false);
+    this.showPreviewButton();
     if (isNim(path) !== wasNim) {
       this.apply({ effects: language.reconfigure(isNim(path) ? nimLanguage : []) });
     }
@@ -526,6 +573,7 @@ function extensionsFor(path, locked = false) {
     wrapping.of(wrapExtension()),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
+      if (u.docChanged && active?.preview) preview.refresh();
       if (u.docChanged || u.selectionSet) updateStatus();
     }),
   ];
@@ -541,10 +589,14 @@ function ensureView() {
 // click in the tree, which keeps it on the tree row).
 function activateDoc(doc, focus = true) {
   closeDefinition();
-  if (active === doc && doc) { if (focus) view?.focus(); return; }
+  if (active === doc && doc) {
+    if (focus) { if (doc.preview) preview.focus(); else view?.focus(); }
+    return;
+  }
   if (active) {
     active.state = view.state;
-    active.scrollTop = view.scrollDOM.scrollTop;
+    active.scrollTop = view.scrollDOM.scrollTop;   // laid out under the preview too
+    if (active.preview) active.previewScroll = preview.scrollTop;
     active.tab.classList.remove("active");
     active.tab.setAttribute("aria-selected", "false");
   }
@@ -552,13 +604,22 @@ function activateDoc(doc, focus = true) {
   const hasDoc = doc !== null;
   $("#doc-empty").hidden = hasDoc;
   $("#doc-host").hidden = !hasDoc;
+  $("#doc-host").classList.toggle("md-previewing", hasDoc && doc.preview);
   if (hasDoc) {
     ensureView().setState(doc.state);
     doc.tab.classList.add("active");
     doc.tab.setAttribute("aria-selected", "true");
     doc.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     requestAnimationFrame(() => { view.scrollDOM.scrollTop = doc.scrollTop; });
-    if (focus) view.focus();
+    if (doc.preview) {
+      preview.show(previewSource(doc), doc.previewScroll);
+      if (focus) preview.focus();
+    } else {
+      preview.hide();
+      if (focus) view.focus();
+    }
+  } else {
+    preview.hide();
   }
   markActiveInTree();
   updateStatus();
@@ -611,8 +672,8 @@ function updateStatus() {
   $("#sb-info").textContent = [
     ...(active.external ? [active.locked ? "Read-only"
       : active.dropped ? "Editing the original file" : "Editing outside the workspace"] : []),
-    `Ln ${line.number}, Col ${head - line.from + 1}`,
-    isNim(active.path) ? "Nim" : "Plain text",
+    active.preview ? "Preview" : `Ln ${line.number}, Col ${head - line.from + 1}`,
+    isNim(active.path) ? "Nim" : isMarkdown(active.path) ? "Markdown" : "Plain text",
     active.eol === "\r\n" ? "CRLF" : "LF",
     active.bom ? "UTF-8 BOM" : "UTF-8",
   ].join("   ");
@@ -715,6 +776,7 @@ async function reveal(path, line, col = 1, { toCol, focus = true } = {}) {
 
 function goTo(doc, line, col, toCol, focus = true) {
   if (!doc || doc !== active) return;
+  if (doc.preview) setPreview(doc, false);
   const pos = offsetOf(view.state, line, col);
   const head = toCol ? offsetOf(view.state, line, toCol) : pos;
   view.dispatch({ selection: { anchor: pos, head } });
@@ -745,6 +807,131 @@ async function openExternal(file, display, line, col = 1) {
   }
   activateDoc(doc);
   goTo(doc, line, col);
+}
+
+// --- Markdown preview --------------------------------------------------------------
+// A Markdown tab shows its source or its preview (mdpreview.js draws it in
+// #md-preview, which lies over the editor in #doc-host): Mod+Shift+V with
+// the focus in the editor area, or the eye button on the tab. Each tab
+// keeps its mode; new tabs open on the source. The EditorView keeps the
+// doc's state underneath, laid out but invisible (`.md-previewing`), so
+// reloads from disk reach it, the preview renders again, and the editor
+// keeps its scroll position (CodeMirror loses it under display: none).
+// Going to the preview lands on the cursor's block; going back lands on the
+// preview's top block if it was scrolled, or on a double-clicked word.
+// Anything that reveals a line (find in files, problems, a `#L12` link)
+// switches back to the source.
+
+const preview = setupPreview({
+  pane: $("#md-preview"),
+  open: openFromPreview,
+  showFolder: showInTree,
+  onDoubleClick: (line, end, word) => setPreview(active, false, { line, end, word }),
+  notice,
+});
+
+// What the preview renders: the doc's text and its folder in the workspace
+// (null outside it: no links or images to resolve).
+function previewSource(doc) {
+  return {
+    text: () => doc.currentState.doc.toString(),
+    get dir() { return doc.external ? null : parentOf(doc.path); },
+  };
+}
+
+// The source line to show at the top of the preview, and its height in
+// the editor: the cursor's line if it is on screen, else the top line.
+function cursorSync() {
+  const state = view.state;
+  const head = state.selection.main.head;
+  const box = view.scrollDOM.getBoundingClientRect();
+  const c = view.coordsAtPos(head);
+  if (c && c.top >= box.top && c.bottom <= box.bottom) {
+    return { line: state.doc.lineAt(head).number, y: c.top - box.top };
+  }
+  const block = view.lineBlockAtHeight(box.top - view.documentTop);
+  return { line: state.doc.lineAt(block.from).number, y: 0 };
+}
+
+// Switches `doc` between source and preview. `at` ({line, end, word}, from
+// a double-click): select `word` in those source lines, else go to `line`.
+function setPreview(doc, on, at = null) {
+  if (!doc || doc.preview === on || (on && !isMarkdown(doc.path))) return;
+  if (doc !== active) {
+    doc.preview = on;
+    doc.showPreviewState();
+    return;
+  }
+  closeDefinition();
+  if (on) {
+    const sync = cursorSync();
+    doc.preview = true;
+    $("#doc-host").classList.add("md-previewing");
+    preview.show(previewSource(doc));
+    preview.scrollToLine(sync.line, sync.y);
+    preview.focus();
+  } else {
+    const top = !at && preview.userScrolled ? preview.topLine() : null;
+    doc.preview = false;
+    preview.hide();
+    $("#doc-host").classList.remove("md-previewing");
+    const lines = view.state.doc.lines;
+    const lineAt = (n) => view.state.doc.line(Math.min(Math.max(n, 1), lines));
+    if (at) {
+      const first = lineAt(at.line), last = lineAt(Math.max(at.end, at.line));
+      let anchor = first.from, head = first.from;
+      if (at.word) {
+        const text = view.state.sliceDoc(first.from, last.to);
+        const word = at.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const m = new RegExp(`(?<![\\p{L}\\p{N}_])${word}(?![\\p{L}\\p{N}_])`, "u").exec(text) ??
+          new RegExp(word, "u").exec(text);
+        if (m) { anchor = first.from + m.index; head = anchor + m[0].length; }
+      }
+      view.dispatch({ selection: { anchor, head }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) });
+    } else if (top !== null) {
+      view.dispatch({ effects: EditorView.scrollIntoView(lineAt(top).from, { y: "start" }) });
+    }
+    view.focus();
+  }
+  doc.showPreviewState();
+  updateStatus();
+}
+
+// Mod+Shift+V (Cmd on macOS, Ctrl elsewhere), only on a Markdown tab and
+// only with the focus in the editor area (or nowhere), so the chat's box
+// keeps Chrome's paste-as-plain-text. Caught before CodeMirror.
+window.addEventListener("keydown", (e) => {
+  const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
+  if (!active || !isMarkdown(active.path)) return;
+  const focus = document.activeElement;
+  if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setPreview(active, !active.preview);
+}, true);
+
+// A workspace file a preview link points to: at `line`, or (another
+// Markdown file) in its own preview, at `anchor`.
+async function openFromPreview(rel, { line = null, anchor = null } = {}) {
+  const doc = await openFile(rel);
+  if (!doc) return;
+  if (line) { goTo(doc, line, 1); return; }
+  if (!isMarkdown(rel)) return;
+  setPreview(doc, true);
+  if (anchor) preview.scrollToAnchor(anchor);
+}
+
+// A workspace folder a preview link points to: opened and selected in the
+// tree ("" is the workspace itself), with the tree shown.
+async function showInTree(rel) {
+  window.nimiumLayout?.showPanel("files");
+  if ($("#files").classList.contains("finding")) $("#find-close").click();   // find in files hides the tree
+  if (rel) await expandTo(rel);
+  select(rel || null);
+  const row = rowOf(rel) ?? $("#tree .row");
+  row?.scrollIntoView({ block: "nearest" });
+  row?.focus();
 }
 
 // --- files dropped on the editor ---------------------------------------------------
@@ -1887,6 +2074,12 @@ async function checkDiskTimes() {
 // fills its box with it), else "".
 function selectedText() {
   if (!active || !view) return "";
+  if (active.preview) {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || !$("#md-preview").contains(sel.getRangeAt(0).commonAncestorContainer)) return "";
+    const text = sel.toString().trim();
+    return text.includes("\n") ? "" : text;
+  }
   const sel = view.state.selection.main;
   const text = view.state.sliceDoc(sel.from, sel.to);
   return text.includes("\n") ? "" : text;
@@ -1895,7 +2088,8 @@ function selectedText() {
 // Focus the editor if a file is open (layout.js, when a panel with the focus folds away).
 function focusEditor() {
   if (!active || !view) return false;
-  view.focus();
+  if (active.preview) preview.focus();
+  else view.focus();
   return true;
 }
 

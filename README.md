@@ -122,6 +122,17 @@ read-only without being copied into the folder; click the lock and allow
 Chrome's prompt to edit it, and Ctrl+S saves the original. That tab has no
 error checks, definitions or completion.
 
+**Markdown preview.** On a `.md` tab, Ctrl+Shift+V (Cmd+Shift+V on macOS)
+or the eye button on the tab switches between the source and a rendered
+preview; each tab remembers which one it shows. The preview opens at the
+spot where your cursor was, includes unsaved changes, and follows changes
+on disk. Double-click a word in it to jump to that word in the source.
+Links to files in the folder open them in the editor (`#L12` at that line,
+another `.md` file in its preview), links to folders show them in the file
+tree, and web links open in a new browser tab. Images in the folder show
+too. Code blocks get Nim colors. Raw HTML shows as plain text. Ctrl+F in
+the preview opens a find bar for the preview, like the chat's.
+
 **Errors and warnings.** Saving a `.nim` file runs `nim check` on it, and so
 does the end of a Claude turn for the `.nim` files Claude changed. Errors are
 underlined in red and warnings in yellow, with the message on hover. The
@@ -224,6 +235,9 @@ Ctrl+Alt+H, and Option where it says Alt.
 | Alt+Enter | find bar | Select every match |
 | Enter / Ctrl+Alt+Enter | find bar's Replace box | Replace this match / all of them |
 | Esc | find bar | Close it, focus back in the editor |
+| Ctrl+Shift+V | Markdown tab | Switch between source and preview |
+| Ctrl+F | Markdown preview | Find in the preview (bar at the top) |
+| Double-click | Markdown preview | Go to that word in the source |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
 | Alt+click | editor | Add a cursor |
 | Ctrl+Space | editor | Completion list |

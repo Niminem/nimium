@@ -17,10 +17,11 @@
 ## default browser (`std/browsers`). `--no-open` skips that: for dev previews
 ## that restart the server often, and for a machine nobody sits at.
 ##
-## Besides Neel's WebSocket calls (the `{.expose.}` procs below), one custom
-## route: `PUT /upload/<id>?offset=N`, the chunks of files dropped into the
-## tree from the OS (see "copies from the OS"). `maxBodySize` is set just
-## above the page's 8 MiB chunks.
+## Besides Neel's WebSocket calls (the `{.expose.}` procs below), two custom
+## routes: `PUT /upload/<id>?offset=N`, the chunks of files dropped into the
+## tree from the OS (see "copies from the OS"; `maxBodySize` is set just
+## above the page's 8 MiB chunks), and `GET /workspace/<path>`, images for
+## the Markdown preview (`workspaceImage`).
 ##
 ## One nimium per workspace (`nimium/instance`): a second launch on a folder
 ## that already has one prints its URL, opens it (unless `--no-open`) and
@@ -257,6 +258,23 @@ proc uploadChunk(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
       uploads[id].lastUsed = epochTime()
       result = textResponse($uploads[id].upload.written)
 
+proc workspaceImage(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
+  ## `GET /workspace/<path>`: an image of the workspace for the Markdown
+  ## preview (`readImageIn`: image types only, inside the workspace). Neel
+  ## has already refused other hosts and cross-site requests, so another
+  ## site's `<img>` gets a 403. A cross-site top-level navigation still
+  ## passes, so `sandbox` keeps an opened SVG from running scripts in
+  ## nimium's origin. `no-cache`: an image changed on disk shows on the next
+  ## render.
+  try:
+    let img = readImageIn(root(), req.param("path"))
+    result = initResponse(200, img.data, img.mime)
+  except PathError, IOError, OSError, TooLargeError:
+    return textResponse("not found", 404)
+  result.setHeader("X-Content-Type-Options", "nosniff")
+  result.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+  result.setHeader("Cache-Control", "no-cache")
+
 proc cancelAllUploads() =
   withLock uploadLock:
     {.cast(gcsafe).}:
@@ -462,7 +480,8 @@ proc main() =
     # A 10 MB file grows when JSON-escaped; leave room for saving one.
     startApp(webDir = "web", serve = true, port = port,
              maxMessageSize = 48 * 1024 * 1024,
-             routes = @[put("/upload/@id", uploadChunk)],
+             routes = @[put("/upload/@id", uploadChunk),
+                        get("/workspace/*path", workspaceImage)],
              maxBodySize = ChunkSize + 1024 * 1024)
   finally:
     cancelAllUploads()

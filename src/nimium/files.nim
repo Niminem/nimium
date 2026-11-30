@@ -16,6 +16,10 @@
 ## modified times of the folders it shows and the files it has open
 ## (`stampsIn`, cheap: one stat each) and re-lists or reloads what changed.
 ##
+## `readImageIn` reads an image (by extension only: png, jpg, gif, webp,
+## avif, bmp, ico, svg) for the Markdown preview; nothing else is ever
+## served over plain HTTP.
+##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace
 ## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
@@ -42,6 +46,8 @@ const
     ## Larger files are refused by `readTextIn` (a windowed viewer comes later).
   HiddenNames* = [".git", ".nimium"]
     ## Never listed by `listDirIn`.
+  MaxImageSize* = 32 * 1024 * 1024
+    ## Larger images are refused by `readImageIn`.
   MaxListedFiles* = 20_000
     ## `listFilesIn` stops here, and says so.
   SkippedFolders* = ["nimcache"]
@@ -321,6 +327,31 @@ proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
   ## A UTF-8 text file. Raises `TooLargeError` above `maxSize` bytes and
   ## `BinaryFileError` for NUL bytes or invalid UTF-8.
   readTextAt(resolveInside(root, rel), rel, maxSize)
+
+const ImageTypes = [
+  (".png", "image/png"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"),
+  (".gif", "image/gif"), (".webp", "image/webp"), (".avif", "image/avif"),
+  (".bmp", "image/bmp"), (".ico", "image/x-icon"), (".svg", "image/svg+xml")]
+
+proc imageType*(rel: string): string =
+  ## The MIME type of an image file by its extension, "" for anything else.
+  let ext = rel.splitFile.ext.toLowerAscii
+  for (e, mime) in ImageTypes:
+    if e == ext: return mime
+
+proc readImageIn*(root, rel: string; maxSize = MaxImageSize): tuple[data, mime: string] =
+  ## An image file of the workspace, for the Markdown preview's `<img>`
+  ## (`GET /workspace/<path>` in nimium.nim). Only the types `imageType`
+  ## knows; anything else raises `PathError`, so the route never serves
+  ## source files or secrets. Raises `TooLargeError` above `maxSize` bytes.
+  result.mime = imageType(rel)
+  if result.mime.len == 0: raise newException(PathError, "not an image: " & rel)
+  let path = resolveInside(root, rel)
+  if not fileExists(path): raise newException(IOError, "no such file: " & rel)
+  let size = getFileSize(path)
+  if size > maxSize:
+    raise newException(TooLargeError, rel & " is " & mib(size) & ", over " & mib(maxSize))
+  result.data = readFile(path)
 
 proc writeTextAt*(path, text: string; bom = false; label = path): FileStat =
   ## `writeTextIn` for an absolute path, with no workspace check.

@@ -1,0 +1,255 @@
+// mdpreview.js - the Markdown preview in the editor area.
+//
+// A Markdown tab (`.md`, `.markdown`) switches between its source and a
+// read-only preview: Mod+Shift+V (Cmd on macOS, Ctrl elsewhere) or the
+// button on the tab, both in editor.js, which owns the tabs and decides
+// when the preview shows. This module draws the preview with markdown.js
+// in `#md-preview` (index.html), which lies over the editor inside
+// `#doc-host`, and handles what happens inside it. The editor stays laid
+// out underneath (only invisible), so CodeMirror keeps its scroll position
+// and can still scroll while covered.
+//
+// It renders from the tab's own text, unsaved changes included. While it
+// shows, the text changes only from outside (Claude's edits, the disk
+// check, a reload), and editor.js calls `refresh()`, which renders again
+// after REFRESH_MS, keeping the scroll position.
+//
+// Links (classified by markdown.js): web links open in a new browser tab
+// by themselves; `#heading` scrolls the preview; a relative path is
+// resolved against the file's folder (a leading `/` against the
+// workspace), and then a folder is shown in the file tree, a file opens in
+// the editor (`#L12` at that line; another Markdown file opens in its
+// preview, at `#heading` if given), and anything else is reported in a
+// notice. Files outside the workspace (stdlib, dropped from the OS) have no
+// folder in the workspace, so their relative links and images don't
+// resolve. Images come from nimium's `GET /workspace/<path>` route.
+//
+// Scroll sync, as asked for (2026-11-30): going to the preview puts the
+// block holding the cursor at the height the cursor had in the editor
+// (`scrollToLine`). Going back to the source moves the editor to the
+// preview's top block only if the preview was scrolled (`topLine`).
+// Double-clicking in the preview goes to the source at that block's line,
+// with the double-clicked word selected when it is found in the block's
+// lines (`onDoubleClick`). Blocks carry `data-line` / `data-end` (their
+// source lines) for all of this.
+//
+// Mod+F with the focus in the preview opens its own find bar (textfind.js,
+// highlights `md-find` / `md-find-current`), at the top of the preview. It
+// closes when the preview hides.
+
+import { renderMarkdown } from "./markdown.js";
+import { TextFinder, isMod } from "./textfind.js";
+
+const REFRESH_MS = 150;
+
+export const isMarkdown = (path) => /\.(?:md|markdown)$/i.test(path);
+
+// `a/b/../c` -> `a/c`; null when `..` climbs out of the workspace.
+function normalize(path) {
+  const out = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") { if (!out.length) return null; out.pop(); } else out.push(part);
+  }
+  return out.join("/");
+}
+
+function decode(s) {
+  try { return decodeURIComponent(s); } catch (_) { return s; }
+}
+
+// `#L12`, `#L12-L20`, `#L12C3`: the line, else null.
+function lineOf(fragment) {
+  const m = /^L(\d+)/i.exec(fragment);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+// Options (from editor.js):
+//   pane            the #md-preview element, which lies over the editor
+//   open(rel, {line, anchor})   a workspace file a link points to
+//   showFolder(rel) a workspace folder a link points to
+//   onDoubleClick(line, end, word)
+//   notice(text, isError)
+// The pane holds the find bar (when open) and `host`, which scrolls and
+// takes the focus.
+export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) {
+  const host = document.createElement("div");
+  host.className = "md-scroll";
+  host.tabIndex = -1;
+  host.setAttribute("aria-label", "Markdown preview");
+  const body = document.createElement("article");
+  body.className = "md-body";
+  host.append(body);
+  pane.append(host);
+
+  let source = null;     // {text(): string, dir: workspace folder or null}
+  let timer = 0;
+  let ourTop = null;     // the scroll position setScroll left
+  let userScrolled = false;
+
+  const finder = new TextFinder({
+    root: host,
+    mount: (dom) => pane.prepend(dom),
+    label: "Find in preview",
+    highlight: "md-find",
+    className: "md-findbar",
+  });
+
+  function resolve(path) {
+    if (source?.dir == null) return null;
+    return normalize(path.startsWith("/") ? path : `${source.dir}/${path}`);
+  }
+
+  function imageSrc(src) {
+    const rel = resolve(decode(src.replace(/[?#].*$/, "")));
+    return rel ? `/workspace/${rel.split("/").map(encodeURIComponent).join("/")}` : null;
+  }
+
+  function render() {
+    clearTimeout(timer);
+    timer = 0;
+    if (!source) return;
+    const top = host.scrollTop;
+    body.replaceChildren(renderMarkdown(source.text(), { imageSrc }));
+    setScroll(top);
+  }
+
+  // Scrolls set here don't count as the user's (`userScrolled`): a scroll
+  // event that finds the position this left is ours.
+  function setScroll(top) {
+    host.scrollTop = top;
+    ourTop = host.scrollTop;
+  }
+
+  host.addEventListener("scroll", () => {
+    if (ourTop !== null && Math.abs(host.scrollTop - ourTop) <= 1) return;
+    ourTop = null;
+    userScrolled = true;
+  });
+
+  // The deepest block holding `line`, else the last one before it.
+  function blockFor(line) {
+    let best = null, before = null;
+    for (const el of body.querySelectorAll("[data-line]")) {
+      const start = +el.dataset.line, end = +el.dataset.end;
+      if (start <= line && line <= end) best = el;   // later ones are deeper
+      else if (start <= line) before = el;
+    }
+    return best ?? before;
+  }
+
+  // Puts source line `line` at `y` px below the preview's top.
+  function scrollToLine(line, y = 0) {
+    const el = blockFor(line);
+    if (!el) { setScroll(0); return; }
+    const start = +el.dataset.line, end = +el.dataset.end;
+    const r = el.getBoundingClientRect();
+    const frac = end > start ? (line - start) / (end - start + 1) : 0;
+    const at = r.top - host.getBoundingClientRect().top + host.scrollTop + frac * r.height;
+    setScroll(Math.max(0, Math.round(at - y)));
+  }
+
+  // The source line at the top of the preview (null before any render).
+  function topLine() {
+    const top = host.getBoundingClientRect().top + 1;
+    let hit = null, below = null;
+    for (const el of body.querySelectorAll("[data-line]")) {
+      const r = el.getBoundingClientRect();
+      if (r.top <= top && top < r.bottom) hit = el;
+      else if (!below && r.top > top) below = el;
+    }
+    if (!hit) return below ? +below.dataset.line : null;
+    const start = +hit.dataset.line, end = +hit.dataset.end;
+    const r = hit.getBoundingClientRect();
+    return start + Math.floor((end - start + 1) * (top - r.top) / Math.max(1, r.height));
+  }
+
+  function scrollToAnchor(anchor) {
+    const id = decode(anchor);
+    const el = body.querySelector(`[id="${CSS.escape(id)}"]`) ??
+      body.querySelector(`[id="${CSS.escape(id.toLowerCase())}"]`);
+    if (!el) { notice(`No heading #${id} in this file.`); return; }
+    const at = el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
+    host.scrollTop = Math.max(0, at - 8);
+  }
+
+  async function follow(link) {
+    if (link.dataset.mdAnchor !== undefined) { scrollToAnchor(link.dataset.mdAnchor); return; }
+    const raw = link.dataset.mdHref;
+    const hash = raw.indexOf("#");
+    const path = decode((hash < 0 ? raw : raw.slice(0, hash)).replace(/\?.*$/, ""));
+    const fragment = hash < 0 ? "" : raw.slice(hash + 1);
+    if (!path) { if (fragment) scrollToAnchor(fragment); return; }
+    if (source?.dir == null) {
+      notice("Links in files outside the workspace don't open from the preview.");
+      return;
+    }
+    const rel = resolve(path);
+    if (rel === null) { notice(`${path} is outside the workspace.`, true); return; }
+    if (rel === "") { showFolder(""); return; }
+    let stat;
+    try {
+      stat = await neel.statFile(rel);
+    } catch (e) {
+      notice(`Can't open ${path}: ${e.message}`, true);
+      return;
+    }
+    if (!stat.exists) notice(`No such file or folder: ${rel}`, true);
+    else if (stat.isDir) showFolder(rel);
+    else open(rel, { line: lineOf(fragment), anchor: lineOf(fragment) ? null : fragment || null });
+  }
+
+  host.addEventListener("click", (e) => {
+    const link = e.target.closest?.("a.md-link");
+    if (!link || !body.contains(link) || link.hasAttribute("href")) return;
+    e.preventDefault();
+    follow(link);
+  });
+
+  host.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches?.("a.md-link:not([href])")) {
+      e.preventDefault();
+      follow(e.target);
+    } else if (isMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      e.stopPropagation();
+      finder.open();
+    }
+  });
+
+  host.addEventListener("dblclick", (e) => {
+    const block = e.target.closest?.("[data-line]");
+    if (!block || !body.contains(block) || e.target.closest("a.md-link")) return;
+    const word = window.getSelection()?.toString().trim() ?? "";
+    onDoubleClick(+block.dataset.line, +block.dataset.end, /^\S{1,100}$/.test(word) ? word : "");
+  });
+
+  return {
+    // Shows `src` ({text(), dir}); `scrollTop` restores where it was.
+    show(src, scrollTop = null) {
+      source = src;
+      pane.hidden = false;
+      render();
+      if (scrollTop !== null) setScroll(scrollTop);
+      userScrolled = false;
+      if (finder.isOpen) finder.show(false);
+    },
+    hide() {
+      clearTimeout(timer);
+      timer = 0;
+      source = null;
+      pane.hidden = true;
+      finder.close(false);
+      body.replaceChildren();
+    },
+    refresh() {
+      if (source && !timer) timer = setTimeout(render, REFRESH_MS);
+    },
+    get scrollTop() { return host.scrollTop; },
+    get userScrolled() { return userScrolled; },
+    scrollToLine(line, y) { scrollToLine(line, y); userScrolled = false; },
+    scrollToAnchor,
+    topLine,
+    focus() { host.focus({ preventScroll: true }); },
+  };
+}

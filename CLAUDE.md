@@ -13,11 +13,11 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 
 | Path | What it is |
 |---|---|
-| `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc |
+| `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay |
 | `src/nimium/instance.nim` | One nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes) |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), images (by extension only) for the Markdown preview |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list, numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
@@ -30,13 +30,16 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
-| `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): a bar like the editor's per chat pane, highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies |
+| `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): one `TextFinder` bar per chat pane |
+| `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
+| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs; code blocks colored with nim-mode's tokenizer; `data-line` on every block |
+| `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync, double-click to source, its own find bar |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
-| `src/web/nim-mode.js` | Nim syntax highlighting |
+| `src/web/nim-mode.js` | Nim syntax highlighting (and the bare tokenizer, `nimTokens`, for markdown.js) |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
@@ -143,7 +146,12 @@ nim r tests/tfiles.nim                    # one file
   gets the host element, `open(path)` (`openFile`) and the open tabs' paths.
   `chatfind.js` (find in the chat) uses `nimiumChat.active()` (the active
   chat's tab, pane and log) and `nimium:chat-activated` (app.js), and
-  nothing from the renderers.
+  nothing from the renderers. Its bar is `textfind.js`'s `TextFinder`,
+  which `mdpreview.js` uses too, with its own highlight names.
+  `mdpreview.js` is imported by `editor.js`, which owns the tabs and the
+  source/preview switch and hands it the pane, `open` (a linked file),
+  `showFolder` (a linked folder, in the tree) and `onDoubleClick`; it
+  renders with `markdown.js`, which knows nothing of the editor.
   `search.js` (find in files) stands alone, like `problems.js`: it uses
   `nimiumEditor.reveal(path, line, col, {toCol, focus})` and
   `nimiumEditor.selectedText()`. The power button
@@ -222,6 +230,25 @@ nim r tests/tfiles.nim                    # one file
   reconfigures each doc's `wrapping` compartment. Wrapped rows start at the
   line's own indentation (a line decoration per indented line; lines that
   indent with tabs are left alone).
+
+- **Markdown preview** (decided 2026-11-30): a toggle per `.md` /
+  `.markdown` tab, not side by side: Mod+Shift+V (Cmd+Shift+V on macOS,
+  Ctrl+Shift+V elsewhere, only with the focus in the editor area so the
+  chat keeps Chrome's paste-as-plain-text) or the eye button, shown on
+  Markdown tabs only. Tabs open on the source. The preview renders the
+  tab's text, unsaved changes included, and follows changes on disk.
+  Our own renderer (`markdown.js`, DOM nodes, never innerHTML), not a
+  vendored one; raw HTML shows as text (only `<br>`; HTML comments are
+  dropped). Every code block gets Nim colors, except `text` / `console` /
+  `output` and the like. Relative links open workspace files in the editor
+  (`#L12` at the line, other Markdown files in their preview) and reveal
+  folders in the tree; web links open in a new tab; other schemes stay
+  inert. Workspace images come from `GET /workspace/<path>` (image types
+  only, sandboxed); web images load as they are. Going to the preview lands
+  on the cursor's block at the cursor's height; back to the source follows
+  the preview's top only if it was scrolled; double-click goes to the
+  source at that word. Mod+F in the preview is its own find bar, like the
+  chat's.
 
 - **Find in files** (decided 2026-11-27): Enter only, never while typing.
   Plain text, case insensitive unless Match case (Aa) is on; Whole word
@@ -307,6 +334,11 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   only shows a warning when the transcript changed in the last 10 minutes.
   `--fork-session` would avoid this, but nimium would then need to adopt the
   new session id from the `init` event.
+- The Markdown renderer leaves out raw HTML, footnotes, math, Mermaid and
+  `:emoji:`, and follows lazy continuation lines and rare emphasis cases
+  only roughly (see `markdown.js`). Claude's chat replies are still plain
+  text; `markdown.js` could render them. Relative links and images don't
+  resolve in files outside the workspace.
 - Chat history has no way to hide or delete entries. Long chats show only the
   last 1500 events.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
