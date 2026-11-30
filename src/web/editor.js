@@ -7,7 +7,8 @@
 // (`listDir`, `readTextFile`, `writeTextFile`, `statFile`), which take paths
 // relative to the workspace and refuse anything that leaves it. Text files
 // open up to 50 MB (`MAX_TEXT_SIZE`); saves over 8 MB go in chunks (see
-// "saving big files"). The open text tabs share a memory budget of about
+// "saving big files"). Bigger workspace files open read-only in a viewer
+// that loads only the lines on screen (bigview.js; see "files over 50 MB"). The open text tabs share a memory budget of about
 // 500 MB, estimated from their sizes; a file that doesn't fit waits in a
 // banner until tabs are closed (see "memory budget"). The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
@@ -19,8 +20,8 @@
 // on every OS. A file that may run when opened (a program, a script) is
 // opened only after a confirm; the server decides which ones those are
 // (`runsWhenOpened` in src/nimium/shell.nim). The "Can't open" banner
-// offers the same button for a workspace file the editor refuses (binary,
-// too large), so a PDF is one click from its app.
+// offers the same button for a workspace file the editor refuses (binary),
+// so a PDF is one click from its app.
 //
 // Files from the OS (Chrome never gives their paths). Dropped on the tree
 // they are copied in, in chunks (`uploadBegin`, `PUT /upload/<id>`,
@@ -131,6 +132,7 @@ import { setupPreview, isMarkdown } from "./mdpreview.js";
 import {
   setupImageView, isRasterImage, isSvg, MAX_IMAGE_SIZE, workspaceImageUrl, formatSize,
 } from "./imageview.js";
+import { setupBigView } from "./bigview.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -312,13 +314,16 @@ class Doc {
   // only a key, and the file is read and written through `external.handle`.
   // `image`: {size, url} for an image tab (see "images"): no text, always
   // read-only; `url` is the object URL of a dropped image (null for the
-  // workspace's, which come from the server).
-  constructor(path, file, external = null, image = null) {
+  // workspace's, which come from the server). `big`: {size, mtime, lines,
+  // bom} for a file over MAX_TEXT_SIZE, shown in the viewer (see "files over
+  // 50 MB"): no text here either, always read-only.
+  constructor(path, file, external = null, image = null, big = null) {
     this.path = path;
     this.external = external;
     this.image = image;
-    this.viewState = null;    // the image viewer's zoom and scroll while another tab shows
-    this.locked = external !== null || image !== null;
+    this.big = big;
+    this.viewState = null;    // the image viewer's or big viewer's position while another tab shows
+    this.locked = external !== null || image !== null || big !== null;
     this.bom = file.bom;
     this.eol = file.text.includes("\r\n") ? "\r\n" : "\n";
     this.mtime = file.mtime;
@@ -338,8 +343,8 @@ class Doc {
     this.tab.setAttribute("role", "tab");
     this.tab.append(this.nameEl = el("span", "name"), this.closeBtn = el("button", "close", "×"));
     this.closeBtn.title = "Close";
-    if (external) {
-      this.tab.classList.add("external");
+    if (external || big) {
+      this.tab.classList.add(external ? "external" : "big");
       this.lockBtn = el("button", "lock");
       const svg = document.createElementNS(SVG_NS, "svg");
       svg.setAttribute("viewBox", "0 0 16 16");
@@ -393,7 +398,7 @@ class Doc {
 
   // The Markdown preview is off for big files (MAX_MD_PREVIEW).
   canPreview() {
-    if (this.image || !hasPreview(this.path)) return false;
+    if (this.image || this.big || !hasPreview(this.path)) return false;
     return !isMarkdown(this.path) || this.currentState.doc.length <= MAX_MD_PREVIEW;
   }
 
@@ -401,7 +406,8 @@ class Doc {
     this.lockPath.setAttribute("d", this.locked ? LOCK_PATHS.closed : LOCK_PATHS.open);
     this.lockBtn.classList.toggle("unlocked", !this.locked);
     const where = this.dropped ? "dropped from your file manager" : "outside the workspace";
-    const what = this.image ? `Read-only (${where}).`
+    const what = this.big ? "Read-only: over 50 MB, shown in the viewer."
+      : this.image ? `Read-only (${where}).`
       : this.locked ? `Read-only (${where}). Click to edit.` : "Editable. Click to make read-only again.";
     this.lockBtn.title = what;
     this.lockBtn.setAttribute("aria-label", what);
@@ -409,6 +415,7 @@ class Doc {
 
   async toggleLock() {
     if (this.image) { notice(`${this.label} is an image: it can only be viewed.`); return; }
+    if (this.big) { notice(`${baseName(this.label)} is over 50 MB: it can only be viewed.`); return; }
     if (this.locked && this.dropped) {
       // Chrome's own prompt ("Allow 127.0.0.1 to edit ...?") is the confirm.
       // It needs the click's user activation, so nothing may come before it.
@@ -507,7 +514,7 @@ class Doc {
 
   async save() {
     pinDoc(this);
-    if (this.saving || this.image) return;
+    if (this.saving || this.image || this.big) return;
     if (this.locked) {
       notice(`${this.label} is read-only. Click the lock on its tab to edit it.`);
       return;
@@ -681,9 +688,11 @@ function ensureView() {
   return view;
 }
 
-// What a doc shows: "source" (CodeMirror), "md" (the Markdown preview) or
-// "image" (the image viewer: image tabs, and SVG tabs in preview).
+// What a doc shows: "source" (CodeMirror), "md" (the Markdown preview),
+// "image" (the image viewer: image tabs, and SVG tabs in preview) or "big"
+// (the viewer for files over 50 MB).
 function modeOf(doc) {
+  if (doc.big) return "big";
   if (doc.image) return "image";
   if (!doc.preview) return "source";
   return isSvg(doc.path) ? "image" : "md";
@@ -692,6 +701,7 @@ function modeOf(doc) {
 function focusDoc(doc) {
   const mode = modeOf(doc);
   if (mode === "image") imgView.focus();
+  else if (mode === "big") bigView.focus();
   else if (mode === "md") preview.focus();
   else view?.focus();
 }
@@ -711,6 +721,7 @@ function activateDoc(doc, focus = true) {
     const was = modeOf(active);
     if (was === "md") active.previewScroll = preview.scrollTop;
     if (was === "image") active.viewState = imgView.state ?? active.viewState;
+    if (was === "big") active.viewState = bigView.state ?? active.viewState;
     active.tab.classList.remove("active");
     active.tab.setAttribute("aria-selected", "false");
   }
@@ -721,8 +732,10 @@ function activateDoc(doc, focus = true) {
   $("#doc-host").hidden = !hasDoc;
   $("#doc-host").classList.toggle("md-previewing", mode === "md");
   $("#doc-host").classList.toggle("img-viewing", mode === "image");
+  $("#doc-host").classList.toggle("big-viewing", mode === "big");
   if (mode !== "md") preview.hide();
   if (mode !== "image") imgView.hide();
+  if (mode !== "big") bigView.hide();
   if (hasDoc) {
     ensureView().setState(doc.state);
     doc.tab.classList.add("active");
@@ -731,6 +744,7 @@ function activateDoc(doc, focus = true) {
     requestAnimationFrame(() => { view.scrollDOM.scrollTop = doc.scrollTop; });
     if (mode === "md") preview.show(previewSource(doc), doc.previewScroll);
     if (mode === "image") imgView.show(imageSource(doc), doc.viewState);
+    if (mode === "big") bigView.show(bigSource(doc), doc.viewState);
     if (focus) focusDoc(doc);
   } else if (view) {
     // The last tab closed: the hidden view would keep its text (about 3x the
@@ -814,7 +828,7 @@ const MEMORY_AMBER = 400 * MB;
 const MEMORY_BUDGET = 500 * MB;
 const ALWAYS_ROOM = 1 * MB;
 
-const docCost = (doc) => (doc.image ? 0 : doc.currentState.doc.length * COST_PER_CHAR);
+const docCost = (doc) => (doc.image || doc.big ? 0 : doc.currentState.doc.length * COST_PER_CHAR);
 const megabytes = (n) => `${Math.round(n / MB)} MB`;
 
 function memoryUsed() {
@@ -839,7 +853,7 @@ async function haveRoom(name, preview, size, open) {
   if (typeof size === "function") {
     try { size = (await size()).size; } catch { return true; }   // the read says what's wrong
   }
-  if (size < ALWAYS_ROOM) return true;
+  if (size < ALWAYS_ROOM || size > MAX_TEXT_SIZE) return true;   // small, or the viewer's
   const cost = size * COST_PER_CHAR;
   if (memoryWith(cost, preview) <= MEMORY_BUDGET) return true;
   waiting = { name, cost, preview, open };
@@ -907,7 +921,8 @@ async function openFile(path, { focus = true, preview = true } = {}) {
   try {
     file = await neel.readTextFile(path);
   } catch (e) {
-    showRefusal(path, e.message, { openable: e.name === "BinaryFileError" || e.name === "TooLargeError" });
+    if (e.name === "TooLargeError") return openBig(path, focus, preview);
+    showRefusal(path, e.message, { openable: e.name === "BinaryFileError" });
     return null;
   }
   if (docs.has(path)) return showOpen(docs.get(path), focus, preview);  // opened twice at once
@@ -955,6 +970,16 @@ function updateStatus() {
   const zoom = info ? [`${Math.round(info.scale * 100)}%`] : [];
   if (active.image) {
     $("#sb-info").textContent = [...pixels, formatSize(active.image.size), ...zoom].join(" · ");
+    return;
+  }
+  if (active.big) {
+    const at = bigView.info();
+    $("#sb-info").textContent = [
+      "Read-only (over 50 MB)",
+      `Ln ${at.line.toLocaleString()} of ${at.lines.toLocaleString()}`,
+      formatSize(active.big.size),
+      active.big.bom ? "UTF-8 BOM" : "UTF-8",
+    ].join("   ");
     return;
   }
   $("#sb-info").textContent = [
@@ -1064,6 +1089,11 @@ async function reveal(path, line, col = 1, { toCol, focus = true, preview = true
 
 function goTo(doc, line, col, toCol, focus = true) {
   if (!doc || doc !== active || doc.image) return;
+  if (doc.big) {
+    bigView.goTo(line, col, toCol);
+    if (focus) bigView.focus();
+    return;
+  }
   if (doc.preview) setPreview(doc, false);
   const pos = offsetOf(view.state, line, col);
   const head = toCol ? offsetOf(view.state, line, toCol) : pos;
@@ -1154,7 +1184,7 @@ function cursorSync() {
 // Switches `doc` between source and preview. `at` ({line, end, word}, from
 // a double-click): select `word` in those source lines, else go to `line`.
 function setPreview(doc, on, at = null) {
-  if (!doc || doc.image || doc.preview === on || (on && !doc.canPreview())) return;
+  if (!doc || doc.image || doc.big || doc.preview === on || (on && !doc.canPreview())) return;
   if (doc !== active) {
     doc.preview = on;
     doc.showPreviewState();
@@ -1202,7 +1232,7 @@ function setPreview(doc, on, at = null) {
 window.addEventListener("keydown", (e) => {
   const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!mod || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
-  if (!active || active.image || !hasPreview(active.path)) return;
+  if (!active || active.image || active.big || !hasPreview(active.path)) return;
   const focus = document.activeElement;
   if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
   e.preventDefault();
@@ -1324,6 +1354,59 @@ function setSvgPreview(doc, on) {
   }
   doc.showPreviewState();
   updateStatus();
+}
+
+// --- files over 50 MB ----------------------------------------------------------------
+// A workspace file over MAX_TEXT_SIZE (readTextFile says TooLargeError)
+// opens in the viewer (bigview.js), read-only, with the lock on its tab (no
+// unlock): `bigOpen` indexes its lines on the server and the viewer asks
+// for the ones on screen. Like an image tab it carries an empty locked
+// EditorState that never shows, so dirty checks, wrap, problems, find and
+// the like pass it by; it can be the preview tab, has no Markdown / SVG
+// preview, and costs nothing in the memory budget. The disk check stats it
+// like any tab; a new mtime calls `bigOpen` again (the server's index
+// catches up) and hands the viewer the new size (`reloadBig`). Files
+// outside the workspace and files dropped from the OS over 50 MB stay
+// refused (decided 2026-11-30).
+
+const bigView = setupBigView({
+  pane: $("#big-view"),
+  onChange: () => { if (active?.big) updateStatus(); },
+});
+
+// What the viewer reads for `doc`: the path follows renames.
+function bigSource(doc) {
+  return {
+    path: () => doc.path,
+    get info() { return doc.big; },
+    set info(info) { doc.big = info; doc.mtime = info.mtime; },
+  };
+}
+
+async function openBig(path, focus, preview) {
+  let info;
+  try {
+    info = await neel.bigOpen(path);
+  } catch (e) {
+    showRefusal(path, e.message, { openable: e.name === "BinaryFileError" });
+    return null;
+  }
+  if (docs.has(path)) return showOpen(docs.get(path), focus, preview);  // opened twice at once
+  const doc = new Doc(path, { text: "", bom: info.bom, mtime: info.mtime }, null, null, info);
+  addDoc(doc, preview);
+  activateDoc(doc, focus);
+  return doc;
+}
+
+// The file changed on disk: the server's index catches up.
+async function reloadBig(doc) {
+  const info = await neel.bigOpen(doc.path);
+  if (docs.get(doc.path) !== doc) return;
+  doc.mtime = info.mtime;
+  const same = info.size === doc.big.size && info.mtime === doc.big.mtime;
+  doc.big = info;
+  if (doc === active && !same) bigView.refresh(info);
+  if (doc === active) updateStatus();
 }
 
 // --- files dropped on the editor ---------------------------------------------------
@@ -2446,7 +2529,7 @@ async function checkOnce(doc, loud) {
   if (docs.get(doc.path) !== doc) return;
   if (!stat.exists) {
     if (!doc.missing) {
-      notice(doc.image ? `${doc.label} was deleted on disk.`
+      notice(doc.image || doc.big ? `${doc.label} was deleted on disk.`
         : `${doc.label} was deleted on disk. ${MOD}+S saves it again.`, true);
     }
     doc.missing = true;
@@ -2455,6 +2538,7 @@ async function checkOnce(doc, loud) {
   doc.missing = false;
   if (stat.mtime === doc.mtime) return;
   if (doc.image) { await reloadImage(doc, stat); return; }
+  if (doc.big) { await reloadBig(doc); return; }
   const file = await doc.read();
   if (docs.get(doc.path) !== doc || file.mtime === doc.mtime) return;
   const same = file.text.replace(/\r\n?/g, "\n") === doc.currentState.doc.toString();
@@ -2524,6 +2608,7 @@ async function checkDiskTimes() {
 // fills its box with it), else "".
 function selectedText() {
   if (!active || !view || modeOf(active) === "image") return "";
+  if (active.big) return bigView.selectedText();
   if (active.preview) {
     const sel = window.getSelection();
     if (!sel?.rangeCount || !$("#md-preview").contains(sel.getRangeAt(0).commonAncestorContainer)) return "";

@@ -102,8 +102,8 @@ match (or press Space on it) to open the file with the match selected and
 keep the keyboard focus in the results; press Enter or double-click to go
 to the editor. Up and Down move between rows, Left and Right collapse and
 expand a file, and Esc puts the focus back where it was. It searches the
-same files as quick open, skips binary files, files that aren't UTF-8 and
-files over 50 MiB, and stops at 2,000 matches (it says so for each). The
+same files as quick open, skips binary files and files that aren't UTF-8
+(files over 50 MiB are read in pieces, as the viewer reads them), and stops at 2,000 matches (it says so for each). The
 results show the files as they were when you searched; ⟳ refreshes them.
 
 **Find in the file.** Ctrl+F (Cmd+F on macOS) in the editor opens a find

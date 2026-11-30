@@ -228,7 +228,7 @@ button.icon svg {
 .doc-tab.preview-tab .name { font-style: italic; }
 /* files outside the workspace (stdlib, nimble packages), see editor.js; the
    lock marks them (italics mean the preview tab) */
-.doc-tab.external { padding-left: 4px; }
+.doc-tab.external, .doc-tab.big { padding-left: 4px; }
 .doc-tab .lock {
   display: flex;
   border: none;
@@ -1150,6 +1150,67 @@ body.chat-collapsed #fold-chat { right: 0; }
   overflow-wrap: anywhere;
 }
 .imgview-msg[hidden] { display: none; }
+
+/* The viewer for files over 50 MB (bigview.js): #big-view lies over the
+   editor like #img-view. Line numbers, the text (rows positioned by JS, no
+   wrap, its own horizontal scrollbar) and a native vertical scrollbar that
+   stands for the whole file. Same font and colors as the editor. */
+#big-view {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#big-view[hidden] { display: none; }
+#doc-host.big-viewing > .cm-editor { visibility: hidden; }
+.bigview-findbar { padding: 4px 6px; border-bottom: 1px solid var(--border); background: var(--bg-raised); }
+.bigview-findbar[hidden] { display: none; }
+.bigview-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  outline: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+.bigview-gutter, .bigview-text { overflow: hidden; }
+.bigview-gutter {
+  flex: none;
+  min-width: 48px;
+  padding: 0 12px 0 8px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+.bigview-text { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-left: 6px; }
+.bigview-rows { min-width: 100%; width: max-content; will-change: transform; }
+.bigview-row, .bigview-num { height: 20px; white-space: pre; }
+.bigview-row { padding-right: 24px; }
+.bigview-row.bigview-marked { background: var(--active-line); }
+.bigview-row ::selection { background: var(--selection); }
+.bigview-match { background: var(--match); outline: 1px solid var(--muted); }
+.bigview-match.bigview-current { background: var(--selection); outline-color: var(--accent); }
+.bigview-match.bigview-caret { outline: none; border-left: 2px solid var(--accent); }
+.bigview-cut { color: var(--muted); font-style: italic; user-select: none; }
+.bigview-vscroll { flex: none; width: 14px; overflow-x: hidden; overflow-y: scroll; }
+.bigview-spacer { width: 1px; }
+.bigview-msg {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  background: #2a1d20;
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.bigview-msg[hidden] { display: none; }
 
 .md-body {
   max-width: 860px;

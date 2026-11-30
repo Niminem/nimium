@@ -190,7 +190,7 @@ function render(res) {
     : `No results in ${plural(res.searched, "file")}.`];
   if (res.truncated) lines.push(`Stopped at ${res.matchCount.toLocaleString()} results. Narrow the search to see the rest.`);
   if (res.listTruncated) lines.push("Only the first 20,000 files were searched.");
-  if (res.skipped) lines.push(`${plural(res.skipped, "file")} skipped: binary, not UTF-8 or over 50 MiB.`);
+  if (res.skipped) lines.push(`${plural(res.skipped, "file")} skipped: binary or not UTF-8.`);
   setSummary(lines);
 }
 

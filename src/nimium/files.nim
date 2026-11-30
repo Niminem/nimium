@@ -21,6 +21,10 @@
 ## tabs (imageview.js keeps the same list, minus svg); nothing else is ever
 ## served over plain HTTP.
 ##
+## Files too big to read whole (the viewer, bigfile.nim; find in files) are
+## told from text by their first bytes (`looksBinary`), and what is read of
+## them is made valid UTF-8 (`toValidUtf8`) before it goes to the page.
+##
 ## `statAt`, `readTextAt` and `writeTextAt` do the same for an absolute path
 ## with no workspace check. They are only for files outside the workspace
 ## that the caller has vetted (nimsuggest's answers, see `suggest.nim`).
@@ -48,8 +52,9 @@ else:
 
 const
   MaxTextFileSize* = 50 * 1024 * 1024
-    ## Larger files are refused by `readTextIn` (a windowed viewer comes
-    ## later). editor.js's `MAX_TEXT_SIZE` is the same limit.
+    ## Larger files are refused by `readTextIn` (`TooLargeError`); the
+    ## editor then shows them in its viewer (bigfile.nim). editor.js's
+    ## `MAX_TEXT_SIZE` is the same limit.
   HiddenNames* = [".git", ".nimium"]
     ## Never listed by `listDirIn`.
   MaxImageSize* = 32 * 1024 * 1024
@@ -61,6 +66,8 @@ const
     ## with a dot (`.git`, `.nimium`, ...).
   PartSuffix* = ".nimium-part"
     ## Temp files of copies in progress (`beginUploadIn`); never listed.
+  SniffBytes* = 64 * 1024
+    ## `looksBinary` reads this much of a file.
   Bom = "\xEF\xBB\xBF"
 
 type
@@ -328,6 +335,65 @@ proc readTextAt*(path: string; label = path; maxSize = MaxTextFileSize): TextFil
   result.text = move data
   result.size = info.size
   result.mtime = info.lastWriteTime.toUnixFloat
+
+proc looksBinary*(path: string): bool =
+  ## A NUL byte in the first `SniffBytes`: how files too big to check whole
+  ## (the viewer, find in files) are told from text.
+  var f: File
+  if not open(f, path): raise newException(IOError, "cannot read " & path)
+  defer: close(f)
+  var buf = newString(SniffBytes)
+  buf.setLen(readBuffer(f, addr buf[0], SniffBytes))
+  '\0' in buf
+
+proc addBytes*(dst: var string; src: string; a, b: int) =
+  ## Appends `src[a ..< b]` without a temporary string.
+  if b <= a: return
+  let old = dst.len
+  dst.setLen(old + b - a)
+  copyMem(addr dst[old], unsafeAddr src[a], b - a)
+
+proc utf8Len(s: string; i: int): int =
+  ## The length of the valid UTF-8 sequence at `s[i]`, 0 if there is none
+  ## (strict, as a browser decodes: no overlong forms, surrogates or code
+  ## points past U+10FFFF).
+  let c = ord(s[i])
+  if c < 0x80: return 1
+  var lo = 0x80
+  var hi = 0xBF
+  case c
+  of 0xC2 .. 0xDF: result = 2
+  of 0xE0: result = 3; lo = 0xA0
+  of 0xE1 .. 0xEC, 0xEE .. 0xEF: result = 3
+  of 0xED: result = 3; hi = 0x9F
+  of 0xF0: result = 4; lo = 0x90
+  of 0xF1 .. 0xF3: result = 4
+  of 0xF4: result = 4; hi = 0x8F
+  else: return 0
+  if i + result > s.len or ord(s[i + 1]) notin lo .. hi: return 0
+  for k in 2 ..< result:
+    if (ord(s[i + k]) and 0xC0) != 0x80: return 0
+
+proc toValidUtf8*(s: string): string =
+  ## `s` with each byte that isn't part of valid UTF-8 replaced by U+FFFD,
+  ## so text from a file that was never checked (the viewer's big files)
+  ## can go into a WebSocket text frame, which must be valid UTF-8.
+  var i = 0
+  while i < s.len:
+    let n = utf8Len(s, i)
+    if n == 0: break
+    i += n
+  if i == s.len: return s
+  result = newStringOfCap(s.len + 16)
+  result.addBytes(s, 0, i)
+  while i < s.len:
+    let n = utf8Len(s, i)
+    if n == 0:
+      result.add "\xEF\xBF\xBD"
+      inc i
+    else:
+      result.addBytes(s, i, i + n)
+      i += n
 
 proc readTextIn*(root, rel: string; maxSize = MaxTextFileSize): TextFile =
   ## A UTF-8 text file. Raises `TooLargeError` above `maxSize` bytes and

@@ -4,14 +4,26 @@
 ## watcher. The files are quick open's list (`listFilesIn` in `files.nim`:
 ## no dot-folders or `nimcache`, no `.gitignore`, at most `MaxListedFiles`),
 ## searched in that order (breadth first, so a capped search keeps the files
-## nearest the root). Files over `MaxTextFileSize`, with a NUL byte, not
-## valid UTF-8, or unreadable are skipped and counted.
+## nearest the root). Files with a NUL byte, not valid UTF-8, or unreadable
+## are skipped and counted.
+##
+## Files over `MaxTextFileSize` (the ones the editor shows in its viewer,
+## bigfile.nim) are never read whole: `searchChunk` reads `SearchChunkBytes`
+## of whole lines at a time, and the cancel check runs between chunks. As
+## the viewer does, they count as text when their first `SniffBytes` have
+## no NUL byte, invalid UTF-8 is searched as it is (and made valid in the
+## excerpts), and their lines are counted at `\n` only. The viewer's find
+## (Mod+F) uses `searchChunk` too, one chunk per call.
 ##
 ## Matching. The query is plain text (no regex, by choice) and never spans
 ## a line (it may not contain a line break). Case insensitive unless
 ## `matchCase`: both sides are lowercased rune by rune (`unicode.toLower`,
 ## simple mappings), and a map from the lowered text back to the file keeps
-## the columns right when lowering changes a rune's length. `wholeWord`: a
+## the columns right when lowering changes a rune's length. A query of
+## ASCII only lowers the text as ASCII instead, about 50x faster on text
+## with any non-ASCII rune (measured 2026-11-30: 0.1 s instead of 6 s per
+## 16 MB, debug build); it misses only the two non-ASCII runes whose lower
+## case is ASCII (the Kelvin sign and a dotted capital I). `wholeWord`: a
 ## match must not touch a word character (ASCII letters, digits, `_` and any
 ## non-ASCII rune, as in Nim identifiers) at an edge where the query itself
 ## has one. Matches on a line don't overlap.
@@ -38,6 +50,8 @@ import files
 const
   MaxSearchMatches* = 2_000
     ## A search stops here, and says so.
+  SearchChunkBytes* = 16 * 1024 * 1024
+    ## What one `searchChunk` reads of a big file (more to end on a line).
   MaxBefore = 80     ## bytes of the line kept before a match (at most)
   MaxAfter = 240     ## bytes kept after it
   MaxText = 400      ## bytes of the match itself
@@ -64,6 +78,12 @@ type
     skipped*: int           ## too large, binary, not UTF-8 or unreadable
     truncated*: bool        ## stopped at `maxMatches`: there may be more
     listTruncated*: bool    ## the walk stopped at `MaxListedFiles`
+
+  ChunkResult* = object
+    ## One `searchChunk`.
+    matches*: seq[SearchMatch]
+    nextByte*: int64        ## where the next chunk starts, -1 at the end
+    nextLine*: int          ## the line number there
 
   CancelProc* = proc (): bool {.gcsafe, closure.}
 
@@ -136,7 +156,9 @@ proc searchText*(data, query: string; matchCase, wholeWord: bool;
   ## at most `limit`.
   if query.len == 0 or limit <= 0: return
   var map: seq[int]
-  let hay = if matchCase: data else: lowered(data, map)
+  let hay = if matchCase: data
+            elif query.allCharsInSet({'\0' .. '\x7F'}): data.toLowerAscii   # see "Matching"
+            else: lowered(data, map)
   var unusedMap: seq[int]
   let needle = if matchCase: query else: lowered(query, unusedMap)
   let wordStart = isWordByte(query[0])
@@ -167,12 +189,55 @@ proc searchText*(data, query: string; matchCase, wholeWord: bool;
     result.add SearchMatch(line: line, col: s - lineStart + 1, endCol: e - lineStart + 1,
                            before: before, text: text, after: after)
 
+proc readWholeLines(f: File; fromByte: int64; maxBytes: int): string =
+  ## About `maxBytes` from `fromByte` on, carried on to just past the next
+  ## `\n` (or the end of the file), so a chunk ends where a line does.
+  f.setFilePos(fromByte)
+  result = newString(maxBytes)
+  result.setLen(readBuffer(f, addr result[0], maxBytes))
+  if result.len < maxBytes or result[^1] == '\n': return
+  var piece = newString(1024 * 1024)
+  while true:
+    let n = readBuffer(f, addr piece[0], piece.len)
+    if n <= 0: return
+    let nl = piece.find('\n', 0, n - 1)
+    if nl >= 0:
+      result.addBytes(piece, 0, nl + 1)
+      return
+    result.addBytes(piece, 0, n)
+
+proc searchChunk*(path: string; fromByte: int64; fromLine: int; query: string;
+                  matchCase, wholeWord: bool; limit: int;
+                  maxBytes = SearchChunkBytes): ChunkResult =
+  ## `searchText` over one chunk of a file too big to read whole: whole
+  ## lines from `fromByte` (the start of line `fromLine`; 0 skips a BOM),
+  ## about `maxBytes` of them. Lines are numbered from `fromLine`; the
+  ## excerpts are made valid UTF-8 (the file was never checked). Line
+  ## numbers follow `\n` only, as the viewer's index does (bigfile.nim).
+  var f: File
+  if not open(f, path): raise newException(IOError, "cannot read " & path)
+  defer: close(f)
+  let size = getFileSize(f)
+  var data = readWholeLines(f, fromByte, maxBytes)
+  let read = data.len
+  if fromByte == 0 and data.startsWith("\xEF\xBB\xBF"): data = data[3 .. ^1]
+  result.matches = searchText(data, query, matchCase, wholeWord, limit)
+  for m in result.matches.mitems:
+    m.line += fromLine - 1
+    m.before = toValidUtf8(m.before)
+    m.text = toValidUtf8(m.text)
+    m.after = toValidUtf8(m.after)
+  let next = fromByte + read
+  result.nextByte = if next >= size: -1 else: next
+  result.nextLine = fromLine + data.count('\n')
+
 proc searchFiles*(root, query: string; matchCase = false; wholeWord = false;
                   maxMatches = MaxSearchMatches; maxFiles = MaxListedFiles;
-                  maxSize = MaxTextFileSize; cancelled: CancelProc = nil): SearchResult =
+                  maxSize = MaxTextFileSize; cancelled: CancelProc = nil;
+                  chunkBytes = SearchChunkBytes): SearchResult =
   ## Searches every file `listFilesIn` lists for `query` (see the module
-  ## header). `cancelled` is asked before each file; when it says yes the
-  ## result is "cancelled" with nothing in it.
+  ## header). `cancelled` is asked before each file and each chunk of a big
+  ## one; when it says yes the result is "cancelled" with nothing in it.
   if query.len == 0:
     return SearchResult(status: "error", message: "Type something to search for.")
   if '\n' in query or '\r' in query:
@@ -189,21 +254,37 @@ proc searchFiles*(root, query: string; matchCase = false; wholeWord = false;
       result.truncated = true
       break
     var data: string
+    var found: seq[SearchMatch]
+    let limit = maxMatches - result.matchCount + 1
     try:
       let path = resolveInside(root, rel)
       if getFileSize(path) > maxSize:
-        inc result.skipped
-        continue
-      data = readFile(path)
+        # A big file (the editor's viewer): read in chunks, never whole.
+        if looksBinary(path):
+          inc result.skipped
+          continue
+        var at = 0'i64
+        var line = 1
+        while at >= 0 and found.len < limit:
+          if cancelled != nil and cancelled():
+            return SearchResult(status: "cancelled")
+          let c = searchChunk(path, at, line, query, matchCase, wholeWord,
+                              limit - found.len, chunkBytes)
+          found.add c.matches
+          at = c.nextByte
+          line = c.nextLine
+        inc result.searched
+      else:
+        data = readFile(path)
+        if '\0' in data or validateUtf8(data) >= 0:
+          inc result.skipped
+          continue
+        inc result.searched
+        if data.startsWith("\xEF\xBB\xBF"): data = data[3 .. ^1]
+        found = searchText(data, query, matchCase, wholeWord, limit)
     except CatchableError:
       inc result.skipped
       continue
-    if '\0' in data or validateUtf8(data) >= 0:
-      inc result.skipped
-      continue
-    inc result.searched
-    if data.startsWith("\xEF\xBB\xBF"): data = data[3 .. ^1]
-    let found = searchText(data, query, matchCase, wholeWord, maxMatches - result.matchCount + 1)
     if found.len == 0: continue
     var matches = found
     if result.matchCount + matches.len > maxMatches:

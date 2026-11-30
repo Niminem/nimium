@@ -60,6 +60,12 @@ suite "searchText":
     check u.len == 1
     check (u[0].col, u[0].text) == (3, "ȺB")
 
+  test "an ASCII query lowers the text as ASCII: same matches and columns":
+    let m = searchText("É = \"Été FOO\" ẞ foo", "foo", false, false, 10)
+    check m.len == 2
+    check (m[0].col, m[0].endCol) == (13, 16)    # É, É and é are two bytes each
+    check m[0].text == "FOO" and m[1].text == "foo"
+
   test "line endings: \\n, \\r\\n and a lone \\r":
     let m = searchText("a\r\nfoo\r\nb\rfoo\nfoo", "foo", false, false, 10)
     check m.len == 3
@@ -112,14 +118,14 @@ suite "searchFiles":
     check exact.matchCount == 3
     check exact.truncated                          # src/b.nim was not searched
 
-  test "skips binary, non-UTF-8 and large files; strips the BOM":
+  test "skips binary and non-UTF-8 files; searches big ones in chunks; strips the BOM":
     put("bin.dat", "foo\0bar")
     put("latin1.txt", "foo \xE9t\xE9")
     put("big.txt", "foo " & "x".repeat(200))
     put("bom.nim", "\xEF\xBB\xBFfoo")
     let r = find("foo", maxSize = 100)
-    check r.skipped == 3
-    check "bin.dat" notin r.paths and "latin1.txt" notin r.paths and "big.txt" notin r.paths
+    check r.skipped == 2
+    check "bin.dat" notin r.paths and "latin1.txt" notin r.paths and "big.txt" in r.paths
     check r.files[r.paths.find("bom.nim")].matches[0].col == 1
     for f in ["bin.dat", "latin1.txt", "big.txt", "bom.nim"]: removeFile(ws / f)
 

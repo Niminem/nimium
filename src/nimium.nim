@@ -33,7 +33,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, sy
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[claude, files, history, instance, nimcheck, search, shell, suggest]
+import nimium/[bigfile, claude, files, history, instance, nimcheck, search, shell, suggest]
 
 const
   DefaultPort = 8765
@@ -131,6 +131,22 @@ proc readTextFile(relPath: string): TextFile {.expose.} =
 
 proc writeTextFile(relPath, text: string; bom = false): FileStat {.expose.} =
   writeTextIn(root(), relPath, text, bom)
+
+# Files over 50 MB, which the editor shows in its viewer (see nimium/bigfile).
+
+proc bigOpen(relPath: string): BigInfo {.expose.} =
+  ## Indexes the file's lines (once; later calls only catch up with changes)
+  ## and says how big it is. `BinaryFileError` for binary files.
+  bigOpenIn(root(), relPath)
+
+proc bigLines(relPath: string; first, count: int): BigLines {.expose.} =
+  ## Lines `first` .. `first + count - 1` (1-based), long ones cut.
+  bigLinesIn(root(), relPath, first, count)
+
+proc bigFind(relPath, query: string; matchCase, wholeWord: bool;
+             fromByte: int64; fromLine: int): BigFind {.expose.} =
+  ## One chunk of a find in the file; call again from `nextByte` until -1.
+  bigFindIn(root(), relPath, query, matchCase, wholeWord, fromByte, fromLine)
 
 proc createFile(relPath: string): DirEntry {.expose.} =
   ## `ExistsError` if something is already there.
