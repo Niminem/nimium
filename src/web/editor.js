@@ -91,6 +91,9 @@
 //
 // Ctrl+F (Cmd+F) in the editor opens the find/replace bar at the top of the
 // editor: CodeMirror's search with Nimium's own compact panel (findpanel.js).
+// Ctrl+G (every platform, as in VS Code) or Mod+Alt+G asks for a line
+// (`gotoLine`), the same keys and prompt as the viewer's; next match is F3
+// or Enter in the bar (Cmd+G on macOS too).
 //
 // Markdown tabs (.md, .markdown) switch between source and a read-only
 // preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
@@ -137,6 +140,23 @@ import {
 import { setupBigView } from "./bigview.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+// Go to line: the browser's prompt, as in the viewer (bigview.js), taking
+// `line` or `line:col`. Not CodeMirror's gotoLine: its dialog lives in the
+// tab's EditorState, and switching tabs while it was open threw ("Field is
+// not present in this state") once the view had another tab's state.
+function gotoLine(view) {
+  const doc = view.state.doc;
+  const here = doc.lineAt(view.state.selection.main.head).number;
+  const answer = prompt(`Go to line (1 - ${doc.lines.toLocaleString()}):`, String(here));
+  view.focus();
+  const m = /^\s*(\d+)\s*(?::\s*(\d+))?\s*$/.exec(answer ?? "");
+  if (!m) return true;
+  const line = doc.line(Math.min(Math.max(Number(m[1]), 1), doc.lines));
+  const pos = line.from + Math.min(Math.max(Number(m[2] ?? 1) - 1, 0), line.length);
+  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  return true;
+}
 
 // Names the UI uses for what differs on macOS: the key CodeMirror's "Mod-"
 // means (hints in index.html are `.mod-key` spans) and where deletes go.
@@ -242,7 +262,6 @@ const theme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--bg-raised)", color: "var(--text)" },
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
   ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--border)" },
-  ".cm-panel.cm-gotoLine input, .cm-panel.cm-gotoLine button": { fontSize: "12px" },
   ".cm-textfield": {
     backgroundColor: "var(--bg-input)", border: "1px solid var(--border)",
     borderRadius: "4px", color: "var(--text)",
@@ -663,6 +682,11 @@ function extensionsFor(path, locked = false) {
     search({ top: true, createPanel: createFindPanel }),
     keymap.of([
       { key: "Mod-s", run: () => { active?.save(); return true; }, preventDefault: true },
+      // Go to line: Ctrl+G on every platform (as in VS Code), ahead of the
+      // search keymap's Mod+G (next match), which stays Cmd+G on macOS and in
+      // the find bar; Mod+Alt+G too, in place of CodeMirror's own.
+      { key: "Ctrl-g", run: gotoLine, preventDefault: true },
+      { key: "Mod-Alt-g", run: gotoLine, preventDefault: true },
       ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap,
       indentWithTab,
     ]),

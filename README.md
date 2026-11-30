@@ -114,7 +114,8 @@ match is selected ("3 of 12"), or how many there are. Enter and Shift+Enter
 go to the next and previous match, Alt+Enter (or All) selects every match,
 and Esc closes the bar. The chevron on the left shows a Replace row:
 Enter there replaces the selected match, Ctrl+Alt+Enter (or Replace all)
-all of them. Read-only tabs have no Replace row.
+all of them. Read-only tabs have no Replace row. Ctrl+G (on macOS too)
+asks for a line number (or `line:column`) and goes there.
 
 **Tabs.** Click a file to open it. As in VS Code, files you only browse
 (a click in the tree, quick open, search results, definitions, links) share
@@ -127,6 +128,21 @@ before reloading it. A single file dragged from your file manager onto the edito
 read-only without being copied into the folder; click the lock and allow
 Chrome's prompt to edit it, and Ctrl+S saves the original. That tab has no
 error checks, definitions or completion.
+
+**Big files.** Text files up to 50 MB open in a normal tab and can be
+edited; a 50 MB file opens in about 3 seconds. Once the open tabs add up
+to an estimated 100 MB of memory, the status bar shows the figure (amber
+from 400 MB). A file that would take it past 500 MB waits behind a banner
+that lists the biggest open tabs to close; it opens by itself once there is
+room, and nothing is closed for you. Files over 50 MB open in a read-only
+viewer that loads only the lines on screen: scroll, Ctrl+End, Ctrl+F to
+find (the search runs on the server, and the count fills in as it goes),
+Ctrl+G to go to a line. A log that grows while it is open shows its new
+lines. Copying from the viewer takes at most what's on screen. Error checks
+skip `.nim` files over 5 MB, and the Markdown preview is off over 1 MB.
+Files over 50 MB dragged from your file manager onto the editor are
+refused; open them from the tree. Details and measurements are in
+[docs/memory.md](docs/memory.md).
 
 **Markdown preview.** On a `.md` tab, Ctrl+Shift+V (Cmd+Shift+V on macOS)
 or the eye button on the tab switches between the source and a rendered
@@ -233,8 +249,8 @@ are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 
 ## Keyboard shortcuts
 
-On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+H and
-Ctrl+Alt+H, and Option where it says Alt.
+On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+G, Ctrl+H
+and Ctrl+Alt+H, and Option where it says Alt.
 
 | Keys | Where | Does |
 |---|---|---|
@@ -250,7 +266,8 @@ Ctrl+Alt+H, and Option where it says Alt.
 | Up / Down, Left / Right | find in files results | Move between rows / collapse, expand a file |
 | Esc | find in files | Focus back where it was |
 | Ctrl+S | editor | Save |
-| Ctrl+F | editor | Find in the file (bar at the top of the editor) |
+| Ctrl+F | editor, big-file viewer | Find in the file (bar at the top of the editor) |
+| Ctrl+G, Ctrl+Alt+G | editor, big-file viewer | Go to line |
 | Enter / Shift+Enter, F3 / Shift+F3 | find bar | Next / previous match |
 | Alt+Enter | find bar | Select every match |
 | Enter / Ctrl+Alt+Enter | find bar's Replace box | Replace this match / all of them |

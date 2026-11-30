@@ -223,7 +223,9 @@ nim r tests/tfiles.nim                    # one file
   pointed to in this run. Cmd/Ctrl+click took over from CodeMirror's
   add-a-cursor, which is now Alt+click (as in VS Code).
 - Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
-  Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight).
+  Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight) and
+  Ctrl+G, go to line in text tabs and the viewer (decided 2026-11-30, as in
+  VS Code; Cmd+G stays next match on macOS, Mod+Alt+G works too).
 - **Folding the side panels** (decided 2026-11-28): the file tree and the
   chat fold away for the editor. A gold tab on each one's editor side
   (staying at the window edge while folded), literal Ctrl+H (tree) and

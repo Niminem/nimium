@@ -22,7 +22,8 @@
 //
 // Keys with the focus in the viewer: arrows, Page Up / Down, Mod+Home /
 // Mod+End, Home (back to the left edge), Mod+F (find), Ctrl+G or Mod+Alt+G
-// (go to line), F3 / Mod+G with the find bar open (next / previous).
+// (go to line, as in text tabs), F3 with the find bar open (next /
+// previous; Cmd+G too on macOS, and Mod+G inside the find bar).
 //
 // Select and copy: the browser's own selection over the rows on screen, so
 // a copy holds at most a screenful (the line numbers and the "line cut"
@@ -213,7 +214,7 @@ export function setupBigView({ pane, onChange }) {
     const key = e.key.toLowerCase();
     const page = Math.max(1, rowsOnScreen() - 1);
     if (mod && !e.shiftKey && !e.altKey && key === "f") openFind();
-    else if ((e.ctrlKey && !e.metaKey && !e.altKey && key === "g" && !search) || (mod && e.altKey && key === "g")) askLine();
+    else if ((e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === "g") || (mod && e.altKey && key === "g")) askLine();
     else if (search && (e.key === "F3" || (mod && key === "g"))) step(e.shiftKey ? -1 : 1);
     else if (e.key === "Escape" && !bar.hidden) closeFind();
     else if (e.key === "ArrowDown") scrollTo(Math.round(top) + 1);

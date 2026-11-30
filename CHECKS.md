@@ -265,6 +265,8 @@ link in a real chat tool card (it calls the same `openFile`).
     scrollbar dragged to the middle, find (Aa on and off), go to line
     (Ctrl+G), find in files reaching it, and a log growing at the end
     (`yes line >> huge.log` for a second) shows its new lines.
+  - In a text tab and in the viewer, Ctrl+G (literal Ctrl) asks for a line
+    and Cmd+G goes to the next match while the find bar is open.
 
 ### Last verified
 
