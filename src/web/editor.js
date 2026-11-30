@@ -658,6 +658,7 @@ function focusDoc(doc) {
 function activateDoc(doc, focus = true) {
   closeDefinition();
   if (active === doc && doc) {
+    followInTree(doc);
     if (focus) focusDoc(doc);
     return;
   }
@@ -689,7 +690,7 @@ function activateDoc(doc, focus = true) {
     if (mode === "image") imgView.show(imageSource(doc), doc.viewState);
     if (focus) focusDoc(doc);
   }
-  markActiveInTree();
+  if (hasDoc) followInTree(doc); else markActiveInTree();
   updateStatus();
 }
 
@@ -1427,6 +1428,29 @@ function markActiveInTree() {
   }
   if (active) rowOf(active.path)?.classList.add("active");
   rowOf(selected)?.classList.add("selected");
+}
+
+// The tree follows the active tab, as VS Code's auto reveal does: whenever
+// a tab is activated (a click on it, the preview tab changing files, quick
+// open, a search result, a chat link...) its file becomes the tree's
+// selection, the folders above it open, and its row scrolls into view if it
+// is off screen. Never takes the focus, never shows a folded tree. Only on
+// activation: a folder collapsed afterwards stays collapsed (the disk check
+// keeps `expanded` as it is). Files outside the workspace have no row, so
+// the tree is left alone for them.
+async function followInTree(doc) {
+  if (doc.external) { markActiveInTree(); return; }
+  selected = doc.path;
+  const folder = parentOf(doc.path);
+  const closed = [];
+  for (let p = folder; p; p = parentOf(p)) if (!expanded.has(p)) closed.push(p);
+  markActiveInTree();
+  if (closed.length) {
+    await expandTo(folder);
+    if (active !== doc) return;   // another tab came up meanwhile
+    markActiveInTree();
+  }
+  rowOf(doc.path)?.scrollIntoView({ block: "nearest" });
 }
 
 // Tree refreshes run one at a time. A request made while one runs is queued

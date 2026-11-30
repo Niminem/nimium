@@ -333,6 +333,14 @@ nim r tests/tfiles.nim                    # one file
   aren't saved across reloads, so neither is the flag. External tabs lost
   their italics (the lock marks them); italics now mean the preview tab.
 
+- **The tree follows the active tab** (decided 2026-11-30, VS Code's auto
+  reveal): whenever a tab becomes active, however it got there, its file
+  becomes the tree's selection (the gold bar, which New File / New Folder
+  use), the folders above it open, and its row scrolls into view if it is
+  off screen (`followInTree` in editor.js). It never takes the focus or
+  shows a folded tree, and a folder collapsed afterwards stays collapsed
+  until another activation. Files outside the workspace leave the tree alone.
+
 ## Next up
 
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
