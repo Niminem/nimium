@@ -203,7 +203,7 @@ button.icon svg {
 #doc-tabs {
   display: flex;
   min-height: 36px;
-  padding: 0 12px;         /* room for the fold handles (.fold-handle) */
+  padding: 0 24px;         /* room for the fold handles (.fold-handle) */
   overflow-x: auto;
   scrollbar-width: thin;
   border-bottom: 1px solid var(--border);
@@ -758,7 +758,7 @@ body.chat-collapsed #split-chat { margin: 0 0 0 -6px; }
   position: fixed;
   top: 2px;
   z-index: 6;              /* over the splitters, under menus and popups */
-  width: 12px;
+  width: 24px;
   height: 32px;
   padding: 0;
   display: flex;
