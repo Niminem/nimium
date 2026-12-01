@@ -896,6 +896,7 @@ function activate(id) {
     if (!on) c.hide();
   }
   chats.get(id)?.rebuild();
+  chats.get(id)?.tab.scrollIntoView({ block: "nearest", inline: "nearest" });   // a bar that scrolls
   $("#empty").hidden = chats.size > 0;
   chats.get(id)?.input.focus();
   document.dispatchEvent(new CustomEvent("nimium:chat-activated", { detail: { sessionId: id } }));
@@ -940,6 +941,16 @@ neel.expose("claudeEvents", (sessionId, lines) => {
 });
 
 $("#new-tab").addEventListener("click", () => newChat());
+// A plain wheel over the tab bar scrolls it sideways, as in VS Code (editor.js
+// does the same for the editor's). Sideways deltas (trackpads) and
+// Ctrl/Cmd+wheel are left to the browser.
+$("#tab-list").addEventListener("wheel", (e) => {
+  const bar = e.currentTarget;
+  if (e.deltaX || !e.deltaY || e.ctrlKey || e.metaKey || bar.scrollWidth <= bar.clientWidth) return;
+  const before = bar.scrollLeft;
+  bar.scrollLeft += e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY;   // 1: lines (Firefox)
+  if (bar.scrollLeft !== before) e.preventDefault();
+}, { passive: false });
 pastChats.button.addEventListener("click", () => (pastChats.isOpen ? pastChats.close() : pastChats.open()));
 pastChats.filter.addEventListener("input", () => pastChats.render());
 pastChats.root.addEventListener("keydown", (e) => pastChats.onKey(e));

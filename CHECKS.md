@@ -98,6 +98,8 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
   2026-11-28, see below), and that a really minimized window or background
   tab sends no `diskStamps` calls (DevTools, Network, WS frames; passed with
   `document.hidden` forced on in the pane).
+- Tab bars that overflow, by hand in Chrome with a real mouse (passed in
+  the Claude desktop browser pane on 2026-11-30): see macOS.
 
 ### Last verified
 
@@ -271,6 +273,17 @@ back), and the note for a chat whose transcript is missing.
     (`yes line >> huge.log` for a second) shows its new lines.
   - In a text tab and in the viewer, Ctrl+G (literal Ctrl) asks for a line
     and Cmd+G goes to the next match while the find bar is open.
+- Tab bars that overflow (passed on Windows in the Claude desktop browser
+  pane on 2026-11-30): open enough files and chats to overflow the editor's
+  and the chat's tab bars. The tabs keep their full height, the bar grows
+  by a thin scrollbar and pushes the editor and the chat log down; the
+  history dropdown and the editor's notices open below the taller bar; a
+  plain mouse wheel over either bar scrolls it sideways; a trackpad's
+  sideways swipe still scrolls it; Cmd+wheel / a pinch doesn't scroll it. With
+  overlay scrollbars (System Settings, Appearance, Show scroll bars: "When
+  scrolling" or "Automatically") the bar may not grow at all: check that
+  the scrollbar then doesn't hide the tabs' bottom edge or the active tab's
+  gold underline. Again with "Always".
 
 ### Last verified
 
@@ -328,6 +341,14 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
     scrollbar dragged to the middle, find (Aa on and off), go to line
     (Ctrl+G), find in files reaching it, and a log growing at the end
     (`yes line >> huge.log` for a second) shows its new lines.
+- Tab bars that overflow (passed on Windows in the Claude desktop browser
+  pane on 2026-11-30): open enough files and chats to overflow the editor's
+  and the chat's tab bars. The tabs keep their full height, the bar grows
+  by a thin scrollbar and pushes the editor and the chat log down; the
+  history dropdown and the editor's notices open below the taller bar; a
+  plain mouse wheel over either bar scrolls it sideways; a trackpad's
+  sideways swipe still scrolls it; Ctrl+wheel / a pinch doesn't scroll it.
+  GNOME's overlay scrollbars (if Chrome uses them there): as on macOS.
 
 ### Last verified
 

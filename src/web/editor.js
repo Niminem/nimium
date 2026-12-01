@@ -781,6 +781,17 @@ function activateDoc(doc, focus = true) {
   updateStatus();
 }
 
+// A plain wheel over the tab bar scrolls it sideways, as in VS Code (app.js
+// does the same for the chat's). Sideways deltas (trackpads) and
+// Ctrl/Cmd+wheel are left to the browser.
+$("#doc-tabs").addEventListener("wheel", (e) => {
+  const bar = e.currentTarget;
+  if (e.deltaX || !e.deltaY || e.ctrlKey || e.metaKey || bar.scrollWidth <= bar.clientWidth) return;
+  const before = bar.scrollLeft;
+  bar.scrollLeft += e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY;   // 1: lines (Firefox)
+  if (bar.scrollLeft !== before) e.preventDefault();
+}, { passive: false });
+
 // --- the preview tab ---
 // As in VS Code: browsing files (a click in the tree, quick open, find in
 // files, problems, definitions, links in the chat and the Markdown preview)

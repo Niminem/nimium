@@ -196,17 +196,25 @@ button.icon svg {
   flex-direction: column;
   position: relative;
 }
+/* Tab bars (this one and the chat's #tab-list): tabs have a height of their
+   own, so a horizontal scrollbar makes the bar taller and pushes what is
+   below down instead of squashing the tabs; the scrollbar is thin, and a
+   plain wheel scrolls the bar sideways (editor.js, app.js). */
 #doc-tabs {
   display: flex;
   min-height: 36px;
   padding: 0 12px;         /* room for the fold handles (.fold-handle) */
   overflow-x: auto;
+  scrollbar-width: thin;
   border-bottom: 1px solid var(--border);
   background: var(--bg-raised);
+  anchor-name: --doc-tabs; /* #notices sit below it, whatever its height */
 }
 #doc-tabs:empty { display: none; }
 .doc-tab {
   display: flex;
+  flex: none;
+  height: 35px;            /* the bar's 36px less its border */
   align-items: center;
   gap: 4px;
   padding: 0 4px 0 12px;
@@ -412,11 +420,14 @@ button.icon svg {
 
 /* Notices stack at the top right of the editor, just below the tabs, where
    they are seen: the short-lived #notice above the copy box (copies from the OS: progress and name clashes, which
-   stays until answered). */
+   stays until answered). The second `top` here and below follows the tab
+   bar's height, taller while it scrolls (anchor positioning); the first is
+   for browsers without anchor(). */
 #notices {
   position: absolute;
   right: 16px;
   top: 44px;
+  top: calc(anchor(--doc-tabs bottom, 36px) + 8px);
   max-width: min(520px, 80%);
   display: flex;
   flex-direction: column;
@@ -427,8 +438,8 @@ button.icon svg {
 }
 /* Below the editor's find bar (findpanel.js) while it is open: one row, or
    two with its replace row. */
-#docs:has(.cm-panels-top) #notices { top: 78px; }
-#docs:has(.findbar-chevron.findbar-open) #notices { top: 106px; }
+#docs:has(.cm-panels-top) #notices { top: 78px; top: calc(anchor(--doc-tabs bottom, 36px) + 42px); }
+#docs:has(.findbar-chevron.findbar-open) #notices { top: 106px; top: calc(anchor(--doc-tabs bottom, 36px) + 70px); }
 #notices > * { pointer-events: auto; }
 #notices > [hidden] { display: none; }
 #notice, #copy-box {
@@ -478,17 +489,22 @@ button.icon svg {
   align-items: stretch;
   border-bottom: 1px solid var(--border);
   min-height: 36px;
+  anchor-name: --chat-tabs; /* #history opens below it, whatever its height */
 }
-#tab-list { display: flex; flex: 1; overflow-x: auto; }
+/* Like #doc-tabs: fixed-height tabs, a thin scrollbar that makes the bar
+   taller, wheel scrolls sideways (app.js). */
+#tab-list { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin; }
 #new-tab { border: none; border-radius: 0; padding: 0 14px; font-size: 18px; background: none; }
 #history-btn { border: none; border-radius: 0; padding: 0 8px; background: none; color: var(--muted); display: flex; align-items: center; }
 #history-btn:hover, #history-btn[aria-expanded="true"] { color: var(--text); }
+#new-tab, #history-btn { height: 35px; }   /* level with the tabs when the list scrolls */
 #history-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 
 /* --- earlier chats dropdown (app.js pastChats) --- */
 #history {
   position: absolute;
   top: 37px;
+  top: calc(anchor(--chat-tabs bottom, 36px) + 1px);
   left: 8px;
   right: 8px;
   z-index: 10;
@@ -566,6 +582,8 @@ button.icon svg {
 
 .tab {
   display: flex;
+  flex: none;              /* never narrower: the bar scrolls instead */
+  height: 35px;            /* #tabs' 36px less its border */
   align-items: center;
   gap: 6px;
   padding: 0 6px 0 12px;
