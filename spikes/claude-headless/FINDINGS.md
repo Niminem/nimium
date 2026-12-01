@@ -113,7 +113,14 @@ turn). Sent like the interrupt: `{"type":"control_request","request_id":
   listed). Sending `/context` as a user message gives the same data as a
   Markdown report in a `<synthetic>` assistant message, `total_cost_usd: 0`,
   no system tools or memory files either. The `init` event's `tools` lists
-  the tool names (no counts).
+  the tool names (no counts), deferred ones included and not marked as
+  such. Categories carry `isDeferred: true` next to `kind: "deferred"`.
+- **Before a process's first turn** (a `--resume` started only to ask,
+  2026-11-30): no `init` is sent until the first user message, and
+  `get_context_usage` had no `mcp_instructions` or `mcp_tools_deferred`
+  categories, which the same chat had while its earlier process was
+  running (a claude.ai connector); the MCP servers apparently connect with
+  the first turn.
 - **`get_usage`** is the data behind `/usage`: `session` (`total_cost_usd`,
   `total_api_duration_ms`, `total_lines_added` / `_removed`,
   `model_usage`), `subscription_type` (`max`), `rate_limits_available`,

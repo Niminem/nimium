@@ -313,7 +313,8 @@ proc pageEvent(n: JsonNode): JsonNode =
     if not usage.isNil and usage.kind == JObject:
       var u = newJObject()
       for k in ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]:
-        if usage{k}.kind == JInt: u[k] = usage[k]
+        let v = usage{k}   # nil when the key is missing
+        if not v.isNil and v.kind == JInt: u[k] = v
       if u.len > 0:
         result["message"]["usage"] = u
         let model = n{"message", "model"}.getStr

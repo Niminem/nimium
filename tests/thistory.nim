@@ -142,6 +142,21 @@ suite "history":
     check not evs[3]["message"].hasKey("usage")
     check not evs[3]["message"].hasKey("model")
 
+  test "transcript: a usage with only some token counts, or odd values, keeps what's there":
+    let dir = projects / encodeCwd(ws)
+    var a = assistant("a1", "u1", %*[{"type": "text", "text": "hi"}])
+    a["message"]["usage"] = %*{"input_tokens": 7, "output_tokens": 1}
+    var b = assistant("a2", "u2", %*[{"type": "text", "text": "odd"}])
+    b["message"]["usage"] = %*{"input_tokens": nil, "cache_read_input_tokens": "12"}
+    var c = assistant("a3", "u3", %*[{"type": "text", "text": "not an object"}])
+    c["message"]["usage"] = %"none"
+    writeTranscript(dir, idA, [user("u1", "", "hello"), a, user("u2", "a1", "again"), b,
+                               user("u3", "a2", "more"), c])
+    let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
+    check evs[1]["message"]["usage"] == %*{"input_tokens": 7}
+    check not evs[3]["message"].hasKey("usage")
+    check not evs[5]["message"].hasKey("usage")
+
   test "transcript: by size, from the end, then earlier from an event":
     var recs: seq[JsonNode]
     var parent = ""

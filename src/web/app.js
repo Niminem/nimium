@@ -81,13 +81,20 @@
 // or from `get_context_usage` (with the compaction point), and is kept in
 // chats.json with the chat, so a reload or a restart draws the whole meter
 // at once; `contextWindows` / `compactPoints` share what's known by model.
+// A first reply in a page that doesn't know the model's window yet shows
+// the tokens alone until its `result`. The meter turns amber at 80% of the
+// compaction point, guessed as the window minus `COMPACT_BUFFER_GUESS`
+// until the details have told it.
 // A click opens a popover over the log with what `/context` and `/usage`
 // show: `neel.claudeInfo` writes a control request that spends no tokens,
 // and the `control_response` with its id settles `info`'s promise. It asks
 // when the popover opens, never by itself; a reopened chat's process is
 // started (with --resume, no tokens) to answer, a new chat's isn't (that
 // would fix its model). The account's limits are the same in every chat, so
-// a chat without a process asks a running one.
+// a chat without a process asks a running one. The system tools fold to
+// the names of the last `init`, also kept in chats.json: a process started
+// again sends no `init` before its first turn. The popover closes when its
+// chat stops being the active one.
 //
 // Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
@@ -347,17 +354,29 @@ const contextWindows = new Map();   // model -> its context window, from any res
 const compactPoints = new Map();    // model -> where Claude Code compacts, from get_context_usage or saved
 let infoSeq = 0;                    // numbers `claudeInfo` request ids
 
+// The bounds are where rounding would carry into the next form: 9,950 is
+// "10k", not "10.0k"; 999,500 is "1M", not "1000k".
 function tokensText(n) {
   if (n < 1000) return String(n);
-  if (n < 10_000) return `${(n / 1000).toFixed(1)}k`;
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  if (n < 9_950) return `${(n / 1000).toFixed(1)}k`;
+  if (n < 999_500) return `${Math.round(n / 1000)}k`;
   return `${+(n / 1_000_000).toFixed(2)}M`;
 }
 
+// Never "0%" for something, nor "100%" for less than all.
 function percentText(part, whole) {
   const p = part / whole * 100;
-  return part > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
+  if (part > 0 && p < 1) return "<1%";
+  if (part < whole && p > 99) return ">99%";
+  return `${Math.round(p)}%`;
 }
+
+// Until `get_context_usage` has told the compaction point for a model, the
+// meter turns amber from this guess: Claude Code compacts this far below
+// the window (its autocompact buffer: 33k of Haiku's 1M on 2.1.330,
+// FINDINGS.md; other windows not measured). Only for the color: the tick
+// and the tooltip show only what's known.
+const COMPACT_BUFFER_GUESS = 33_000;
 
 const moneyText = (usd) => `$${usd.toFixed(usd >= 1 ? 2 : 4)}`;
 
@@ -392,12 +411,17 @@ function categoryColor(c) {
 // note} from the rest of the `get_context_usage` answer. Claude Code gives
 // a headless session no per-tool counts for the system tools (nor its
 // memory files: FINDINGS.md), so those are the tool names from the last
-// `init` (`toolNames`), without numbers.
+// `init` (`toolNames`), without numbers. `init` lists the deferred ones too
+// without marking them, so with a deferred row the list covers both rows.
 function categoryFold(c, r, toolNames) {
   const id = c.id ?? "";
   if (id === "system_tools" && toolNames.length) {
+    const deferred = (Array.isArray(r.categories) ? r.categories : []).find((x) => x?.id === "system_tools_deferred");
     return { items: toolNames.filter((t) => !t.startsWith("mcp__")).map((t) => [t, null]),
-             note: "Loaded and deferred tools. Claude Code doesn't count them one by one here." };
+             note: deferred
+               ? `All system tools, for this row and ${deferred.name ?? "the deferred one"} below: ` +
+                 "Claude Code doesn't say which is which here, or count them one by one."
+               : "Claude Code doesn't count them one by one here." };
   }
   if (/mcp_instructions/.test(id)) {
     return { items: (Array.isArray(r.mcpInstructions) ? r.mcpInstructions : [])
@@ -487,17 +511,20 @@ function ctxMessage(sec, text, isError = false) {
 function saveChats() {
   // Stored by Nim in <workspace>/.nimium/chats.json (each run has a new
   // origin, so localStorage would not survive a restart).
-  // `context`: the window and compaction point last learned (see "context
-  // and usage"), so the meter is whole again after a reload or a restart.
+  // `context`: the window and compaction point last learned, `tools`: the
+  // tool names of the last `init` (see "context and usage"), so the meter
+  // and its details are whole again after a reload or a restart.
   const list = [...chats.values()].map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
     ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
+    ...(c.toolNames.length ? { tools: c.toolNames } : {}),
   }));
   neel.saveChatList.send(list);
 }
 
 class Chat {
-  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", resumable = false, context = null } = {}) {
+  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", resumable = false, context = null,
+                tools = null } = {}) {
     this.id = id;
     this.title = title;
     this.model = model;
@@ -541,9 +568,12 @@ class Chat {
       if (!contextWindows.has(context.model)) contextWindows.set(context.model, context.max);
       if (this.meter.compactAt && !compactPoints.has(context.model)) compactPoints.set(context.model, this.meter.compactAt);
     }
+    this.savedContext = this.contextKey();   // what chats.json has, so a change is saved
     this.cost = null;             // the conversation's API price (`total_cost_usd`)
     this.lastTurnMs = 0;          // the last turn's `duration_ms`
-    this.toolNames = [];          // the tools the last `init` listed (names only)
+    // The tools the last `init` listed (names only), saved by saveChats: a
+    // process started again doesn't send `init` before its first turn.
+    this.toolNames = Array.isArray(tools) ? tools.filter((t) => typeof t === "string") : [];
     this.infoWaits = new Map();   // claudeInfo request id -> {resolve, reject, timer}
     this.detailsGen = 0;          // bumped when the popover closes or opens again
     this.buildDom();
@@ -1062,13 +1092,21 @@ class Chat {
     this.meter.compactAt = compactPoints.get(model) ?? 0;
   }
 
-  // Learned the window or the compaction point: remembered in chats.json.
+  // Learned the window or the compaction point: remembered in chats.json,
+  // with the model it was measured for.
   learnedContext(max, compactAt) {
-    if (max === this.meter.max && compactAt === this.meter.compactAt) return;
     this.meter.max = max;
     this.meter.compactAt = compactAt;
     this.drawMeter();
+    const key = this.contextKey();
+    if (key === this.savedContext) return;
+    this.savedContext = key;
     saveChats();
+  }
+
+  contextKey() {
+    const { model, max, compactAt } = this.meter;
+    return max ? `${model}\n${max}\n${compactAt}` : "";
   }
 
   drawMeter() {
@@ -1077,7 +1115,7 @@ class Chat {
     this.meterFill.style.width = known && max ? `${Math.min(100, tokens / max * 100)}%` : "0";
     this.meterTick.hidden = !(compactAt && max);
     if (compactAt && max) this.meterTick.style.left = `${compactAt / max * 100}%`;
-    const limit = compactAt || max;
+    const limit = compactAt || (max > COMPACT_BUFFER_GUESS ? max - COMPACT_BUFFER_GUESS : max);
     this.meterBtn.classList.toggle("high", known && limit > 0 && tokens >= 0.8 * limit);
     this.meterText.textContent = !known ? "—"
       : max ? `${tokensText(tokens)} / ${tokensText(max)} · ${percentText(tokens, max)}` : tokensText(tokens);
@@ -1353,7 +1391,13 @@ class Chat {
     if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, false);
     else if (ev.subtype === "init") {
       this.setStatus(ev.model || "");
-      if (Array.isArray(ev.tools)) this.toolNames = ev.tools.filter((t) => typeof t === "string");
+      if (Array.isArray(ev.tools)) {
+        const names = ev.tools.filter((t) => typeof t === "string");
+        if (names.join("\n") !== this.toolNames.join("\n")) {
+          this.toolNames = names;
+          saveChats();
+        }
+      }
       if (ev.model && ev.model !== this.meter.model) {
         this.useModel(ev.model);
         this.drawMeter();
@@ -1692,7 +1736,10 @@ function activate(id) {
     c.tab.classList.toggle("active", on);
     c.tab.setAttribute("aria-selected", String(on));
     c.pane.classList.toggle("active", on);
-    if (!on) c.hide();
+    if (!on) {
+      c.closeDetails();
+      c.hide();
+    }
   }
   chats.get(id)?.rebuild();
   chats.get(id)?.tab.scrollIntoView({ block: "nearest", inline: "nearest" });   // a bar that scrolls

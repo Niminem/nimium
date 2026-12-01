@@ -336,14 +336,17 @@ nim r tests/tfiles.nim                    # one file
   Send (where the session's cost used to be) shows how full the chat's
   context window is (`32k / 1M · 3%`), live from each API call's usage
   (and from the transcript for a reopened chat), amber from 80% of the
-  compaction point; the window and compaction point are kept in
-  chats.json, so a reload shows the whole meter at once. A click opens a popover upward over the log, not the
+  compaction point (guessed as the window minus 33k until the details
+  have told it, since they're never asked by themselves); the window and
+  compaction point are kept in chats.json, so a reload shows the whole
+  meter at once. A click opens a popover upward over the log, not the
   header or the status bar: Context (the `/context` breakdown by category;
   dotted leaders from name to number, and the row under the pointer is
   bold with its piece of the bar marked, so the eye can follow a row;
   lists folding open: skills, MCP, messages with each tool's calls and
-  results; system tools by name only, since Claude Code gives a headless
-  session no per-tool counts, nor its memory files), This session (the conversation's cost at API list prices, shown
+  results; system tools by name only, loaded and deferred in one list,
+  since Claude Code gives a headless session no per-tool counts, nor its
+  memory files, nor which tools are deferred), This session (the conversation's cost at API list prices, shown
   on purpose although the user is on a subscription, for comparing costs
   later; model, lines, API time, last turn), Account (the plan's limits
   with reset times, as `/usage` shows them). Its data comes from the
