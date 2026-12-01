@@ -77,7 +77,8 @@
 // nimsuggest). Definitions outside the workspace (stdlib, nimble packages)
 // open in an external tab: keyed by the absolute path, read and written
 // through `readExternalFile` / `writeExternalFile`, which only accept files a
-// nimsuggest answer pointed to. External tabs start read-only; the lock on
+// nimsuggest answer pointed to or a chat named (links and tool cards in the
+// chat open them the same way). External tabs start read-only; the lock on
 // the tab unlocks them after a confirm. Alt+click adds a cursor.
 // Ctrl+Space (every platform) opens a completion list (completion.js, nimsuggest
 // `sug`), never by itself.
@@ -1149,9 +1150,10 @@ function goTo(doc, line, col, toCol, focus = true) {
   });
 }
 
-// Opens a file outside the workspace that nimsuggest pointed to, read-only,
-// at a 1-based line and nim column. `display` is its short name. `preview`
-// as for openFile (default true).
+// Opens a file outside the workspace that nimsuggest pointed to or a chat
+// named, read-only, at a 1-based line and nim column (a null line keeps an
+// open tab's place). `display` is its short name. `preview` as for openFile
+// (default true).
 async function openExternal(file, display, line, col = 1, { preview = true } = {}) {
   let doc = docs.get(file);
   if (!doc) {
@@ -1172,7 +1174,7 @@ async function openExternal(file, display, line, col = 1, { preview = true } = {
   }
   if (!preview) pinDoc(doc);
   activateDoc(doc);
-  goTo(doc, line, col);
+  if (line != null) goTo(doc, line, col);
 }
 
 // --- Markdown preview --------------------------------------------------------------

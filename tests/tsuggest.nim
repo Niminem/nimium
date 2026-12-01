@@ -6,7 +6,7 @@
 ##   nim r tests/tsuggest.nim
 
 import std/[os, osproc, strutils, unittest, times, sequtils]
-import ../src/nimium/[suggest, files]
+import ../src/nimium/[suggest, files, outside]
 
 suite "parsing":
   test "a def line, doc unescaped, column made 1-based":
@@ -173,7 +173,7 @@ suite "nimsuggest":
     let s = e.suggestions[0]
     check s.path == ""
     check s.display.startsWith("lib/")
-    check isPointedTo(s.file)
+    check isAllowedOutside(s.file)
     check readTextAt(s.file).text.len > 0
     # Asking inside that file keeps the project and works.
     let inner = askExternal(ws, s.file, "def", s.line, s.col)
@@ -207,7 +207,7 @@ suite "nimsuggest":
     # Entries from the stdlib don't make their files readable (only `def` does).
     let outside = r.suggestions.filterIt(it.path == "")
     check outside.len > 0
-    check outside.allIt(it.display.len > 0 and not isPointedTo(it.file))
+    check outside.allIt(it.display.len > 0 and not isAllowedOutside(it.file))
     # A prefix filters on nimsuggest's side.
     let gr = askIn(ws, "e.nim", "sug", 10, 5, text.replace("o.\n", "o.gr\n"), dirty = true)
     check gr.status == "done"

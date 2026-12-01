@@ -69,7 +69,9 @@
 // relative paths get `data-md-href` (the caller resolves them against the
 // file's folder); any other scheme (`javascript:`, `file:`, `data:`, ...)
 // renders as inert text (`localLink(href)` can make one local: the chat's
-// `C:/x.nim` and `app.js:12`). Only web links get an `href`, so a
+// `C:/x.nim` and `app.js:12`). A destination that starts with a drive letter
+// and a backslash keeps its backslashes (`C:\x\.claude` is a Windows path,
+// not an escaped dot). Only web links get an `href`, so a
 // middle-click can never open Nimium itself in a second tab (which would
 // take the window over). Headings get GitHub's anchor names (lowercase, punctuation dropped,
 // spaces to `-`, `-1`, `-2` for repeats) in `data-md-id`.
@@ -318,7 +320,7 @@ function parseBlocks(lines, refs) {
       const label = normLabel(m[1]);
       if (label && !refs.has(label)) {
         const dest = m[2].startsWith("<") ? m[2].slice(1, -1) : m[2];
-        refs.set(label, { href: unescapeText(dest), title: m[3] ? unescapeText(m[3].slice(1, -1)) : "" });
+        refs.set(label, { href: unescapeText(dest, /^[a-z]:\\/i.test(dest)), title: m[3] ? unescapeText(m[3].slice(1, -1)) : "" });
       }
       i++;
       continue;
@@ -450,11 +452,13 @@ function decodeEntities(s) {
   return out;
 }
 
-// Backslash escapes and entities, for link destinations and titles.
-function unescapeText(s) {
+// Backslash escapes and entities, for link destinations and titles. A
+// destination that starts with a drive letter (`C:\x\.claude\a.md`) keeps
+// its backslashes: they are Windows separators, not escapes.
+function unescapeText(s, keepBackslashes = false) {
   let out = "";
   for (let k = 0; k < s.length; k++) {
-    if (s[k] === "\\" && ASCII_PUNCT.test(s[k + 1] ?? "")) { out += s[++k]; continue; }
+    if (s[k] === "\\" && !keepBackslashes && ASCII_PUNCT.test(s[k + 1] ?? "")) { out += s[++k]; continue; }
     if (s[k] === "&") {
       const e = entityAt(s.slice(k));
       if (e) { out += e.ch; k += e.len - 1; continue; }
@@ -534,7 +538,7 @@ function parseDest(src, j) {
     skip();
   }
   if (src[j] !== ")") return null;
-  return { href: unescapeText(href), title: unescapeText(title), end: j + 1 };
+  return { href: unescapeText(href, /^[a-z]:\\/i.test(href)), title: unescapeText(title), end: j + 1 };
 }
 
 // A link or image starting with the `[` at `i`: {text, href, title, end}.

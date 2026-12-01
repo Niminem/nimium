@@ -23,6 +23,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
+| `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
@@ -55,7 +56,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -236,8 +237,9 @@ nim r tests/tfiles.nim                    # one file
 - **Definitions outside the workspace** (stdlib, nimble packages) open in a
   read-only tab with a lock; clicking the lock unlocks editing after a
   confirm. The server reads and writes only files a nimsuggest answer
-  pointed to in this run. Cmd/Ctrl+click took over from CodeMirror's
-  add-a-cursor, which is now Alt+click (as in VS Code).
+  pointed to or a chat named in this run (`outside.nim`). Cmd/Ctrl+click
+  took over from CodeMirror's add-a-cursor, which is now Alt+click (as in
+  VS Code).
 - Shortcuts use CodeMirror's `Mod` (Cmd on macOS, Ctrl elsewhere), except
   Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight) and
   Ctrl+G, go to line in text tabs and the viewer (decided 2026-11-30, as in
@@ -326,6 +328,13 @@ nim r tests/tfiles.nim                    # one file
   relative to the workspace root or absolute inside it, in the preview
   tab, at the line for `:12`, `:12:3`, `:12-30` and `#L12`; a folder shows
   in the tree; web links open in a new tab; other schemes stay inert.
+  **Files outside the workspace too** (decided 2026-12-01: scratch notes,
+  plans, references): absolute and `~/` paths in links and the file paths
+  on tool cards open read-only with the lock, like the stdlib's, if a chat
+  in this run named them (a tool call's file path, or the path anywhere in
+  a reply; replayed chats count). A link's `C:\...` keeps its backslashes
+  (`\.claude` is no escaped dot). Paths in plain text or code spans aren't
+  links yet, inside the workspace or out (Next up).
   **A copy button on code blocks** (not on Mermaid blocks), icon-only
   with an `aria-label`, so neither the find bar nor a selection of the
   message picks it up; it shows on hover. Measured 2026-11-30 (Windows
@@ -521,9 +530,10 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Paths outside the workspace in replies (plan mode's files in
-     `~/.claude/plans/`) open in the editor: linked on the page, and the
-     server allowed to read files a chat wrote or named. Small.
+   - Paths in code spans (and maybe plain text) in replies are links too
+     (agreed 2026-12-01): Claude Code writes `src/app.js:42` or
+     `` `C:\...\notes.md` ``, rarely Markdown links. The server already
+     allows such paths (`outside.nim` scans code spans and words).
    - Tool cards open the file at the edited line (Edit's input has the old
      and new text; `reveal` can select a range). Small.
    - Send the selection or the current file to the chat. Small; to decide:

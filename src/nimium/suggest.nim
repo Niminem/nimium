@@ -70,8 +70,9 @@
 ##
 ## External files. Answers may point outside the workspace. `files.nim`
 ## refuses those on purpose, so the page may only read (and, after unlocking,
-## write) the exact paths a `def` answer pointed to in this run: `pointedTo`.
-## Completion entries don't open files, so `sug` answers add none.
+## write) the exact paths a `def` answer pointed to in this run, or that a
+## chat named (`outside.nim`'s list, shared with the chats). Completion
+## entries don't open files, so `sug` answers add none.
 ##
 ## Blank lines. A `sug` with nothing but whitespace on its line, after a
 ## statement that ends in a dot expression (`echo o.count`), answers with the
@@ -86,8 +87,8 @@
 ## Executable. The real nimsuggest, not choosenim's shim on PATH, so that
 ## stopping it stops it and its memory is its own (`toolchain.nim`).
 
-import std/[os, osproc, streams, strutils, locks, sets, times, atomics]
-import files, pipes, toolchain
+import std/[os, osproc, streams, strutils, locks, times, atomics]
+import files, outside, pipes, toolchain
 
 when defined(windows):
   import std/winlean
@@ -321,12 +322,9 @@ var
   ownerLock: Lock
   owner: ptr Owner       ## guarded by ownerLock
   stopping: Atomic[bool]
-  pointLock: Lock
-  pointed: HashSet[string]  ## guarded by pointLock: external files answers named
   dirtyCount: Atomic[int]
 
 initLock(ownerLock)
-initLock(pointLock)
 
 proc isStopping(): bool =
   {.cast(gcsafe).}: stopping.load
@@ -531,9 +529,7 @@ proc ask(command, file, project, root: string; line, col: int; text: string;
         break
     if s.path.len == 0 and s.file.len > 0:
       s.display = displayName(s.file, lib)
-      if command == "def":
-        {.cast(gcsafe).}:
-          withLock pointLock: pointed.incl s.file
+      if command == "def": allowOutside(s.file)
 
 var lastProject: string  ## guarded by ownerLock: the project last asked for
 
@@ -568,16 +564,12 @@ proc askIn*(root, rel, command: string; line, col: int; text = ""; dirty = false
     return SuggestResult(status: "error", message: "no such file: " & rel)
   askAt(command, path, root, line, col, text, dirty, opts)
 
-proc isPointedTo*(file: string): bool {.gcsafe.} =
-  ## Whether an answer in this run named `file` (outside the workspace).
-  {.cast(gcsafe).}:
-    withLock pointLock: result = file in pointed
-
 proc askExternal*(root, file, command: string; line, col: int; text = ""; dirty = false;
                   opts = SuggestOptions()): SuggestResult {.gcsafe.} =
-  ## `askIn` for a file outside the workspace that an answer pointed to.
-  if not isPointedTo(file):
-    raise newException(PathError, "not a file nimsuggest pointed to: " & file)
+  ## `askIn` for a file outside the workspace that an answer pointed to or
+  ## a chat named (`isAllowedOutside`).
+  if not isAllowedOutside(file):
+    raise newException(PathError, "not a file Nimium may open: " & file)
   askAt(command, file, root, line, col, text, dirty, opts)
 
 proc suggestPid*(): int {.gcsafe.} =

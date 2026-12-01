@@ -33,7 +33,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, sy
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[bigfile, claude, files, history, instance, nimcheck, search, shell, suggest]
+import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, search, shell, suggest]
 
 const
   DefaultPort = 8765
@@ -53,7 +53,10 @@ proc root(): string =
 proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} =
   ## `EventSink` for every chat session: forwards a batch of event lines to
   ## the window that started the session (`ctx` is its id). Events for a
-  ## window that has gone away are dropped.
+  ## window that has gone away are dropped. The files the events name
+  ## outside the workspace become readable first (`nimium/outside`), so a
+  ## link the page shows always opens.
+  for line in lines: notePaths(line)
   let win = window(ctx)
   if win.isSome:
     try:
@@ -331,7 +334,8 @@ proc nimCheck(relPath: string): CheckResult {.expose.} =
 
 # --- nimsuggest (see nimium/suggest) ------------------------------------------------
 # `path` is workspace-relative, or the absolute path of a file outside the
-# workspace that an earlier answer pointed to (the read-only tabs).
+# workspace that an earlier answer pointed to or a chat named (the read-only
+# tabs; see nimium/outside).
 
 proc nimSuggest(command, path: string; line, col: int; text = ""; dirty = false): SuggestResult {.expose.} =
   ## nimsuggest's `command` ("def"; "sug" for completion; "con" unused) at a
@@ -343,8 +347,8 @@ proc nimSuggest(command, path: string; line, col: int; text = ""; dirty = false)
   else: askIn(root(), path, command, line, col, text, dirty)
 
 proc pointedTo(path: string): string =
-  if not isPointedTo(path):
-    raise newException(PathError, "not a file nimsuggest pointed to: " & path)
+  if not isAllowedOutside(path):
+    raise newException(PathError, "not a file Nimium may open: " & path)
   path
 
 proc readExternalFile(path: string): TextFile {.expose.} =
@@ -368,8 +372,9 @@ proc savePath(path: string; external: bool): string =
 
 proc saveBegin(path: string; size: int64; external = false): string {.expose.} =
   ## Starts a chunked save of `size` bytes over a workspace file (`path`
-  ## relative), or with `external` over a file nimsuggest pointed to (the
-  ## page asked before unlocking it). Returns the id for the chunks.
+  ## relative), or with `external` over a file outside the workspace that
+  ## nimsuggest pointed to or a chat named (the page asked before unlocking
+  ## it). Returns the id for the chunks.
   let id = newUploadId()
   let u = beginSaveAt(savePath(path, external), size, id, path)
   addUpload(id, PendingUpload(upload: u, lastUsed: epochTime(), save: true,
@@ -464,9 +469,19 @@ proc chatTranscript(sessionId, before: string; maxBytes: int): JsonNode {.expose
   ## read back from its end or from the event `before` (see
   ## `loadTranscript`), or no events and `"missing": true` when it has no
   ## transcript (not written yet, or moved or deleted).
+  ## The files the events name outside the workspace become readable, as
+  ## for live events.
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
-  if path.len == 0: %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
-  else: loadTranscript(path, before, maxBytes)
+  if path.len == 0: return %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
+  result = loadTranscript(path, before, maxBytes)
+  for ev in result{"events"}.getElems: notePaths(ev)
+
+proc chatFile(path: string): NamedFile {.expose.} =
+  ## A path in a chat (absolute, or starting with `~`) that the page wants to
+  ## open: its canonical form, `inside` with `rel` for a workspace file, and
+  ## whether it exists. Refused outside the workspace unless a chat named it
+  ## (see nimium/outside).
+  namedFile(path, root())
 
 # --- app -----------------------------------------------------------------------------
 

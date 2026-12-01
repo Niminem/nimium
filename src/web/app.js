@@ -184,7 +184,9 @@ function relPath(p) {
 // Links: web links open in a new tab (markdown.js gives them an `href`).
 // A path (relative to the workspace root, or absolute inside it) opens in
 // the editor's preview tab, at the line of `:12`, `:12:3`, `:12-30` or
-// `#L12`; a folder shows in the file tree (`nimiumEditor.showFolder`);
+// `#L12`; a folder shows in the file tree (`nimiumEditor.showFolder`). A
+// path outside the workspace (absolute, or `~/...`) opens read-only with
+// the lock (`openNamedFile`), as do tool cards' files outside it;
 // `#heading` scrolls to a heading in the same message; other schemes stay
 // inert. Code blocks get an icon-only copy button (`.chat-copy`, no text,
 // so neither the find bar nor a text selection picks it up). A copy from
@@ -306,8 +308,19 @@ async function followReplyLink(link) {
     if (m[2] === ":") col = +m[3];
   }
   if (!path) return;
+  if (/^~(?:[\\/]|$)/.test(path) || (isAbsolutePath(path) && insideRel(path) === null)) {
+    openNamedFile(path, line, col);
+    return;
+  }
   const rel = replyRel(path);
   if (rel === null) { notice(`${path} isn't in the workspace.`, true); return; }
+  openWorkspacePath(rel, line, col);
+}
+
+// A workspace path from a chat: a file in the editor (at `line`, when
+// given), a folder in the tree.
+async function openWorkspacePath(rel, line, col = 1) {
+  const notice = (text, isError) => window.nimiumEditor?.notice(text, isError);
   const editor = window.nimiumEditor;
   if (!editor) return;
   if (rel === "") { editor.showFolder(""); return; }
@@ -322,6 +335,27 @@ async function followReplyLink(link) {
   else if (stat.isDir) editor.showFolder(rel);
   else if (line) editor.reveal(rel, +line, col);
   else editor.openFile(rel);
+}
+
+// A path from a chat that may be outside the workspace (absolute, or
+// `~/...`): the server resolves it (`chatFile`) and lets the page read it
+// only if a chat named it (nimium/outside.nim). Outside files open in a
+// read-only tab with the lock, like the stdlib's; a `~` path that lands in
+// the workspace opens as usual.
+async function openNamedFile(path, line, col = 1) {
+  const editor = window.nimiumEditor;
+  if (!editor) return;
+  let f;
+  try {
+    f = await neel.chatFile(path);
+  } catch (e) {
+    editor.notice(`Can't open ${path}: ${e.message}`, true);
+    return;
+  }
+  if (f.inside) openWorkspacePath(f.rel, line, col);
+  else if (!f.exists) editor.notice(`No such file: ${f.display}`, true);
+  else if (f.isDir) editor.notice(`${f.display} is a folder outside the workspace.`, true);
+  else editor.openExternal(f.path, f.display, line ? +line : null, col);
 }
 
 // Long chats (see "earlier messages").
@@ -343,15 +377,23 @@ function toolDetail(input) {
 }
 
 // The detail of a tool card or approval: a button that opens the file when
-// the tool names a file in the workspace, plain text otherwise.
+// the tool names one (in the workspace, or outside it with `openNamedFile`),
+// plain text otherwise.
 function detailNode(tag, className, input, fallback = "") {
-  const rel = insideRel(filePathOf(input));
-  if (!rel) return el(tag, className, toolDetail(input) || fallback);
+  const file = filePathOf(input);
+  const rel = insideRel(file);
+  const outside = rel === null && typeof file === "string" &&
+    (isAbsolutePath(file) || /^~[\\/]/.test(file));
+  if (!rel && !outside) return el(tag, className, toolDetail(input) || fallback);
+  const shown = rel || file;
   const node = el(tag, className);
-  const link = el("button", "path-link", rel);
+  const link = el("button", "path-link", shown);
   link.type = "button";
-  link.title = `Open ${rel}`;
-  link.addEventListener("click", () => window.nimiumEditor?.openFile(rel));
+  link.title = `Open ${shown}`;
+  link.addEventListener("click", () => {
+    if (rel) window.nimiumEditor?.openFile(rel);
+    else openNamedFile(file);
+  });
   node.append(link);
   return node;
 }
