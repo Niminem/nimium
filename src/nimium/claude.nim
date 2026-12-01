@@ -31,6 +31,14 @@
 ## answer is an ordinary `control_response` line with the same `request_id`,
 ## passed through like any other line, so the page matches it itself.
 ##
+## Settings. A session starts with the chat's model, effort and permission
+## mode (`--model`, `--effort`, `--permission-mode`; empty = the user's own
+## Claude Code settings) and `--allow-dangerously-skip-permissions`, which
+## only makes bypass available. `changeSetting` changes them while it runs,
+## for the next turn: `set_model`, `apply_flag_settings` with `effortLevel`,
+## `set_permission_mode` (checked on 2.1.330; bypass is refused without that
+## flag). `claudeOptions` asks a short-lived claude what the pickers offer.
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
 ## from the transcript on disk: whether a turn is in progress and the
@@ -64,7 +72,9 @@ type
     cwd*: string             ## working directory; "" = this process's cwd
     resume*: bool            ## true: `--resume <id>`, false: `--session-id <id>`
     model*: string           ## "" = claude's default
+    effort*: string          ## "" = claude's default (the user's settings)
     permissionMode*: string  ## "" = claude's default
+    allowBypass*: bool       ## `--allow-dangerously-skip-permissions`: bypass can be switched on later
     approvals*: bool = true  ## send approval requests to the page
     extraArgs*: seq[string]  ## appended to the claude command line
     claudePath*: string      ## "" = find `claude` on PATH
@@ -171,8 +181,12 @@ proc claudeArgs(id: string; opts: SessionOptions): seq[string] =
     result.add ["--permission-prompt-tool", "stdio"]
   if opts.model.len > 0:
     result.add ["--model", opts.model]
+  if opts.effort.len > 0:
+    result.add ["--effort", opts.effort]
   if opts.permissionMode.len > 0:
     result.add ["--permission-mode", opts.permissionMode]
+  if opts.allowBypass:
+    result.add "--allow-dangerously-skip-permissions"
   result.add opts.extraArgs
 
 proc startedByClaudeApp*(): bool =
@@ -260,6 +274,86 @@ proc claudeStatus*(claudePath = ""; keepHostEnv = false;
     result.authMethod = n{"authMethod"}.getStr
   except CatchableError as e:
     result.error = "`claude auth status`: " & e.msg
+
+proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
+                    timeoutMs = 20_000): JsonNode {.gcsafe.} =
+  ## What the model, effort and mode pickers offer, without spending tokens:
+  ## a short-lived `claude -p` asked `initialize`, `list_models` and
+  ## `get_settings` (about 1.5 s on Windows), started in `cwd` so the
+  ## workspace's own settings count. Returns
+  ## `{models, model, effort, mode, effortLevel, modelEfforts, defaultMode}`:
+  ## each model's `value` (an alias or a full name, "default" for claude's
+  ## default), `resolvedModel`, `displayName`, `description` and
+  ## `supportedEffortLevels` (empty: no effort setting); the default model
+  ## and its effort as claude resolves them; the current permission mode;
+  ## the effort settings (`effortLevel`, per resolved model) and
+  ## `permissions.defaultMode`, "" where unset. The account's details in
+  ## `initialize` are never kept. Raises when claude doesn't answer.
+  let cmd = claudeCommand(SessionOptions(claudePath: claudePath))
+  let p = startProcess(cmd.exe, workingDir = cwd, env = childEnv(keepHostEnv),
+    args = cmd.pre & @["-p", "--input-format", "stream-json", "--output-format",
+                        "stream-json", "--verbose"])
+  defer:
+    if p.running: p.kill()
+    discard p.waitForExit(2_000)
+    p.close()
+  for (id, subtype) in [("i", "initialize"), ("m", "list_models"), ("s", "get_settings")]:
+    p.inputStream.writeLine $(%*{"type": "control_request", "request_id": id,
+                                 "request": {"subtype": subtype}})
+  p.inputStream.flush()
+  var answers = initTable[string, JsonNode]()
+  var buf = ""
+  let deadline = epochTime() + timeoutMs / 1000
+  while answers.len < 3 and epochTime() < deadline:
+    let (chunk, eof) = readAvailable(p, 20)
+    buf.add chunk
+    var nl = buf.find('\n')
+    while nl >= 0:
+      let line = buf[0 ..< nl].strip
+      buf = buf[nl + 1 .. ^1]
+      nl = buf.find('\n')
+      if not line.startsWith("{"): continue
+      try:
+        let ev = parseJson(line)
+        let r = ev{"response"}
+        if ev{"type"}.getStr == "control_response" and r != nil and r.kind == JObject:
+          let id = r{"request_id"}.getStr
+          if r{"subtype"}.getStr != "success":
+            raise newException(ClaudeSessionError, "claude: " & r{"error"}.getStr("no answer"))
+          answers[id] = r{"response"}
+      except JsonParsingError: discard
+    if eof: break
+  try: p.inputStream.close() except CatchableError: discard
+  if answers.len < 3:
+    raise newException(ClaudeSessionError, "Claude Code didn't list its models")
+  proc str(n: JsonNode; path: varargs[string]): string =
+    var n = n
+    for k in path:
+      if n == nil or n.kind != JObject: return ""
+      n = n{k}
+    if n != nil and n.kind == JString: n.getStr else: ""
+  var models = newJArray()
+  for m in answers["m"]{"models"}.getElems:
+    if m.kind != JObject or m{"value"}.getStr.len == 0: continue
+    var levels = newJArray()
+    if m{"supportsEffort"}.getBool:
+      for l in m{"supportedEffortLevels"}.getElems:
+        if l.kind == JString: levels.add l
+    models.add %*{"value": m{"value"}.getStr, "resolvedModel": m{"resolvedModel"}.getStr,
+                  "displayName": m{"displayName"}.getStr, "description": m{"description"}.getStr,
+                  "supportedEffortLevels": levels}
+  let s = answers["s"]
+  var efforts = newJObject()
+  let ms = s{"effective", "modelSettings"}
+  if ms != nil and ms.kind == JObject:
+    for model, v in ms.pairs:
+      let e = str(v, "effortLevel")
+      if e.len > 0: efforts[model] = %e
+  result = %*{"models": models,
+              "model": str(s, "applied", "model"), "effort": str(s, "applied", "effort"),
+              "mode": str(answers["i"], "current_permission_mode"),
+              "effortLevel": str(s, "effective", "effortLevel"), "modelEfforts": efforts,
+              "defaultMode": str(s, "effective", "permissions", "defaultMode")}
 
 # --- owner thread ----------------------------------------------------------------
 
@@ -469,6 +563,32 @@ proc requestInfo*(id, requestId, subtype: string) {.gcsafe.} =
     raise newException(ValueError, "not an info request: " & subtype)
   post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
     "request_id": requestId, "request": {"subtype": subtype}})))
+
+proc settingRequest*(kind, value: string): JsonNode =
+  ## The control request that changes a running session's `kind`:
+  ## `model` (`set_model`; "" = claude's default), `effort`
+  ## (`apply_flag_settings` with `effortLevel`) or `mode`
+  ## (`set_permission_mode`). See "Settings" in the header.
+  case kind
+  of "model":
+    result = %*{"subtype": "set_model"}
+    if value.len > 0: result["model"] = %value
+  of "effort":
+    result = %*{"subtype": "apply_flag_settings",
+                "settings": {"effortLevel": (if value.len > 0: %value else: newJNull())}}
+  of "mode":
+    if value.len == 0: raise newException(ValueError, "no permission mode")
+    result = %*{"subtype": "set_permission_mode", "mode": value}
+  else:
+    raise newException(ValueError, "not a setting: " & kind)
+
+proc changeSetting*(id, requestId, kind, value: string) {.gcsafe.} =
+  ## Changes the model, effort or permission mode of a running session for
+  ## its next turn. The answer arrives as a `control_response` event with
+  ## `requestId` (an error, e.g. bypass without `allowBypass`, comes there).
+  let request = settingRequest(kind, value)
+  post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
+    "request_id": requestId, "request": request})))
 
 proc respondPermission*(id, requestId: string; allow: bool; message = "") {.gcsafe.} =
   ## Answers a `can_use_tool` request. Allow runs the tool with its original

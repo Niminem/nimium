@@ -103,7 +103,11 @@ The stream-json protocol and transcript format are undocumented. Run
 on 2.1.330 (macOS) and 2.1.325 (Windows 11). Then send a Haiku message and
 open the context meter's details: the breakdown (`get_context_usage`) and
 the account's limits (`get_usage`) are undocumented control requests
-(verified on 2.1.330, Windows 11, 2026-11-30).
+(verified on 2.1.330, Windows 11, 2026-11-30). Open the model and mode
+pickers: the model list (`list_models`, `get_settings`) and changing the
+model, effort and mode of a running chat (`set_model`,
+`apply_flag_settings`, `set_permission_mode`) are undocumented too
+(verified on 2.1.330, Windows 11, 2026-12-01).
 
 ## Windows
 
@@ -124,6 +128,10 @@ the account's limits (`get_usage`) are undocumented control requests
 - Tab bars that overflow, by hand in Chrome with a real mouse (passed in
   the Claude desktop browser pane on 2026-11-30): see macOS.
 ### Last verified
+
+2026-12-01, Windows 11, Claude Code 2.1.330: the model and mode pickers
+(choices, mid-chat changes, reload and restart, narrow panel) passed by hand;
+`nimble test` passes.
 
 2026-11-27, Windows 11, Nim 2.2.12, Claude Code 2.1.325: `nimble test` and
 `nimble testclaude` pass, the build has no warnings, and the full browser
@@ -311,6 +319,10 @@ in chats.json, the popover closing on a chat switch).
 ## macOS
 
 ### To check
+
+- The model and mode pickers under the message box (2026-12-01, checked on
+  Windows only): the model list loads, a Haiku chat runs at the chosen
+  effort, and switching mode (Bypass too) mid-chat leaves no error note.
 
 - Esc in Chrome, on a Mac whose Esc reaches the browser: it closes quick
   open (focus back where it was) and leaves find in files (focus back). On

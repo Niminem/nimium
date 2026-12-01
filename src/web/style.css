@@ -633,20 +633,22 @@ button.icon svg {
    (chatfind.js's Mod+F). */
 .pane:focus, .log:focus { outline: none; }
 
+/* The chat's title in the middle, its status on the right. */
 .pane-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
+  min-height: 30px;
 }
-.pane-head select {
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 2px 6px;
+.chat-name {
+  grid-column: 2; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px;
 }
-.status { color: var(--muted); font-size: 12px; margin-left: auto; }
+.status { grid-column: 3; justify-self: end; color: var(--muted); font-size: 12px; white-space: nowrap; }
 
 .log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 
@@ -798,12 +800,18 @@ button.icon svg {
   border-radius: var(--radius);
   padding: 6px 8px;
 }
-.composer-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-actions .act-gap { flex: 1; }
+/* The faint dots between the meter, the model and the mode. */
+.composer-actions .act-sep {
+  flex: none; width: 3px; height: 3px; margin: 0 -4px;
+  border-radius: 50%; background: var(--muted); opacity: 0.45;
+}
 
 /* The context meter left of Send and its details popover (app.js, "context
    and usage"). The popover opens upward from the composer, over the log. */
 .composer-actions .ctx-meter {
-  margin-right: auto;
+  flex: none;
   display: flex; align-items: center; gap: 6px;
   padding: 2px 6px;
   background: none; border: 1px solid transparent; border-radius: var(--radius);
@@ -813,6 +821,20 @@ button.icon svg {
 .composer-actions .ctx-meter:hover, .composer-actions .ctx-meter[aria-expanded="true"] {
   border-color: var(--border); color: var(--text); background: var(--bg-raised);
 }
+/* The model and mode buttons (app.js, "model, effort and mode"); the
+   model's name shortens first when the row is narrow. */
+.composer-actions .pick {
+  min-width: 0; flex: 0 1 auto;
+  padding: 2px 6px;
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.composer-actions .pick-mode { flex-shrink: 0; }
+.composer-actions .pick .pick-text { display: block; overflow: hidden; text-overflow: ellipsis; }
+.composer-actions .pick:hover, .composer-actions .pick[aria-expanded="true"] {
+  border-color: var(--border); color: var(--text); background: var(--bg-raised);
+}
+.composer-actions .pick.danger { color: var(--error); }
 .ctx-bar {
   position: relative; display: block;
   width: 64px; height: 6px; border-radius: 3px;
@@ -823,7 +845,7 @@ button.icon svg {
 .ctx-meter.high .ctx-fill { background: var(--warning); }
 .ctx-meter.high .ctx-text { color: var(--warning); }
 
-.ctx-pop {
+.ctx-pop, .pick-pop {
   position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px);
   z-index: 20;
   max-height: min(70vh, 560px); overflow-y: auto;
@@ -832,7 +854,23 @@ button.icon svg {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   font-size: 12px;
 }
-.ctx-pop[hidden] { display: none; }
+.ctx-pop[hidden], .pick-pop[hidden] { display: none; }
+.pick-row {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 4px; align-items: baseline;
+  width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px;
+  background: none; border: 0; border-radius: 3px; text-align: left; cursor: pointer;
+}
+.pick-row:hover, .pick-row:focus-visible { background: var(--selection); outline: none; }
+.pick-row .pick-check { color: var(--accent); }
+.pick-row .pick-note { grid-column: 2; color: var(--muted); font-size: 11px; }
+.pick-row.danger .pick-label { color: var(--error); }
+.pick-older > summary { cursor: pointer; list-style: none; padding: 4px 0 2px; color: var(--muted); }
+.pick-older > summary::-webkit-details-marker { display: none; }
+.pick-older > summary::before { content: "▸ "; }
+.pick-older[open] > summary::before { content: "▾ "; }
+.pick-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.pick-seg button { padding: 2px 10px; font-size: 12px; color: var(--muted); }
+.pick-seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .ctx-sec + .ctx-sec { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .ctx-sec-head {
   display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;

@@ -396,14 +396,30 @@ proc saveFinish(id: string): FileStat {.expose.} =
 
 # --- chat ----------------------------------------------------------------------------
 
-proc claudeStart(sessionId = ""; resume = false; model = ""): string {.expose.} =
+proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
+                 mode = ""): string {.expose.} =
   ## Starts a chat session in the workspace and returns its id (a new one
   ## when `sessionId` is empty). Events arrive through `claudeEvents`.
+  ## `model`, `effort`, `mode`: "" = the user's Claude Code settings.
   result = if sessionId.len > 0: sessionId else: newSessionId()
   let root = block:
     {.cast(gcsafe).}: workspace
-  startSession(result, SessionOptions(cwd: root, resume: resume, model: model),
+  startSession(result, SessionOptions(cwd: root, resume: resume, model: model,
+                                      effort: effort, permissionMode: mode,
+                                      allowBypass: true),
                pushClaudeEvents, currentWindowId())
+
+proc claudeSet(sessionId, requestId, kind, value: string) {.expose.} =
+  ## Changes a running chat's `model`, `effort` or `mode` for its next turn;
+  ## the answer comes back as a `control_response` event with `requestId`.
+  changeSetting(sessionId, requestId, kind, value)
+
+proc claudeChoices(): JsonNode {.expose.} =
+  ## The models (with their effort levels) and the defaults the chat's
+  ## pickers show, from a short-lived claude in the workspace (no tokens).
+  let root = block:
+    {.cast(gcsafe).}: workspace
+  claudeOptions(root)
 
 proc claudeSend(sessionId, text: string) {.expose.} =
   sendUserMessage(sessionId, text)

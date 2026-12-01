@@ -147,6 +147,41 @@ Outcomes that were observed:
 | Sign-in expired | `assistant` with `"error":"authentication_failed"` and `is_api_error_message:true`, then `result` with `is_error:true`, `terminal_reason:"api_error"`. Process exit code 1. |
 | Never signed in (2.1.325) | The same, with no tokens spent: `init` has `apiKeySource:"none"`, the `assistant` has `model:"<synthetic>"` and the text "Not logged in · Please run /login", the `result` has `subtype:"success"` but `is_error:true`. The process stays up until stdin closes. A transcript is written, and `--resume` of it is accepted later. |
 
+## Model, effort and permission mode (2.1.330, 2026-12-01)
+
+Control requests like the info requests above, no tokens. Nimium uses them
+for the chat's model and mode pickers.
+
+- **`list_models`** answers `{models: [...]}`, the account's list: `value`
+  (an alias, `default`, or a full name such as `claude-opus-4-8`),
+  `resolvedModel`, `displayName`, `description`, `supportsEffort`,
+  `supportedEffortLevels` (`low` … `max`; some older models have no
+  `xhigh`, Haiku 4.5 no effort at all), `supportsFastMode`,
+  `supportsAutoMode`, `supportsAdaptiveThinking`, `supportsThinkingOff`.
+  14 entries on a Max-type plan: `default`, `opus`, `fable`, `sonnet`,
+  `haiku`, then pinned versions. `initialize` returns the same list as
+  `models`, with `current_permission_mode`, `fast_mode_state` and the
+  account (email included: Nimium never keeps it).
+- **`get_settings`**: `effective` (the merged settings: `effortLevel`,
+  `modelSettings[<resolved model>].effortLevel`, `permissions.defaultMode`),
+  `sources` and `applied` (`model` and `effort` as resolved for this
+  session).
+- **`set_model`** `{model}` (left out = the default) changes the model
+  from the next turn; that turn's `init` shows it.
+- **`apply_flag_settings`** `{settings: {effortLevel}}` changes the effort;
+  `get_settings` shows it in `effective` at once.
+- **`set_permission_mode`** `{mode}` answers `{mode}` and emits a `system`
+  `status` event with `permissionMode`. Modes: `default` (the flag's
+  `manual` is the same), `acceptEdits`, `plan`, `auto` (works headless),
+  `dontAsk`, `bypassPermissions`. Bypass is refused ("the session was not
+  launched with --dangerously-skip-permissions") unless the process started
+  with `--allow-dangerously-skip-permissions` (allowed, not on).
+- **Fast mode** is off in a headless session: `fast_mode_disabled_reason:
+  "sdk_opt_in_required"`. Nimium doesn't offer it.
+- **Titles**: headless (`sdk-cli`) transcripts get no `ai-title` record,
+  and `system` `session_title_changed` (`title`) seems to be sent only in
+  a bridge environment.
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.

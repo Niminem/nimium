@@ -96,6 +96,22 @@
 // again sends no `init` before its first turn. The popover closes when its
 // chat stops being the active one.
 //
+// Model, effort and permission mode. Right of the meter, split by faint
+// dots: a model button ("Opus 5.5 · High") and a mode button ("Auto"),
+// each opening a popover like the meter's. What they offer comes from
+// `neel.claudeChoices` (a short-lived claude asked `list_models` and
+// `get_settings` once per page load, no tokens): the aliases first, older
+// pinned versions folded under "Older models", the effort levels the model
+// supports. A chat keeps `model` and `effort` ("" = the user's Claude Code
+// settings, shown as they resolve) and `mode` ("" = the settings'
+// `defaultMode`, else Auto) in chats.json, starts its process with them,
+// and changes a running one at once through `neel.claudeSet` (a control
+// request; its answer settles like `info`'s, and a refusal puts the old
+// choice back). Every mode is offered, bypass too (every process starts
+// with `--allow-dangerously-skip-permissions`, which only allows it). A
+// mode Claude Code changes itself (leaving plan mode) arrives in `init` /
+// `status` events and is followed. The header shows the chat's title.
+//
 // Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
@@ -352,7 +368,49 @@ function textOf(content) {
 
 const contextWindows = new Map();   // model -> its context window, from any result seen or saved
 const compactPoints = new Map();    // model -> where Claude Code compacts, from get_context_usage or saved
-let infoSeq = 0;                    // numbers `claudeInfo` request ids
+let infoSeq = 0;                    // numbers `claudeInfo` / `claudeSet` request ids
+
+// --- model, effort and mode (see the header) ---------------------------------------
+
+let choices = null;       // neel.claudeChoices(): models, defaults; null until it answers
+let choicesError = "";
+const MODES = [
+  { value: "default", label: "Ask", note: "Asks before edits and commands" },
+  { value: "acceptEdits", label: "Accept edits", note: "Edits files without asking; asks before commands" },
+  { value: "plan", label: "Plan", note: "Reads and plans; changes nothing" },
+  { value: "auto", label: "Auto", note: "Runs what Claude Code judges safe, without asking" },
+  { value: "dontAsk", label: "Don't ask", note: "Refuses anything not allowed in your settings" },
+  { value: "bypassPermissions", label: "Bypass", note: "Runs everything without asking", danger: true },
+];
+const DEFAULT_MODE = "auto";
+const EFFORTS = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const SETTING_NAMES = { model: "model", effort: "effort", mode: "permission mode" };
+
+const normalMode = (m) => (m === "manual" ? "default" : m);
+const modelEntry = (value) => choices?.models.find((m) => m.value === (value || "default"));
+const effortName = (e) => EFFORTS[e] ?? e;
+
+// "Opus 5.5" for the default too (the model it resolves to).
+function modelLabel(value) {
+  const e = modelEntry(value);
+  if (!e) return value ? value[0].toUpperCase() + value.slice(1) : choices ? "Default model" : "Model";
+  if (e.value !== "default") return e.displayName;
+  return choices.models.find((m) => m.value !== "default" && m.resolvedModel === e.resolvedModel)?.displayName
+    ?? e.displayName;
+}
+
+async function loadChoices() {
+  try {
+    choices = await neel.claudeChoices();
+    choicesError = "";
+  } catch (e) {
+    choicesError = `Couldn't list the models: ${e.message}`;
+  }
+  for (const c of chats.values()) {
+    c.drawPickers();
+    if (!c.pickPop.hidden) c.drawPicker();
+  }
+}
 
 // The bounds are where rounding would carry into the next form: 9,950 is
 // "10k", not "10.0k"; 999,500 is "1M", not "1000k".
@@ -516,6 +574,7 @@ function saveChats() {
   // and its details are whole again after a reload or a restart.
   const list = [...chats.values()].map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
+    ...(c.effort ? { effort: c.effort } : {}), ...(c.mode ? { mode: c.mode } : {}),
     ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
     ...(c.toolNames.length ? { tools: c.toolNames } : {}),
   }));
@@ -523,11 +582,13 @@ function saveChats() {
 }
 
 class Chat {
-  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", resumable = false, context = null,
-                tools = null } = {}) {
+  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
+                resumable = false, context = null, tools = null } = {}) {
     this.id = id;
     this.title = title;
-    this.model = model;
+    this.model = model;           // "" = Claude Code's default (see "model, effort and mode")
+    this.effort = effort;         // "" = the settings' effort for the model
+    this.mode = mode;             // "" = the settings' default mode, else Auto
     this.resumable = resumable;   // a transcript exists on disk: start with --resume
     this.running = false;         // the claude process is up
     this.pending = 0;             // turns sent and not yet answered by a `result`
@@ -606,14 +667,24 @@ class Chat {
     this.pop = $(".ctx-pop", this.pane);
     this.meterBtn.addEventListener("click", () => this.pop.hidden ? this.openDetails() : this.closeDetails());
     this.pane.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || this.pop.hidden || e.defaultPrevented) return;
-      e.preventDefault();
-      this.closeDetails(this.pop.contains(document.activeElement));
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (!this.pop.hidden) {
+        e.preventDefault();
+        this.closeDetails(this.pop.contains(document.activeElement));
+      } else if (!this.pickPop.hidden) {
+        e.preventDefault();
+        this.closePicker(this.pickPop.contains(document.activeElement));
+      }
     });
     this.drawMeter();
-    this.modelSel = $(".model", this.pane);
-    this.modelSel.value = this.model;
-    this.modelSel.addEventListener("change", () => { this.model = this.modelSel.value; saveChats(); });
+    this.nameEl = $(".chat-name", this.pane);
+    this.modelBtn = $(".pick-model", this.pane);
+    this.modeBtn = $(".pick-mode", this.pane);
+    this.pickPop = $(".pick-pop", this.pane);
+    this.pickKind = "";
+    this.modelBtn.addEventListener("click", () => this.togglePicker("model"));
+    this.modeBtn.addEventListener("click", () => this.togglePicker("mode"));
+    this.drawPickers();
     $(".composer", this.pane).addEventListener("submit", (e) => { e.preventDefault(); this.submit(); });
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
@@ -639,7 +710,7 @@ class Chat {
       }
     });
     $("#panes").append(this.pane);
-    this.tab.title = this.title;
+    this.setTitle(this.title);
     this.refresh();
   }
 
@@ -707,6 +778,159 @@ class Chat {
   }
 
   setStatus(text) { this.statusEl.textContent = text; }
+
+  // The tab and the header; `hover`: the whole text when `title` is cut.
+  setTitle(title, hover = title) {
+    this.title = title;
+    this.titleEl.textContent = title;
+    this.nameEl.textContent = title;
+    this.tab.title = hover;
+    this.nameEl.title = hover;
+  }
+
+  // --- model, effort and mode (see the header) ---------------------------------
+
+  currentMode() { return normalMode(this.mode || choices?.defaultMode || DEFAULT_MODE); }
+
+  // The effort the next turn runs at, as far as it is known ("" if not).
+  currentEffort() {
+    const entry = modelEntry(this.model);
+    if (entry && !entry.supportedEffortLevels.length) return "";
+    if (this.effort) return this.effort;
+    if (!choices) return "";
+    if (!this.model || this.model === "default") return choices.effort;
+    return choices.modelEfforts[entry?.resolvedModel ?? this.model] || choices.effortLevel || "";
+  }
+
+  startArgs() { return [this.model, this.effort, this.currentMode()]; }
+
+  drawPickers() {
+    const effort = this.currentEffort();
+    $(".pick-text", this.modelBtn).textContent = modelLabel(this.model) + (effort ? ` · ${effortName(effort)}` : "");
+    const mode = MODES.find((m) => m.value === this.currentMode());
+    $(".pick-text", this.modeBtn).textContent = mode?.label ?? this.currentMode();
+    this.modeBtn.classList.toggle("danger", !!mode?.danger);
+  }
+
+  togglePicker(kind) {
+    if (!this.pickPop.hidden && this.pickKind === kind) { this.closePicker(); return; }
+    this.closeDetails();
+    this.pickKind = kind;
+    this.pickPop.hidden = false;
+    this.modelBtn.setAttribute("aria-expanded", String(kind === "model"));
+    this.modeBtn.setAttribute("aria-expanded", String(kind === "mode"));
+    if (!choices && choicesError) loadChoices();   // try again
+    this.drawPicker();
+  }
+
+  closePicker(focusButton = false) {
+    if (this.pickPop.hidden) return;
+    this.pickPop.hidden = true;
+    this.modelBtn.setAttribute("aria-expanded", "false");
+    this.modeBtn.setAttribute("aria-expanded", "false");
+    if (focusButton) (this.pickKind === "mode" ? this.modeBtn : this.modelBtn).focus();
+  }
+
+  pickRow(label, note, checked, pick, danger = false) {
+    const b = el("button", danger ? "pick-row danger" : "pick-row");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(checked));
+    b.append(el("span", "pick-check", checked ? "✓" : ""), el("span", "pick-label", label));
+    if (note) b.append(el("span", "pick-note", note));
+    b.addEventListener("click", pick);
+    return b;
+  }
+
+  drawPicker() {
+    const pop = this.pickPop;
+    const focused = pop.contains(document.activeElement);
+    pop.replaceChildren();
+    if (this.pickKind === "mode") {
+      pop.setAttribute("aria-label", "Permission mode");
+      const sec = ctxSection("Permission mode");
+      const now = this.currentMode();
+      for (const m of MODES) {
+        sec.append(this.pickRow(m.label, m.note, m.value === now, () => this.choose("mode", m.value), m.danger));
+      }
+      pop.append(sec);
+    } else {
+      pop.setAttribute("aria-label", "Model and effort");
+      const sec = ctxSection("Model");
+      pop.append(sec);
+      if (!choices) {
+        ctxMessage(sec, choicesError || "Loading…", !!choicesError);
+      } else {
+        const cur = modelEntry(this.model);
+        const row = (m) => this.pickRow(m.displayName, m.description, m === cur,
+          () => this.choose("model", m.value === "default" ? "" : m.value));
+        const older = choices.models.filter((m) => m.value.startsWith("claude-"));
+        for (const m of choices.models) if (!older.includes(m)) sec.append(row(m));
+        if (older.length) {
+          const d = el("details", "pick-older");
+          d.append(el("summary", "", "Older models"), ...older.map(row));
+          d.open = older.includes(cur);
+          sec.append(d);
+        }
+        const levels = cur?.supportedEffortLevels ?? [];
+        if (levels.length) {
+          const es = ctxSection("Effort");
+          const seg = el("div", "pick-seg");
+          seg.setAttribute("role", "group");
+          seg.setAttribute("aria-label", "Effort");
+          const now = this.currentEffort();
+          for (const l of levels) {
+            const b = el("button", "", effortName(l));
+            b.type = "button";
+            b.setAttribute("aria-pressed", String(l === now));
+            b.addEventListener("click", () => this.choose("effort", l));
+            seg.append(b);
+          }
+          es.append(seg);
+          pop.append(es);
+        }
+      }
+    }
+    if (focused || document.activeElement === this.modelBtn || document.activeElement === this.modeBtn) {
+      (pop.querySelector('[aria-pressed="true"]') ?? pop.querySelector("button"))?.focus();
+    }
+  }
+
+  // A pick from the popover: kept for the next start, sent at once to a
+  // running process (and taken back if it refuses).
+  async choose(kind, value) {
+    const before = { model: this.model, effort: this.effort, mode: this.mode };
+    if (kind === "model") {
+      this.model = value;
+      const levels = modelEntry(value)?.supportedEffortLevels;
+      if (this.effort && levels && !levels.includes(this.effort)) this.effort = "";
+    } else {
+      this[kind] = value;
+    }
+    if (kind === "mode") this.closePicker(true); else if (!this.pickPop.hidden) this.drawPicker();
+    this.drawPickers();
+    saveChats();
+    if (!this.running) return;
+    try {
+      await this.request((id) => neel.claudeSet(this.id, id, kind, kind === "mode" ? this.currentMode() : value));
+    } catch (e) {
+      Object.assign(this, before);
+      this.drawPickers();
+      if (!this.pickPop.hidden) this.drawPicker();
+      saveChats();
+      this.note(`Couldn't change the ${SETTING_NAMES[kind]}: ${e.message}`, true);
+    }
+  }
+
+  // A mode Claude Code reports (`init`, `status`): it may have changed it itself.
+  followMode(mode) {
+    if (typeof mode !== "string" || !mode || this.replaying) return;
+    mode = normalMode(mode);
+    if (mode === this.currentMode()) return;
+    this.mode = mode;
+    this.drawPickers();
+    if (!this.pickPop.hidden && this.pickKind === "mode") this.drawPicker();
+    saveChats();
+  }
 
   // --- replies as Markdown -----------------------------------------------------
 
@@ -802,7 +1026,6 @@ class Chat {
     this.tab.classList.toggle("busy", busy);
     this.tab.classList.toggle("ended", !this.running && this.resumable && !busy);
     this.stopBtn.hidden = !busy;
-    this.modelSel.disabled = this.running;
     if (!busy && this.running) this.setStatus("ready");
   }
 
@@ -1030,18 +1253,14 @@ class Chat {
     this.dragHeight = 0;
     this.fitInput();
     await this.ready;
-    if (this.title === "New chat") {
-      this.title = text.length > 28 ? text.slice(0, 28) + "…" : text;
-      this.titleEl.textContent = this.title;
-      this.tab.title = text;
-    }
+    if (this.title === "New chat") this.setTitle(text.length > 28 ? text.slice(0, 28) + "…" : text, text);
     this.append(el("div", "msg user", text));
     this.pending++;
     this.refresh();
     this.setStatus("starting…");
     try {
       if (!this.running) {
-        await neel.claudeStart(this.id, this.resumable, this.model);
+        await neel.claudeStart(this.id, this.resumable, ...this.startArgs());
         this.running = true;
       }
       await neel.claudeSend(this.id, text);
@@ -1126,7 +1345,10 @@ class Chat {
   }
 
   // Asks this chat's running claude for `subtype` (see the header).
-  info(subtype) {
+  info(subtype) { return this.request((id) => neel.claudeInfo(this.id, id, subtype)); }
+
+  // A control request `send(id)` writes; settles with its control_response.
+  request(send) {
     const id = `nimium-info-${++infoSeq}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -1134,7 +1356,7 @@ class Chat {
         reject(new Error("Claude Code didn't answer"));
       }, 20_000);
       this.infoWaits.set(id, { resolve, reject, timer });
-      neel.claudeInfo(this.id, id, subtype).catch((e) => {
+      send(id).catch((e) => {
         clearTimeout(timer);
         this.infoWaits.delete(id);
         reject(e);
@@ -1170,6 +1392,7 @@ class Chat {
 
   // The popover: what's known at once, then each section as its answer arrives.
   async openDetails() {
+    this.closePicker();
     const gen = ++this.detailsGen;
     this.pop.hidden = false;
     this.meterBtn.setAttribute("aria-expanded", "true");
@@ -1183,7 +1406,7 @@ class Chat {
 
     if (!this.running && this.resumable) {
       try {
-        await neel.claudeStart(this.id, true, this.model);   // --resume, no tokens
+        await neel.claudeStart(this.id, true, ...this.startArgs());   // --resume, no tokens
         this.running = true;
         this.refresh();
       } catch (e) {
@@ -1389,8 +1612,13 @@ class Chat {
 
   onSystem(ev) {
     if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, false);
+    else if (ev.subtype === "session_title_changed" && typeof ev.title === "string" && ev.title.trim()) {
+      this.setTitle(ev.title.trim());
+      saveChats();
+    }
     else if (ev.subtype === "init") {
       this.setStatus(ev.model || "");
+      this.followMode(ev.permissionMode);
       if (Array.isArray(ev.tools)) {
         const names = ev.tools.filter((t) => typeof t === "string");
         if (names.join("\n") !== this.toolNames.join("\n")) {
@@ -1403,7 +1631,10 @@ class Chat {
         this.drawMeter();
       }
     }
-    else if (ev.subtype === "status" && ev.status === "requesting") this.setStatus("working…");
+    else if (ev.subtype === "status") {
+      this.followMode(ev.permissionMode);
+      if (ev.status === "requesting") this.setStatus("working…");
+    }
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
   }
 
@@ -1654,8 +1885,9 @@ const pastChats = {
 function openPastChat(past) {
   pastChats.close();
   if (chats.has(past.id)) { activate(past.id); return; }
-  // Keep the model family it last answered with (the picker offers aliases).
-  const model = ["opus", "sonnet", "haiku"].find((a) => past.model?.includes(a)) ?? "";
+  // Keep the model it last answered with when the picker has it, else its family.
+  const model = choices?.models.find((m) => m.value === past.model)?.value
+    ?? ["opus", "sonnet", "haiku", "fable"].find((a) => past.model?.includes(a)) ?? "";
   const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
   chats.set(chat.id, chat);
   saveChats();
@@ -1738,6 +1970,7 @@ function activate(id) {
     c.pane.classList.toggle("active", on);
     if (!on) {
       c.closeDetails();
+      c.closePicker();
       c.hide();
     }
   }
@@ -1897,6 +2130,8 @@ $("#chat").addEventListener("drop", (e) => {
 document.addEventListener("pointerdown", (e) => {
   for (const c of chats.values()) {
     if (!c.pop.hidden && !c.pop.contains(e.target) && !c.meterBtn.contains(e.target)) c.closeDetails();
+    if (!c.pickPop.hidden && !c.pickPop.contains(e.target) && !c.modelBtn.contains(e.target)
+        && !c.modeBtn.contains(e.target)) c.closePicker();
   }
 });
 
@@ -1936,4 +2171,5 @@ window.addEventListener("keydown", (e) => {
   const live = new Set(await neel.claudeSessions());
   activate(saved.length ? saved[0].id : null);
   for (const c of chats.values()) c.restore(live.has(c.id));
+  loadChoices();         // not awaited: the pickers fill in when it answers
 })();

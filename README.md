@@ -213,9 +213,18 @@ files until they're saved.
 
 ## Claude chat
 
-Press **+** for a new chat. Pick a model before the first message (Default,
-Opus, Sonnet or Haiku), then type and press Enter to send (Shift+Enter for a
-new line). Stop interrupts the current reply.
+Press **+** for a new chat, type and press Enter to send (Shift+Enter for a
+new line). Stop interrupts the current reply. The chat's name is at the top.
+
+Under the message box, right of the context meter: the model and its effort
+(`Opus 5.5 · High`), then the permission mode (`Auto`). Click either to
+change it, before the first message or in the middle of a chat (it counts
+from the next turn). The models are the ones your Claude Code offers,
+older versions folded under "Older models"; effort goes from Low to Max
+where the model has it. A new chat starts with your Claude Code settings
+(model, effort, `defaultMode`), in Auto when they set no mode. The modes:
+Ask, Accept edits, Plan, Auto, Don't ask and Bypass (runs everything
+without asking, shown in red).
 
 Drop files or folders from File Explorer or Finder on the chat to add
 `Reference: <path>` lines to your message; nothing is copied. Nimium finds

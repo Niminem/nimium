@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
+| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -355,6 +355,21 @@ nim r tests/tfiles.nim                    # one file
   chat's process is started to answer; a new chat's isn't (it would fix
   the model). **Unhandled events stay unlogged** (the user's choice: the
   CLI has over 100 event subtypes; no console logging or alerts for them).
+
+- **Model, effort and permission mode** (decided 2026-12-01): under the
+  message box, after the context meter, split by faint dots: the model
+  and its effort (`Opus 5.5 · High`), then the mode (`Auto`), then Send;
+  each opens a popover like the meter's. The list comes from Claude Code
+  itself (`list_models`, `get_settings` in a short-lived process at page
+  load, no tokens), never hardcoded: aliases first, pinned older versions
+  folded under "Older models", effort levels per model. **Changeable
+  mid-chat** (control requests, from the next turn). **New chats follow
+  Claude Code's settings** (model, effort, `defaultMode`), and start in
+  Auto when no mode is set. **Every mode**, Bypass included (processes
+  start with `--allow-dangerously-skip-permissions`, which only allows it).
+  **No fast mode** (the user's choice; it's off headless anyway). The
+  header shows the chat's title in the middle ("New chat", then the first
+  message; headless sessions make no AI title).
 
 - **Copy into Google Docs and Gmail** (decided 2026-11-30): a copy from
   a chat reply or the Markdown preview pastes into Docs and Gmail like a
