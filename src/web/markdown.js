@@ -15,9 +15,11 @@
 // rules, code spans, links, images, autolinks, raw HTML, backslash escapes,
 // hard breaks, entities), plus GitHub's tables, task list items (shown, not
 // clickable), strikethrough, bare URLs and `:emoji:` shortcodes. Not
-// covered: footnotes and math formulas (shown as text), Mermaid diagrams
-// (shown as code). Lazy continuation lines and the rarer emphasis and list
-// edge cases follow the spec only approximately.
+// covered: footnotes and math formulas (shown as text). Mermaid diagrams
+// are left as code blocks marked `data-diagram="mermaid"`, which
+// diagrams.js draws over (mdpreview.js hands them over after a render).
+// Lazy continuation lines and the rarer emphasis and list edge cases
+// follow the spec only approximately.
 //
 // Two passes: the block parser turns lines into a small tree (collecting
 // reference definitions as it goes, since a link may come before its
@@ -1026,7 +1028,9 @@ class HtmlTree {
 // --- code coloring -----------------------------------------------------------
 
 // Languages shown without color: output and plain text.
-// Diagrams and formulas too: they aren't drawn (yet), and Nim colors would be noise.
+// Diagrams and formulas too (Nim colors would be noise): formulas aren't
+// drawn, and a Mermaid block shows as code until its drawing arrives, or
+// with its error.
 const PLAIN_LANGS = new Set([
   "text", "txt", "plain", "plaintext", "console", "output", "log", "none",
   "mermaid", "math", "latex", "tex", "katex",
@@ -1169,6 +1173,7 @@ function renderBlock(b, ctx) {
       const pre = mark(el("pre", "md-pre"), b);
       const code = el("code");
       if (b.lang) pre.dataset.lang = b.lang;
+      if (b.lang === "mermaid") pre.dataset.diagram = "mermaid";   // for diagrams.js
       if (PLAIN_LANGS.has(b.lang)) code.textContent = b.text;
       else code.append(colorCode(b.text));
       pre.append(code);

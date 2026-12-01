@@ -152,8 +152,13 @@ on disk. Double-click a word in it to jump to that word in the source.
 Links to files in the folder open them in the editor (`#L12` at that line,
 another `.md` file in its preview), links to folders show them in the file
 tree, and web links open in a new browser tab. Images in the folder show
-too. Code blocks get Nim colors. Raw HTML shows as plain text. Ctrl+F in
-the preview opens a find bar for the preview, like the chat's.
+too. Code blocks get Nim colors. Raw HTML shows as on GitHub (`<details>`,
+`<div align>`, `<img>`, `<kbd>` and the like; scripts and styles as text),
+and so do `:emoji:` shortcodes. Mermaid diagrams (```` ```mermaid ````
+blocks) are drawn as images in a dark theme, in a sandbox, so nothing in
+a diagram can run; one with a syntax error shows its code and Mermaid's
+message. Ctrl+F in the preview opens a find bar for the preview, like the
+chat's (it doesn't search inside diagrams).
 
 **Images.** PNG, JPG, GIF, WebP, AVIF, BMP and ICO files open in a
 read-only viewer, fitted to the tab. Ctrl+wheel (Cmd+wheel on macOS) or a

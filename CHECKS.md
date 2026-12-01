@@ -56,7 +56,14 @@ when someone runs into them.
   to the word; Mod+F in the preview; Mod+Shift+V in the chat's box still
   pastes as plain text; `tests/manual/markdown-html.md`, which says what
   each part should show: raw HTML, emoji shortcodes, the hostile cases
-  with a clean console and no request for `x`, `evil.png` or `evil.css`);
+  with a clean console and no request for `x`, `evil.png` or `evil.css`;
+  `tests/manual/mermaid.md`: every diagram drawn in the dark theme, the
+  two errors as code plus Mermaid's message, the hostile ones running and
+  loading nothing (no request to example.com, no dialog), no request for
+  `vendor/mermaid.js` until a preview with a diagram shows, a changed
+  diagram redrawn while the others stay, the preview at the cursor's
+  height after the drawings arrive, double-click on a diagram to its
+  fence);
   the image viewer (a big image, a tiny pixel-art
   one with transparency, a GIF, from the tree, quick open and a Markdown
   link: fitted on the checkerboard; Ctrl/Cmd+wheel and a trackpad pinch
@@ -168,6 +175,18 @@ rendered, not with the page); find opening a closed `<details>` and two
 nested ones; double-click on an HTML block to its own line; the preview
 opening at an HTML table cell at the cursor's height; `<a name>` and
 `#user-content-` anchors; an HTML relative link opening the image.
+Mermaid diagrams in the Markdown preview on 2026-11-30, in the Claude
+desktop browser pane (Chromium), debug and release builds, with
+`tests/manual/mermaid.md`: all 16 diagrams drawn, the 2 errors with
+Mermaid's message, no request to example.com and a clean console, no
+`vendor/mermaid.js` for a file without diagrams, a sandbox test page
+showing the frame's opaque origin and its CSP blocking fetch, images and
+eval, a diagram changed on disk redrawn alone (dimmed old drawing until
+then) with the top block kept in place, the cursor's heading at the same
+height (452 / 454 px) after 16 new drawings arrived, double-click to the
+fence line, a frame that navigated replaced by a new one. Then by hand in
+Chrome: the same file, no early load, a redraw after an edit, scroll sync
+and double-click.
 The image viewer on 2026-11-30 in the Claude desktop browser pane: a
 2400×1600 PNG fitted and following the pane's width, Ctrl+wheel (dispatched
 events) keeping the point under the pointer and stopping at 100%, a
@@ -252,7 +271,8 @@ back), and the note for a chat whose transcript is missing.
   (Ctrl+Shift+V does nothing there), Cmd+F in the preview opens its find
   bar, and the rest of the full pass's preview items, including
   `tests/manual/markdown-html.md` (emoji in Apple Color Emoji, `<kbd>`
-  keys).
+  keys) and `tests/manual/mermaid.md` (diagrams drawn, labels fitting
+  their boxes in macOS's system font, nothing loaded by the hostile ones).
 - The image viewer in Chrome: a trackpad pinch and Cmd+wheel zoom around
   the pointer at a comfortable speed (pinches arrive as small ctrl+wheel
   deltas, a mouse's Cmd+wheel as accelerated ones) and never zoom the
@@ -335,7 +355,8 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
 - The Markdown preview (Ctrl+Shift+V), part of the full pass. In
   `tests/manual/markdown-html.md`, the emoji show in color (with no color
   emoji font installed, such as Noto Color Emoji, Chrome shows black and
-  white glyphs or boxes; note which).
+  white glyphs or boxes; note which). `tests/manual/mermaid.md`: diagrams
+  drawn, labels fitting their boxes in the desktop's `system-ui` font.
 - The preview tab, part of the full pass.
 - The image viewer, part of the full pass: a touchpad pinch zooms the image
   (Chrome on Linux may not turn it into ctrl+wheel; note what it does),

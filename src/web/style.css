@@ -1319,6 +1319,37 @@ body.chat-collapsed #fold-chat { right: 0; }
   border: 1px dashed var(--border);
   border-radius: 4px;
 }
+/* Mermaid diagrams (diagrams.js): the drawing as an image, or the code with
+   Mermaid's message under it */
+.md-body .md-diagram { margin: 0 0 1em; text-align: center; }
+.md-body .md-diagram-img { max-width: 100%; height: auto; vertical-align: top; }
+.md-body .md-diagram-stale { opacity: 0.55; }
+.md-body .md-diagram-failed { margin: 0 0 1em; }
+.md-body .md-diagram-failed > .md-pre { margin: 0; border-radius: var(--radius) var(--radius) 0 0; }
+.md-body .md-diagram-error {
+  padding: 8px 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  color: var(--error);
+  background: #2a1d20;
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+/* The sandbox that draws them: laid out (Mermaid measures text) but unseen.
+   About as wide as .md-body's text: Gantt charts take the frame's width. */
+.diagram-sandbox {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 800px;
+  height: 900px;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 .md-body del { color: var(--muted); }
 /* Raw HTML from the allowlist in markdown.js (`align` is the browser's own) */
 .md-body details, .md-body dl, .md-body figure, .md-body table:not(.md-table-wrap > table) { margin: 0 0 1em; }

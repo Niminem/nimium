@@ -40,9 +40,21 @@
 // Mod+F with the focus in the preview opens its own find bar (textfind.js,
 // highlights `md-find` / `md-find-current`), at the top of the preview. It
 // closes when the preview hides.
+//
+// Mermaid diagrams: after each render, diagrams.js's DiagramSet swaps the
+// drawings it has into the marked code blocks and draws the others in its
+// sandbox; they arrive later and change heights. Each one that arrives
+// keeps the place (`keepPlace`): until the user scrolls, the line
+// `scrollToLine` put on screen goes back to its height (`anchor`);
+// after that, the first block at the top of the preview stays where it
+// is. The drawings are cached by source across renders and tabs, so a
+// re-render shows unchanged ones at once. A drawing is a `[data-line]`
+// block like any other (double-click goes to its source); its text isn't
+// in the find bar's reach.
 
 import { renderMarkdown } from "./markdown.js";
 import { TextFinder, isMod } from "./textfind.js";
+import { DiagramSet } from "./diagrams.js";
 
 const REFRESH_MS = 150;
 
@@ -90,6 +102,9 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
   let timer = 0;
   let ourTop = null;     // the scroll position setScroll left
   let userScrolled = false;
+  let anchor = null;     // {line, y}: the last scrollToLine, kept until the user scrolls
+
+  const diagrams = new DiagramSet({ around: keepPlace });
 
   const finder = new TextFinder({
     root: host,
@@ -118,7 +133,20 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     if (!source) return;
     const top = host.scrollTop;
     body.replaceChildren(renderMarkdown(source.text(), { imageSrc, onEmojiLoaded: refresh }));
-    setScroll(top);
+    diagrams.apply(body);
+    if (anchor && !userScrolled) scrollToLine(anchor.line, anchor.y);
+    else setScroll(top);
+  }
+
+  // A drawing replacing `oldEl` after the render: see the header.
+  function keepPlace(oldEl, swap) {
+    if (!source) { swap(); return; }
+    if (anchor && !userScrolled) { swap(); scrollToLine(anchor.line, anchor.y); return; }
+    const top = host.getBoundingClientRect().top;
+    const ref = [...body.children].find((c) => !c.contains(oldEl) && c.getBoundingClientRect().bottom > top);
+    const before = ref?.getBoundingClientRect().top;
+    swap();
+    if (ref) setScroll(host.scrollTop + ref.getBoundingClientRect().top - before);
   }
 
   // Scrolls set here don't count as the user's (`userScrolled`): a scroll
@@ -244,6 +272,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     // Shows `src` ({text(), dir}); `scrollTop` restores where it was.
     show(src, scrollTop = null) {
       source = src;
+      anchor = null;
       pane.hidden = false;
       render();
       if (scrollTop !== null) setScroll(scrollTop);
@@ -254,6 +283,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
       clearTimeout(timer);
       timer = 0;
       source = null;
+      anchor = null;
       pane.hidden = true;
       finder.close(false);
       body.replaceChildren();
@@ -261,7 +291,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     refresh,
     get scrollTop() { return host.scrollTop; },
     get userScrolled() { return userScrolled; },
-    scrollToLine(line, y) { scrollToLine(line, y); userScrolled = false; },
+    scrollToLine(line, y = 0) { scrollToLine(line, y); userScrolled = false; anchor = { line, y }; },
     scrollToAnchor,
     topLine,
     focus() { host.focus({ preventScroll: true }); },
