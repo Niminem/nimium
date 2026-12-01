@@ -165,7 +165,9 @@ and so do `:emoji:` shortcodes. Mermaid diagrams (```` ```mermaid ````
 blocks) are drawn as images in a dark theme, in a sandbox, so nothing in
 a diagram can run; one with a syntax error shows its code and Mermaid's
 message. Ctrl+F in the preview opens a find bar for the preview, like the
-chat's (it doesn't search inside diagrams).
+chat's (it doesn't search inside diagrams). Text copied from the preview
+pastes into Google Docs or Gmail as normal formatted text on white, not
+in Nimium's dark colors.
 
 **Images.** PNG, JPG, GIF, WebP, AVIF, BMP and ICO files open in a
 read-only viewer, fitted to the tab. Ctrl+wheel (Cmd+wheel on macOS) or a
@@ -229,7 +231,8 @@ folder) opens it in the editor at that line; a link to a folder shows it
 in the file tree; web links open in a new tab. Images from the folder show;
 images from the web never load in the chat (a link with their description
 shows instead), so a reply can't send anything to another site just by
-being shown.
+being shown. Copied replies paste into Google Docs or Gmail as normal
+formatted text, like the Markdown preview.
 
 Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
@@ -288,6 +291,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Up / Down, Left / Right | find in files results | Move between rows / collapse, expand a file |
 | Esc | find in files | Focus back where it was |
 | Ctrl+S | editor | Save |
+| Ctrl+A | editor (text, tab bar) | Select the whole file, not the page (not in files over 50 MB) |
 | Ctrl+F | editor, big-file viewer | Find in the file (bar at the top of the editor) |
 | Ctrl+G, Ctrl+Alt+G | editor, big-file viewer | Go to line |
 | Enter / Shift+Enter, F3 / Shift+F3 | find bar | Next / previous match |
@@ -296,6 +300,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Esc | find bar | Close it, focus back in the editor |
 | Ctrl+Shift+V | Markdown tab | Switch between source and preview |
 | Ctrl+F | Markdown preview | Find in the preview (bar at the top) |
+| Ctrl+A | Markdown preview | Select the rendered document |
 | Ctrl+Shift+V | SVG tab | Switch between source and image |
 | Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0 | image | Zoom in or out around the pointer / zoom in / zoom out / fit |
 | Double-click | Markdown preview | Go to that word in the source |
@@ -312,6 +317,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
 | Ctrl+Z | file tree | Undo the last move or rename |
 | Enter / Shift+Enter | chat | Send / new line |
+| Ctrl+A | chat (its tab or messages) | Select that chat's messages |
 | Ctrl+F | chat (its tab, messages or message box) | Find in that chat (bar at the top of the chat) |
 | Enter / Shift+Enter, Up / Down, F3 / Shift+F3 | chat's find bar | Next / previous match |
 | Esc | chat's find bar | Close it, focus back where it was |
