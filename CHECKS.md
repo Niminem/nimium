@@ -136,7 +136,11 @@ a `~/...:3` link, one tab, after a restart too) passed in the Claude desktop
 browser pane and by hand; paths in replies' code spans and plain text
 (linked only when they exist, bare names, outside files, at the line,
 after a reload) passed in the browser pane and by hand; `nimble test`
-passes.
+passes. Tool cards at the edit (a Haiku chat's two parallel Edits, one in
+the workspace and one outside it: lines 50-51 and line 40 selected, after
+a reload and a restart too; the `new_string` fallback; not found opens at
+the top) passed in the Claude desktop browser pane and by hand, a live chat's
+cards while the reply streamed too.
 
 2026-11-27, Windows 11, Nim 2.2.12, Claude Code 2.1.325: `nimble test` and
 `nimble testclaude` pass, the build has no warnings, and the full browser
@@ -340,6 +344,14 @@ in chats.json, the popover closing on a chat switch).
   each opens at its line (the `/tmp` file read-only with the lock); a
   missing file, `std/os`, and/or, and a name two files share stay plain;
   after a reload the links come back.
+- Tool cards at the edit (2026-12-01, checked on Windows only): ask a
+  Haiku chat to make two Edits in one message, one to a workspace file
+  (two lines) and one to a file in `/tmp` (one line). Each Edit card opens
+  its file in the preview tab with the changed lines selected and centered
+  (the `/tmp` file read-only with the lock). After a reload, and after
+  restarting Nimium and reopening the chat from the history, both cards
+  are still marked done and land the same way. A Write card opens at the
+  top.
 
 - Esc in Chrome, on a Mac whose Esc reaches the browser: it closes quick
   open (focus back where it was) and leaves find in files (focus back). On
@@ -538,6 +550,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   macOS' list.
 - Files outside the workspace from a chat: as in macOS' list.
 - Paths in replies' code spans and plain text: as in macOS' list.
+- Tool cards at the edit: as in macOS' list.
 
 ### Last verified
 

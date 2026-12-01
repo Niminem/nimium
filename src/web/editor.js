@@ -1126,22 +1126,43 @@ function setProblems(path, problems) {
 
 // Opens `path` with the cursor at a 1-based line and nim column. With
 // `toCol` (a nim column on the same line) the text up to it is selected;
-// `focus: false` opens the file but leaves the keyboard focus where it is
-// (find in files, search.js). `preview` as for openFile (default true).
-async function reveal(path, line, col = 1, { toCol, focus = true, preview = true } = {}) {
-  goTo(await openFile(findDoc(path)?.path ?? path, { focus, preview }), line, col, toCol, focus);
+// with `toLine` (this line or a later one) the text up to `toCol` on that
+// line, or to its end (a `toLine` before `line` selects nothing). `find`
+// is a text to select the first match of instead (a chat's tool card,
+// app.js: the edit's new text); not found, the cursor goes to `line`, or
+// stays where it was when `line` is null. The viewer for files
+// over 50 MB takes neither `toLine` nor `find`. `focus: false` opens the
+// file but leaves the keyboard focus where it is (find in files,
+// search.js). `preview` as for openFile (default true).
+async function reveal(path, line, col = 1, { toCol, toLine, find, focus = true, preview = true } = {}) {
+  goTo(await openFile(findDoc(path)?.path ?? path, { focus, preview }), line, col, { toCol, toLine, find, focus });
 }
 
-function goTo(doc, line, col, toCol, focus = true) {
+function goTo(doc, line, col = 1, { toCol, toLine, find, focus = true } = {}) {
   if (!doc || doc !== active || doc.image) return;
   if (doc.big) {
-    bigView.goTo(line, col, toCol);
+    if (line == null) return;
+    bigView.goTo(line, col, toLine >= line ? null : toCol);
     if (focus) bigView.focus();
     return;
   }
+  let pos, head;
+  const at = find ? view.state.sliceDoc().indexOf(find) : -1;
+  if (at >= 0) {
+    pos = at;
+    head = at + find.length;
+  } else if (line != null) {
+    pos = offsetOf(view.state, line, col);
+    if (toLine >= line) {
+      const last = view.state.doc.line(Math.min(toLine, view.state.doc.lines));
+      head = toCol ? offsetOf(view.state, last.number, toCol) : last.to;
+    } else {
+      head = toCol ? offsetOf(view.state, line, toCol) : pos;
+    }
+  } else {
+    return;
+  }
   if (doc.preview) setPreview(doc, false);
-  const pos = offsetOf(view.state, line, col);
-  const head = toCol ? offsetOf(view.state, line, toCol) : pos;
   view.dispatch({ selection: { anchor: pos, head } });
   if (focus) view.focus();
   // After activateDoc's frame, which restores the tab's old scroll position.
@@ -1152,12 +1173,12 @@ function goTo(doc, line, col, toCol, focus = true) {
 
 // Opens a file outside the workspace that nimsuggest pointed to or a chat
 // named, read-only, at a 1-based line and nim column (a null line keeps an
-// open tab's place). `display` is its short name. `preview` as for openFile
-// (default true).
-async function openExternal(file, display, line, col = 1, { preview = true } = {}) {
+// open tab's place). `display` is its short name. `toLine` and `find` as
+// for reveal; `preview` as for openFile (default true).
+async function openExternal(file, display, line, col = 1, { toLine, find, preview = true } = {}) {
   let doc = docs.get(file);
   if (!doc) {
-    const retry = () => openExternal(file, display, line, col, { preview });
+    const retry = () => openExternal(file, display, line, col, { toLine, find, preview });
     if (!await haveRoom(display, preview, () => neel.statExternalFile(file), retry)) return;
     let text;
     try {
@@ -1174,7 +1195,7 @@ async function openExternal(file, display, line, col = 1, { preview = true } = {
   }
   if (!preview) pinDoc(doc);
   activateDoc(doc);
-  if (line != null) goTo(doc, line, col);
+  if (line != null || find) goTo(doc, line, col, { toLine, find });
 }
 
 // --- Markdown preview --------------------------------------------------------------

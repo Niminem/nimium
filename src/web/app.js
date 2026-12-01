@@ -22,7 +22,7 @@
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
 // NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
 // may have changed anything). Paths in tool cards open through
-// `window.nimiumEditor.openFile`.
+// `window.nimiumEditor.openFile`, an Edit's at the edit (see "tool cards").
 //
 // Earlier chats. `neel.chatHistory` lists the workspace's Claude Code
 // transcripts (including sessions started outside Nimium) and
@@ -321,7 +321,7 @@ async function followReplyLink(link) {
 
 // A workspace path from a chat: a file in the editor (at `line`, when
 // given), a folder in the tree.
-async function openWorkspacePath(rel, line, col = 1) {
+async function openWorkspacePath(rel, line, col = 1, { toLine, find } = {}) {
   const notice = (text, isError) => window.nimiumEditor?.notice(text, isError);
   const editor = window.nimiumEditor;
   if (!editor) return;
@@ -335,7 +335,7 @@ async function openWorkspacePath(rel, line, col = 1) {
   }
   if (!stat.exists) notice(`No such file or folder: ${rel}`, true);
   else if (stat.isDir) editor.showFolder(rel);
-  else if (line) editor.reveal(rel, +line, col);
+  else if (line || find) editor.reveal(rel, line ? +line : null, col, { toLine, find });
   else editor.openFile(rel);
 }
 
@@ -343,8 +343,9 @@ async function openWorkspacePath(rel, line, col = 1) {
 // `~/...`): the server resolves it (`chatFile`) and lets the page read it
 // only if a chat named it (nimium/outside.nim). Outside files open in a
 // read-only tab with the lock, like the stdlib's; a `~` path that lands in
-// the workspace opens as usual.
-async function openNamedFile(path, line, col = 1) {
+// the workspace opens as usual. `opts` ({toLine, find}) as for
+// nimiumEditor.reveal.
+async function openNamedFile(path, line, col = 1, opts = {}) {
   const editor = window.nimiumEditor;
   if (!editor) return;
   let f;
@@ -354,10 +355,10 @@ async function openNamedFile(path, line, col = 1) {
     editor.notice(`Can't open ${path}: ${e.message}`, true);
     return;
   }
-  if (f.inside) openWorkspacePath(f.rel, line, col);
+  if (f.inside) openWorkspacePath(f.rel, line, col, opts);
   else if (!f.exists) editor.notice(`No such file: ${f.display}`, true);
   else if (f.isDir) editor.notice(`${f.display} is a folder outside the workspace.`, true);
-  else editor.openExternal(f.path, f.display, line ? +line : null, col);
+  else editor.openExternal(f.path, f.display, line ? +line : null, col, opts);
 }
 
 // --- paths in replies' text --------------------------------------------------
@@ -544,10 +545,50 @@ function toolDetail(input) {
   return typeof v === "string" ? relPath(v) : "";
 }
 
+// --- tool cards ---------------------------------------------------------------------
+//
+// An Edit (or MultiEdit) card opens its file at the edit, with the changed
+// lines selected: the first hunk of the result's `structuredPatch`, a
+// diff of the file after the edit (live: the user event's
+// `tool_use_result`; replayed: history.nim's trimmed copy; see FINDINGS.md).
+// Without one (the result hasn't come, failed, or has no patch) the first
+// match of the input's `new_string` (MultiEdit: the first edit's) is
+// selected (`find`, editor.js). Not found, or nothing to find, the file
+// opens as any other card's does: at the top, or an open tab where it was.
+// The lines are those right after the edit; later edits above it shift them.
+
+const EDIT_PLACE_TOOLS = new Set(["Edit", "MultiEdit"]);
+
+// {line, toLine}: the new file's lines the first changing hunk added
+// (toLine < line when it only removed lines: the cursor goes where they were).
+function patchPlace(patch) {
+  if (!Array.isArray(patch)) return null;
+  for (const hunk of patch) {
+    let n = hunk?.newStart;
+    if (!Number.isInteger(n) || !Array.isArray(hunk.lines)) continue;
+    let first = null, last = null;
+    for (const l of hunk.lines) {
+      const c = typeof l === "string" ? l[0] : " ";
+      if (c === "+") { first ??= n; last = n; n++; }
+      else if (c === "-") first ??= n;
+      else if (c !== "\\") n++;   // "\ No newline at end of file" is no line
+    }
+    if (first !== null) return { line: Math.max(1, first), toLine: last ?? first - 1 };
+  }
+  return null;
+}
+
+// Where an Edit card's link opens: {line, toLine} or {find}, or null.
+function editPlace(card, input) {
+  if (card?.editPlace) return card.editPlace;
+  const text = input?.new_string ?? input?.edits?.[0]?.new_string;
+  return typeof text === "string" && text.trim() ? { find: text } : null;
+}
+
 // The detail of a tool card or approval: a button that opens the file when
 // the tool names one (in the workspace, or outside it with `openNamedFile`),
-// plain text otherwise.
-function detailNode(tag, className, input, fallback = "") {
+// plain text otherwise. `place()` says where in the file (editPlace).
+function detailNode(tag, className, input, fallback = "", place = null) {
   const file = filePathOf(input);
   const rel = insideRel(file);
   const outside = rel === null && typeof file === "string" &&
@@ -559,8 +600,11 @@ function detailNode(tag, className, input, fallback = "") {
   link.type = "button";
   link.title = `Open ${shown}`;
   link.addEventListener("click", () => {
-    if (rel) window.nimiumEditor?.openFile(rel);
-    else openNamedFile(file);
+    const at = place?.() ?? null;
+    const opts = { toLine: at?.toLine, find: at?.find };
+    if (!rel) openNamedFile(file, at?.line ?? null, 1, opts);
+    else if (at) window.nimiumEditor?.reveal(rel, at.line ?? null, 1, opts);
+    else window.nimiumEditor?.openFile(rel);
   });
   node.append(link);
   return node;
@@ -1918,7 +1962,8 @@ class Chat {
         }
         if (!this.shown) continue;
         const card = el("div", "tool");
-        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input));
+        const place = EDIT_PLACE_TOOLS.has(block.name) ? () => editPlace(card, block.input) : null;
+        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input, "", place));
         this.tools.set(block.id, card);
         this.append(card);
       }
@@ -1929,6 +1974,8 @@ class Chat {
   onUser(ev) {
     const content = ev.message?.content;
     if (!Array.isArray(content)) return;
+    // The event's `tool_use_result` belongs to its one tool result (see "tool cards").
+    const single = content.filter((b) => b?.type === "tool_result").length === 1;
     for (const block of content) {
       if (block.type === "prompt") {
         // Only in transcripts: live prompts are shown when they are sent.
@@ -1943,6 +1990,7 @@ class Chat {
         if (!card) continue;
         card.classList.add(block.is_error ? "failed" : "done");
         if (block.is_error) card.append(el("pre", "output", textOf(block.content).slice(0, 2000)));
+        else if (single) card.editPlace = patchPlace(ev.tool_use_result?.structuredPatch);
       } else if (block.type === "text" && block.text.startsWith("[Request interrupted")) {
         this.endStreaming();
         this.note("Stopped.", false, false);

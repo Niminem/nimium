@@ -70,6 +70,25 @@ The order of one turn:
    ```
    The turn waits until Nimium answers with a `control_response` (above).
 6. `user`: carries the `tool_result` (`tool_use_id`, `content`, `is_error`).
+   The event also has a top-level `tool_use_result`: the tool's own result
+   object (a string `"Error: ..."` when the tool failed). For an Edit
+   (seen 2026-12-01 on 2.1.330, Haiku):
+   ```json
+   {"filePath":"C:\\...\\a.txt","oldString":"seven\neight","newString":"SEVEN\nEIGHT",
+    "originalFile":"<the whole file before the edit>","replaceAll":false,"userModified":false,
+    "structuredPatch":[{"oldStart":4,"oldLines":7,"newStart":4,"newLines":7,
+      "lines":[" four"," five"," six","-seven","-eight","+SEVEN","+EIGHT"," nine"," ten"]}]}
+   ```
+   `structuredPatch` is a unified diff of the file after the edit, with 3
+   lines of context: the first changed line is `newStart` plus the context
+   lines before the first `+`/`-` (here line 7). Write has the same field
+   (`type: "create"` with `[]`, or `"update"`); Read returns `{type:
+   "text", file: {...}}`. MultiEdit is gone from 2.1.330's tool list
+   (`--tools MultiEdit` leaves only the others); older transcripts still
+   have it. Transcripts store the same object as `toolUseResult`.
+   `originalFile` makes these lines as big as the file. Nimium's tool cards
+   open at the edit from it (app.js `editPlace`; history.nim passes a
+   trimmed copy).
 7. Further `system` events: `thinking_tokens` (an estimated running count, which
    is good for a "thinking…" indicator), `permission_denied` (when no prompt tool
    is set), and `rate_limit_event` (subscription utilisation and reset time).

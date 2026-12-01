@@ -182,7 +182,9 @@ nim r tests/tfiles.nim                    # one file
   keeps each tab's zoom (`state`).
   `search.js` (find in files) stands alone, like `problems.js`: it uses
   `nimiumEditor.reveal(path, line, col, {toCol, focus, preview})` and
-  `nimiumEditor.selectedText()`. The power button
+  `nimiumEditor.selectedText()`; app.js's Edit cards pass `toLine` (a
+  range of lines) or `find` (the first match of a text) to `reveal` and
+  `openExternal`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Claude child processes get Nimium's whole environment, like `claude` in a
@@ -333,7 +335,13 @@ nim r tests/tfiles.nim                    # one file
   on tool cards open read-only with the lock, like the stdlib's, if a chat
   in this run named them (a tool call's file path, or the path anywhere in
   a reply; replayed chats count). A link's `C:\...` keeps its backslashes
-  (`\.claude` is no escaped dot). **Paths in code spans and plain text**
+  (`\.claude` is no escaped dot). **Edit cards open at the edit**
+  (decided 2026-12-01): the changed lines selected, from the first hunk
+  of the result's `structuredPatch` (live `tool_use_result`, a trimmed
+  copy in replays); until the result comes, or without one, the first
+  match of `new_string`; not found, the top. Write and NotebookEdit cards
+  open at the top. The lines are those right after the edit (later edits
+  above shift them). **Paths in code spans and plain text**
   (decided 2026-12-01; Claude Code writes `` `src/app.js:42` `` far more
   than Markdown links) **link only once the server says they exist**
   (`chatPaths`, one stat each), so `std/os` or and/or never become dead
@@ -542,8 +550,6 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Tool cards open the file at the edited line (Edit's input has the old
-     and new text; `reveal` can select a range). Small.
    - Send the selection or the current file to the chat. Small; to decide:
      a `path:12-30` reference only, or the code pasted in.
    - Diff of each file Claude edits, with Accept / Revert. To discuss with

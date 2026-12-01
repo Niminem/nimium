@@ -18,6 +18,10 @@
 ##   `isMeta` and a `message` shaped like the live stream-json events (one
 ##   assistant record per content block), so the page renders them with the
 ##   same code as live events;
+## - a tool result's record has the tool's own result as `toolUseResult`;
+##   from an Edit's `structuredPatch` the page gets a trimmed copy as
+##   `tool_use_result`, the live event's name for it, to open the card's
+##   file at the edit (`editPatch`);
 ## - `system` records with `subtype: "compact_boundary"` start a compacted
 ##   part; their `logicalParentUuid` links back to the part before it;
 ## - titles come from `custom-title` (`customTitle`) and `ai-title`
@@ -287,6 +291,27 @@ proc toolResultText(content: JsonNode): string =
     parts.join("\n")
   else: ""
 
+proc editPatch(patch: JsonNode): JsonNode =
+  ## The part of a tool result's `structuredPatch` the page uses to open an
+  ## Edit card's file at the edit (app.js `patchPlace`): the hunks up to the
+  ## first one that changes a line, each line cut to its `+`/`-`/` ` marker.
+  ## nil when there's no change in it.
+  if patch.isNil or patch.kind != JArray: return nil
+  result = newJArray()
+  for hunk in patch:
+    if hunk.kind != JObject: continue
+    let start = hunk{"newStart"}
+    if start.isNil or start.kind != JInt: continue
+    var lines = newJArray()
+    var changed = false
+    for l in hunk{"lines"}.getElems:
+      let marker = if l.kind == JString and l.getStr.len > 0: l.getStr[0 .. 0] else: " "
+      if marker in ["+", "-"]: changed = true
+      lines.add %marker
+    result.add %*{"newStart": start, "lines": lines}
+    if changed: return
+  result = nil
+
 proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
@@ -345,6 +370,14 @@ proc pageEvent(n: JsonNode): JsonNode =
           if p.len > 0: blocks.add %*{"type": "prompt", "text": p}
     if blocks.len == 0: return nil
     result = %*{"type": "user", "uuid": uuid, "message": {"content": blocks}}
+    # Where an edit landed, as the live event's `tool_use_result` has it
+    # (whose `originalFile` is the whole file: left out).
+    var results = 0
+    for b in blocks:
+      if b{"type"}.getStr == "tool_result": inc results
+    if results == 1:
+      let patch = editPatch(n{"toolUseResult", "structuredPatch"})
+      if not patch.isNil: result["tool_use_result"] = %*{"structuredPatch": patch}
   of "system":
     if n{"subtype"}.getStr == "compact_boundary":
       result = %*{"type": "system", "subtype": "compact_boundary", "uuid": uuid}
@@ -374,6 +407,11 @@ iterator linesBackward(f: File; endPos: int64): tuple[at: int64; line: string] =
     tail = data[0 ..< stop]
   if tail.len > 0 and pos == 0: yield (0'i64, tail)
 
+proc isToolResult(n: JsonNode): bool =
+  ## A user record carrying a tool's result rather than a prompt.
+  for b in n{"message", "content"}.getElems:
+    if b{"type"}.getStr == "tool_result": return true
+
 proc linkOf(n: JsonNode): string =
   ## The record before `n` on its branch (`logicalParentUuid` across a compaction).
   result = n{"parentUuid"}.getStr
@@ -394,12 +432,21 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): J
   ## out. A parent is always written before its child, so one pass from the
   ## end finds the branch. When a link leads to no record in the file, the
   ## records before the last one found are shown in file order.
+  ##
+  ## Parallel tool calls are not one chain: each `tool_use` record is the
+  ## child of the one before, and each result the child of its own
+  ## `tool_use`, so only the last result is on the branch (Claude Code
+  ## 2.1.330, seen 2026-12-01). Results off the branch are kept
+  ## (`offResults`) until their parent turns up on it and shown in file
+  ## order; a rewind starts its branch with a prompt, never a result. One
+  ## whose parent falls in an earlier chunk than itself is left out.
   let total = getFileSize(path)
   var f = open(path)
   defer: f.close()
   var events: seq[JsonNode]          # newest first
   var offsets: seq[int64]
   var skipped: seq[(int64, JsonNode)]  # main-chain records off the branch, newest first
+  var offResults: seq[(int64, JsonNode)]  # tool results off the branch (parallel calls)
   var want = ""                      # the next record on the branch
   var started = false                # the branch's newest record is found
   var endPos = total
@@ -431,11 +478,25 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): J
     let onBranch = if started: uuid == want
                    else: mainChain and kind != "system"   # the newest message
     if not onBranch:
-      if started and mainChain: skipped.add (at, n)
+      if started and mainChain:
+        skipped.add (at, n)
+        if kind == "user" and isToolResult(n): offResults.add (at, n)
       continue
     started = true
     want = linkOf(n)
     skipped.setLen(0)                # newer than this record: abandoned branches
+    var i = offResults.high          # this record's parallel results, oldest first
+    while i >= 0:
+      let (rAt, r) = offResults[i]
+      if r{"parentUuid"}.getStr == uuid:
+        offResults.delete i
+        let ev = pageEvent(r)
+        if not ev.isNil:
+          var k = events.len         # events are newest first: keep file order
+          while k > 0 and offsets[k - 1] < rAt: dec k
+          events.insert(ev, k)
+          offsets.insert(rAt, k)
+      dec i
     if mainChain:
       let ev = pageEvent(n)
       if not ev.isNil:

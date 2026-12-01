@@ -3,7 +3,7 @@
 ##
 ##   nim r tests/thistory.nim
 
-import std/[os, json, strutils, times, unittest]
+import std/[os, json, strutils, times, unittest, algorithm]
 import ../src/nimium/history
 
 # A `\\?\` path on Windows: the long-folder test goes past MAX_PATH, as
@@ -124,6 +124,64 @@ suite "history":
     check evs.len == 7
     check tr["rest"].getInt == 0
     check tr["at"].len == 7
+
+  test "transcript: an edit's structuredPatch is passed on, trimmed":
+    let dir = projects / encodeCwd(ws)
+    let patch = %*[
+      {"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3,
+       "lines": [" same", " same"]},                      # no change: kept, not used
+      {"oldStart": 4, "oldLines": 7, "newStart": 4, "newLines": 7,
+       "lines": [" four", " five", " six", "-seven", "+SEVEN", " nine", ""]},
+      {"oldStart": 40, "oldLines": 1, "newStart": 40, "newLines": 1,
+       "lines": ["-x", "+y"]}]                            # after the first change: dropped
+    writeTranscript(dir, idA, [
+      user("u1", "", "edit it"),
+      assistant("a1", "u1", %*[{"type": "tool_use", "id": "t1", "name": "Edit",
+                                 "input": {"file_path": "a.txt"}}]),
+      user("u2", "a1", %*[{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
+           %*{"toolUseResult": {"filePath": "a.txt", "originalFile": "secret whole file",
+                                "structuredPatch": patch}}),
+      assistant("a2", "u2", %*[{"type": "tool_use", "id": "t2", "name": "Read",
+                                 "input": {"file_path": "a.txt"}}]),
+      user("u3", "a2", %*[{"type": "tool_result", "tool_use_id": "t2", "content": "x"}],
+           %*{"toolUseResult": "Error: no"}),
+      assistant("a3", "u3", %*[{"type": "tool_use", "id": "t3", "name": "Write",
+                                 "input": {"file_path": "b.txt"}}]),
+      user("u4", "a3", %*[{"type": "tool_result", "tool_use_id": "t3", "content": "ok"}],
+           %*{"toolUseResult": {"type": "create", "structuredPatch": []}}),
+    ])
+    let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
+    check evs.len == 7
+    check "secret" notin $evs
+    check evs[2]["tool_use_result"] == %*{"structuredPatch": [
+      {"newStart": 1, "lines": [" ", " "]},
+      {"newStart": 4, "lines": [" ", " ", " ", "-", "+", " ", " "]}]}
+    check not evs[4].hasKey("tool_use_result")
+    check not evs[6].hasKey("tool_use_result")
+
+  test "transcript: results of parallel tool calls, off the parent chain, are kept":
+    # As Claude Code 2.1.330 writes two Edits in one message: each result is
+    # the child of its own tool_use, the second tool_use the child of the
+    # first.
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [
+      user("u1", "", "edit both"),
+      assistant("e1", "u1", %*[{"type": "tool_use", "id": "t1", "name": "Edit",
+                                 "input": {"file_path": "a.txt"}}]),
+      assistant("e2", "e1", %*[{"type": "tool_use", "id": "t2", "name": "Edit",
+                                 "input": {"file_path": "b.txt"}}]),
+      user("r1", "e1", %*[{"type": "tool_result", "tool_use_id": "t1", "content": "ok 1"}]),
+      user("r2", "e2", %*[{"type": "tool_result", "tool_use_id": "t2", "content": "ok 2"}]),
+      user("old", "e1", "a rewound prompt: not on the branch"),
+      assistant("a1", "r2", %*[{"type": "text", "text": "done"}]),
+    ])
+    let tr = loadTranscript(findTranscript(projects, ws, idA))
+    var ids: seq[string]
+    for e in tr["events"]: ids.add e["uuid"].getStr
+    check ids == @["u1", "e1", "e2", "r1", "r2", "a1"]
+    var ats: seq[int]
+    for a in tr["at"]: ats.add a.getInt
+    check ats == sorted(ats)
 
   test "transcript: assistant events keep the input token counts and the model":
     let dir = projects / encodeCwd(ws)
