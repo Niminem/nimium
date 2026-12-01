@@ -47,7 +47,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim` and `fakeclaude.nim` are fakes that `tsuggest` and `tclaudestatus` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.

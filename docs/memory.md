@@ -153,6 +153,7 @@ nimsuggest is its own process, stopped past 500 MB after an answer
 | Memory budget | shown from 100 MB, amber 400 MB, blocks at 500 MB | "memory budget" in editor.js |
 | Viewer line | 10 KB sent per line | `MaxLineBytes` (bigfile.nim) |
 | Find chunk (viewer, find in files) | 16 MiB | `SearchChunkBytes` (search.nim) |
+| Viewer find | 100,000 matches | `MAX_MATCHES` (bigview.js) |
 | Chat chunk | 3 MB of transcript | `CHUNK_BYTES` (app.js), `DefaultChunkBytes` (history.nim) |
 | Chat Load all asks | over 50 MB | `CONFIRM_ALL_BYTES` (app.js) |
 

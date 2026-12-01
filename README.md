@@ -297,7 +297,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 ## Tests
 
 ```
-nimble test         # offline: tclaudestatus, tfiles, thistory, tinstance, tnimcheck, tsearch, tshell, tsuggest, ttoolchain
+nimble test         # offline: tbigfile, tclaudestatus, tfiles, thistory, tinstance, tnimcheck, tsearch, tshell, tsuggest, ttoolchain
 nimble testclaude   # tclaude: real Claude sessions on Haiku, with your own login
 ```
 
