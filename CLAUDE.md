@@ -299,7 +299,9 @@ nim r tests/tfiles.nim                    # one file
   output, thinking and notes stay plain text (tool cards, tool output and
   thinking to be discussed later; to do as well: a subagent's output (the
   Task tool) is skipped entirely, only its card shows; approval cards show
-  the command or new text raw, with no colors or diff). **Live while streaming**: the reply is drawn again
+  the command or new text raw, with no colors or diff; session statistics
+  somewhere in the chat panel (above or below the log, place to be
+  decided), such as how full the context window is). **Live while streaming**: the reply is drawn again
   from its whole text at most every 100 ms (longer for long replies), and
   once more when its block ends; an open code fence runs to the end; the
   log keeps today's scrolling. **Mermaid drawn once the reply ends** (a
