@@ -34,7 +34,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): one `TextFinder` bar per chat pane |
 | `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
-| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored with nim-mode's tokenizer; `data-line` on every block; options for the chat (`webImages: false`, `localLink`) |
+| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored by fence language (languages.js); `data-line` on every block; options for the chat (`webImages: false`, `localLink`) |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync (kept while diagrams arrive), double-click to source, its own find bar |
 | `src/web/diagrams.js` | Mermaid diagrams for marked code blocks (`DiagramSet`): drawn in one sandboxed iframe (opaque origin, CSP `default-src 'none'`, Mermaid's text posted in by the page), shown as SVG images, cached by source; knows nothing of the editor or the chat (the preview and each chat have their own set) |
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
@@ -43,8 +43,10 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
-| `src/web/nim-mode.js` | Nim syntax highlighting (and the bare tokenizer, `nimTokens`, for markdown.js) |
-| `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
+| `src/web/nim-mode.js` | Nim syntax highlighting (a StreamLanguage) |
+| `src/web/languages.js` | Which language colors a file (by name or extension) or a Markdown code block (by fence), loading the language bundle on first use; the `syn-*` highlighter shared by the editor and the preview |
+| `src/web/vendor/codemirror.js` | Committed CodeMirror bundle (the core); rebuild via `tools/codemirror/README.md` |
+| `src/web/vendor/codemirror-langs.js` | Committed CodeMirror languages besides Nim (477 KB), imported by languages.js on first use; built with the core by `tools/codemirror` |
 | `src/web/vendor/gemoji.js` | GitHub's emoji shortcodes (name to emoji, from github/gemoji, MIT), loaded by markdown.js only when needed; remake via `tools/gemoji/README.md` |
 | `src/web/vendor/mermaid.js` | Mermaid 11.17.2's browser build (MIT, 3.6 MB), fetched by diagrams.js only when a preview has a diagram; update via `tools/mermaid/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
@@ -271,9 +273,9 @@ nim r tests/tfiles.nim                    # one file
   hold the Markdown blocks after them (`<details>` around Markdown);
   `<script>`, `<style>` and the like show as text (GFM's tag filter), other
   tags vanish and keep their text. `:emoji:` shortcodes with GitHub's names
-  (gemoji), never in code. Every code block gets Nim colors, except `text` /
-  `console` / `output`, diagrams and formulas (`mermaid`, `math`, `latex`)
-  and the like. **Mermaid diagrams are drawn** (decided 2026-11-30, since
+  (gemoji), never in code. Code blocks are colored by their fence's
+  language, as in the editor (see "More languages" below); any other fence,
+  or none, stays plain. **Mermaid diagrams are drawn** (decided 2026-11-30, since
   agents write them into docs a lot): Mermaid vendored (11.x; 12.4's
   build is 5.8 MB), loaded only when a preview has a diagram, run in a
   sandboxed iframe (Mermaid has had XSS bugs; GitHub does the same) with
@@ -295,7 +297,7 @@ nim r tests/tfiles.nim                    # one file
 
 - **Chat replies as Markdown** (decided 2026-11-30): Claude's text replies
   in the chat go through `markdown.js`, like the preview (raw HTML through
-  the same allowlist, emoji, Nim colors); user messages, tool cards, tool
+  the same allowlist, emoji, code colored by fence language); user messages, tool cards, tool
   output, thinking and notes stay plain text (tool cards, tool output and
   thinking to be discussed later; to do as well: a subagent's output (the
   Task tool) is skipped entirely, only its card shows; approval cards show
@@ -425,11 +427,26 @@ nim r tests/tfiles.nim                    # one file
   on the page; long chats open on their last 3 MB of transcript, with Load
   earlier and Load all (asking above 50 MB).
 
-- **Extensions and more languages are much further out** (said
-  2026-11-30): hooks for user extensions (Vim bindings, for example) and
-  support for languages beyond Nim (JavaScript, Python). Not on the
-  roadmap yet; until then the README tells people to fork the repo and
-  point an agent at it.
+- **More languages: colors only** (decided 2026-11-30). Editor tabs, and
+  code blocks in the Markdown preview and in chat replies, color JavaScript, TypeScript (JSX,
+  TSX), Python, JSON, CSS, HTML, Markdown, Shell, YAML, TOML, C, C++,
+  Rust, WebAssembly text (`.wat` / `.wast`), XML (and SVG) and GDScript
+  (`.gd`, ```` ```gdscript ```` / ```` ```gd ````), which uses the plain
+  Python colors as they are: no mode or keywords of its own. The official
+  `@codemirror/lang-*` packages where they exist, `@codemirror/legacy-modes`
+  for Shell, TOML and WebAssembly text. They live in their own vendor file
+  (`codemirror-langs.js`, 477 KB) loaded the first time a tab or code block
+  needs one, like Mermaid; the core bundle stays (415 KB, +14 KB for the
+  names the two share). Anything else is plain text, in the editor, the
+  preview and the chat (no more Nim colors for other or unnamed fences).
+  The same colors everywhere (`languages.js`'s `syn-*` classes, Nim's palette).
+  Only highlighting, indentation and folding come along: no completion,
+  checks or keymaps from the language packages; nimsuggest and `nim check`
+  stay Nim only. The table of extensions and fence names is `LANGS` in
+  `languages.js`; adding a language is in `tools/codemirror/README.md`.
+- **Extensions are much further out** (said 2026-11-30): hooks for user
+  extensions (Vim bindings, for example). Not on the roadmap yet; until
+  then the README tells people to fork the repo and point an agent at it.
 
 ## Next up
 

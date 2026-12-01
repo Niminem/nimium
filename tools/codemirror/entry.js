@@ -1,5 +1,6 @@
 // The parts of CodeMirror 6 that Nimium's page uses, re-exported from one
 // module. Add an export here and rebuild (see README.md) to use more.
+// build.mjs adds what the language bundle (langs.js) needs from the core.
 export {
   EditorState, EditorSelection, Compartment, StateEffect, StateField, Prec, Text,
 } from "@codemirror/state";
@@ -27,4 +28,4 @@ export {
 export {
   setDiagnostics, lintGutter, forEachDiagnostic,
 } from "@codemirror/lint";
-export { tags, Tag } from "@lezer/highlight";
+export { tags, Tag, tagHighlighter, highlightTree } from "@lezer/highlight";

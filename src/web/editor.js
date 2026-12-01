@@ -95,6 +95,11 @@
 // (`gotoLine`), the same keys and prompt as the viewer's; next match is F3
 // or Enter in the bar (Cmd+G on macOS too).
 //
+// Syntax colors come from languages.js: the language for the tab's file
+// name (Nim, JavaScript, Python, ...; anything else is plain text), in the
+// `language` compartment. The languages besides Nim load on first use, so a
+// tab may show plain for a moment and then color (Doc.awaitLanguage).
+//
 // Markdown tabs (.md, .markdown) switch between source and a read-only
 // preview with Ctrl+Shift+V (Cmd+Shift+V) or the eye button on the tab
 // (mdpreview.js draws it over the editor; see "Markdown preview"), except
@@ -124,11 +129,11 @@ import {
   EditorState, EditorView, Compartment, StateEffect, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor,
   rectangularSelection, crosshairCursor, defaultKeymap, history, historyKeymap,
-  indentWithTab, HighlightStyle, syntaxHighlighting, indentOnInput, indentUnit,
+  indentWithTab, syntaxHighlighting, indentOnInput, indentUnit,
   bracketMatching, search, searchKeymap, highlightSelectionMatches, closeBrackets,
-  closeBracketsKeymap, setDiagnostics, lintGutter, Decoration, ViewPlugin, tags as t,
+  closeBracketsKeymap, setDiagnostics, lintGutter, Decoration, ViewPlugin,
 } from "./vendor/codemirror.js";
-import { nimLanguage } from "./nim-mode.js";
+import { highlighter, languageForPath, loadedLanguage, loadLanguage } from "./languages.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
 import { completionExtension } from "./completion.js";
 import { createFindPanel } from "./findpanel.js";
@@ -289,33 +294,17 @@ function squiggle(color) {
   return `url('data:image/svg+xml;base64,${btoa(svg)}')`;
 }
 
-const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--syn-keyword)" },
-  { tag: t.operatorKeyword, color: "var(--syn-keyword)", fontStyle: "italic" },
-  { tag: [t.lineComment, t.blockComment], color: "var(--syn-comment)", fontStyle: "italic" },
-  { tag: t.docComment, color: "var(--syn-doc)", fontStyle: "italic" },
-  { tag: [t.string, t.character], color: "var(--syn-string)" },
-  { tag: t.special(t.string), color: "var(--syn-raw)" },
-  { tag: t.escape, color: "var(--syn-escape)" },
-  { tag: [t.number, t.bool, t.null], color: "var(--syn-number)" },
-  { tag: t.meta, color: "var(--syn-pragma)" },
-  { tag: [t.typeName, t.standard(t.typeName)], color: "var(--syn-type)" },
-  { tag: [t.definition(t.variableName), t.function(t.variableName)], color: "var(--syn-function)" },
-  { tag: t.special(t.variableName), color: "var(--syn-function)" },
-  { tag: t.operator, color: "var(--syn-operator)" },
-  { tag: [t.bracket, t.punctuation], color: "var(--syn-punct)" },
-]);
-
 // --- documents ---------------------------------------------------------------------
 
 const docs = new Map();   // path -> Doc
 let active = null;        // the Doc in the view
 let view = null;
 
-const isNim = (path) => /\.(nim|nims|nimble)$/i.test(path);
 // Tabs with a rendered view beside their source (the eye button).
 const hasPreview = (path) => isMarkdown(path) || isSvg(path);
-const language = new Compartment();   // swapped when a rename changes the extension
+// The language that colors a doc (languages.js), swapped when it arrives
+// (the languages besides Nim load on first use) or a rename changes it.
+const language = new Compartment();
 const readOnly = new Compartment();   // external tabs, until unlocked
 const wrapping = new Compartment();   // word wrap, the same for every doc (setWrap)
 // Marks the transaction of a reload from disk (loadFromDisk): the one doc
@@ -355,6 +344,7 @@ class Doc {
     this.recheckLoud = false; // ... by a check that may ask (not the timed one)
     this.missing = false;     // deleted on disk (reported once)
     this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path, this.locked) });
+    if (!image && !big) this.awaitLanguage();
     const known = problemsFor(path);
     if (known.length) this.state = this.state.update(setDiagnostics(this.state, toDiagnostics(this.state, known))).state;
     this.savedDoc = this.state.doc;
@@ -512,16 +502,27 @@ class Doc {
     this.previewBtn.setAttribute("aria-pressed", String(this.preview));
   }
 
+  // A language that isn't loaded yet (extensionsFor left it out) colors the
+  // doc once it is, if the doc still has that language then.
+  awaitLanguage() {
+    const lang = languageForPath(this.path);
+    if (!lang || loadedLanguage(lang)) return;
+    loadLanguage(lang).then((ready) => {
+      if (ready && languageForPath(this.path) === lang) this.apply({ effects: language.reconfigure(ready) });
+    });
+  }
+
   // After a rename on disk: new path, title and (maybe) language.
   setPath(path) {
-    const wasNim = isNim(this.path);
+    const oldLang = languageForPath(this.path);
     if (this.preview && (isSvg(path) !== isSvg(this.path) || !hasPreview(path))) setPreview(this, false);
     this.path = path;
     this.showPath();
     this.showPreviewButton();
     if (this.image && this === active) imgView.refresh();   // the URL has the path
-    if (isNim(path) !== wasNim) {
-      this.apply({ effects: language.reconfigure(isNim(path) ? nimLanguage : []) });
+    if (languageForPath(path) !== oldLang && !this.image && !this.big) {
+      this.apply({ effects: language.reconfigure(languageOf(path)) });
+      this.awaitLanguage();
     }
     if (this === active) updateStatus();
   }
@@ -655,6 +656,12 @@ const definitionOptions = {
   open: (s) => (s.path ? reveal(s.path, s.line, s.col) : openExternal(s.file, s.display, s.line, s.col)),
 };
 
+// The path's language if it is loaded, else none for now (Doc.awaitLanguage).
+function languageOf(path) {
+  const lang = languageForPath(path);
+  return (lang && loadedLanguage(lang)) || [];
+}
+
 function extensionsFor(path, locked = false) {
   return [
     definitionExtension(definitionOptions),
@@ -672,7 +679,7 @@ function extensionsFor(path, locked = false) {
     EditorState.tabSize.of(2),
     indentUnit.of("  "),
     indentOnInput(),
-    syntaxHighlighting(highlight),
+    syntaxHighlighting(highlighter),
     bracketMatching(),
     closeBrackets(),
     rectangularSelection(),
@@ -691,7 +698,7 @@ function extensionsFor(path, locked = false) {
       indentWithTab,
     ]),
     theme,
-    language.of(isNim(path) ? nimLanguage : []),
+    language.of(languageOf(path)),
     wrapping.of(wrapExtension()),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
@@ -1023,7 +1030,7 @@ function updateStatus() {
     ...(active.external ? [active.locked ? "Read-only"
       : active.dropped ? "Editing the original file" : "Editing outside the workspace"] : []),
     active.preview ? ["Preview", ...pixels, ...zoom].join(" · ") : `Ln ${line.number}, Col ${head - line.from + 1}`,
-    isNim(active.path) ? "Nim" : isMarkdown(active.path) ? "Markdown" : isSvg(active.path) ? "SVG" : "Plain text",
+    languageForPath(active.path)?.name ?? "Plain text",
     active.eol === "\r\n" ? "CRLF" : "LF",
     active.bom ? "UTF-8 BOM" : "UTF-8",
   ].join("   ");

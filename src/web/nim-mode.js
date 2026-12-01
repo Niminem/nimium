@@ -8,7 +8,8 @@
 //   type suffixes ('u8, 'f32, 'big), operators.
 // Block comments and triple strings span lines; the tokenizer state carries
 // them (and pragmas) across lines. All state fields are primitives, so the
-// default copyState is enough.
+// default copyState is enough. languages.js picks it for Nim files and
+// ```nim code blocks; the colors are its `syn-*` classes.
 
 import { StreamLanguage } from "./vendor/codemirror.js";
 
@@ -243,10 +244,6 @@ function indent(state, textAfter, cx) {
 }
 
 function blankLine(state) { state.inString = false; }
-
-// The tokenizer alone, for code outside an editor: markdown.js colors
-// Markdown code blocks with it through a small stream of its own.
-export const nimTokens = { startState, token, blankLine };
 
 export const nimLanguage = StreamLanguage.define({
   name: "nim",

@@ -144,6 +144,12 @@ Files over 50 MB dragged from your file manager onto the editor are
 refused; open them from the tree. Details and measurements are in
 [docs/memory.md](docs/memory.md).
 
+**Languages.** Besides Nim, the editor colors JavaScript, TypeScript,
+Python, JSON, CSS, HTML, Markdown, Shell, YAML, TOML, C, C++, Rust,
+WebAssembly text, XML and GDScript (with Python's colors), picked by the
+file's extension; the status bar names the language. Other files are plain
+text. Only Nim gets checks, go to definition and completion.
+
 **Markdown preview.** On a `.md` tab, Ctrl+Shift+V (Cmd+Shift+V on macOS)
 or the eye button on the tab switches between the source and a rendered
 preview; each tab remembers which one it shows. The preview opens at the
@@ -152,7 +158,8 @@ on disk. Double-click a word in it to jump to that word in the source.
 Links to files in the folder open them in the editor (`#L12` at that line,
 another `.md` file in its preview), links to folders show them in the file
 tree, and web links open in a new browser tab. Images in the folder show
-too. Code blocks get Nim colors. Raw HTML shows as on GitHub (`<details>`,
+too. Code blocks are colored by the language after the opening fence (the
+languages above; others stay plain). Raw HTML shows as on GitHub (`<details>`,
 `<div align>`, `<img>`, `<kbd>` and the like; scripts and styles as text),
 and so do `:emoji:` shortcodes. Mermaid diagrams (```` ```mermaid ````
 blocks) are drawn as images in a dark theme, in a sandbox, so nothing in
@@ -215,7 +222,7 @@ the terminal control Finder). On Linux, or if it can't tell, it asks you to
 copy the path in your file manager and paste it.
 
 Claude's replies show as Markdown, formatted as they stream in: headings,
-lists, tables, code blocks with Nim colors and a copy button (on hover),
+lists, tables, code blocks colored by their language and a copy button (on hover),
 and Mermaid diagrams, drawn once the reply is complete. A link to a file in
 the folder (`src/foo.nim:12`, `#L12`, or an absolute path inside the
 folder) opens it in the editor at that line; a link to a folder shows it
@@ -337,8 +344,8 @@ Much further out, and not on the roadmap yet:
 
 - **Extensions.** Hooks into most of the editor, so you can shape the IDE
   to how you work (Vim bindings, for example) without forking it.
-- **More languages.** Support for languages beyond Nim, such as
-  JavaScript and Python.
+- **More languages.** Beyond colors: checks, go to definition and
+  completion for languages other than Nim.
 
 ## License
 

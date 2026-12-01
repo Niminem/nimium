@@ -88,14 +88,11 @@
 // candidate; that render shows the codes, and `onEmojiLoaded` asks for
 // another.
 //
-// Code blocks are colored with the Nim tokenizer (`nimTokens` from
-// nim-mode.js) whatever their language, except text-like ones and diagrams
-// or formulas (PLAIN_LANGS: text, console, mermaid, math, latex, ...),
-// through `LineStream`, a minimal stand-in for CodeMirror's StringStream.
-// The classes are `md-syn-*` in style.css, which reuse the editor's
-// `--syn-*` colors.
+// Code blocks are colored by their fence's language (`colorCode` in
+// languages.js, the editor's colors); an unknown language, or none, stays
+// plain.
 
-import { nimTokens } from "./nim-mode.js";
+import { colorCode } from "./languages.js";
 
 // --- block patterns ----------------------------------------------------------
 
@@ -1045,96 +1042,6 @@ class HtmlTree {
   }
 }
 
-// --- code coloring -----------------------------------------------------------
-
-// Languages shown without color: output and plain text.
-// Diagrams and formulas too (Nim colors would be noise): formulas aren't
-// drawn, and a Mermaid block shows as code until its drawing arrives, or
-// with its error.
-const PLAIN_LANGS = new Set([
-  "text", "txt", "plain", "plaintext", "console", "output", "log", "none",
-  "mermaid", "math", "latex", "tex", "katex",
-]);
-
-const SYN = {
-  keyword: "kw", controlKeyword: "kw", definitionKeyword: "kw", moduleKeyword: "kw",
-  operatorKeyword: "opkw", lineComment: "comment", blockComment: "comment", docComment: "doc",
-  string: "string", character: "string", "string.special": "raw", escape: "escape",
-  number: "number", bool: "number", null: "number", meta: "pragma", typeName: "type",
-  "typeName.standard": "type", "variableName.definition": "fn", "variableName.function": "fn",
-  "variableName.special": "fn", operator: "op", bracket: "punct", punctuation: "punct",
-};
-
-// The part of CodeMirror's StringStream that nim-mode.js uses.
-class LineStream {
-  constructor(string) { this.string = string; this.pos = 0; this.start = 0; }
-  eol() { return this.pos >= this.string.length; }
-  sol() { return this.pos === 0; }
-  peek() { return this.string.charAt(this.pos) || undefined; }
-  next() { return this.pos < this.string.length ? this.string.charAt(this.pos++) : undefined; }
-  eat(m) {
-    const ch = this.string.charAt(this.pos);
-    const ok = typeof m === "string" ? ch === m : ch && (m instanceof RegExp ? m.test(ch) : m(ch));
-    if (ok) { this.pos++; return ch; }
-    return undefined;
-  }
-  eatWhile(m) { const start = this.pos; while (this.eat(m)); return this.pos > start; }
-  eatSpace() { const start = this.pos; while (/[\s ]/.test(this.string.charAt(this.pos))) this.pos++; return this.pos > start; }
-  skipToEnd() { this.pos = this.string.length; }
-  backUp(n) { this.pos -= n; }
-  current() { return this.string.slice(this.start, this.pos); }
-  indentation() {
-    let col = 0;
-    for (const ch of this.string) {
-      if (ch === " ") col++;
-      else if (ch === "\t") col += 4 - (col % 4);
-      else break;
-    }
-    return col;
-  }
-  match(pattern, consume = true, caseInsensitive = false) {
-    if (typeof pattern === "string") {
-      const part = this.string.substr(this.pos, pattern.length);
-      const same = caseInsensitive ? part.toLowerCase() === pattern.toLowerCase() : part === pattern;
-      if (same && consume) this.pos += pattern.length;
-      return same || null;
-    }
-    const m = this.string.slice(this.pos).match(pattern);
-    if (m && m.index > 0) return null;
-    if (m && consume) this.pos += m[0].length;
-    return m;
-  }
-}
-
-// Code text colored with the Nim tokenizer, as a DocumentFragment.
-function colorCode(text) {
-  const frag = document.createDocumentFragment();
-  const state = nimTokens.startState();
-  const lines = text.split("\n");
-  lines.forEach((line, k) => {
-    if (!line) nimTokens.blankLine(state);
-    const stream = new LineStream(line);
-    let plain = "";
-    while (!stream.eol()) {
-      stream.start = stream.pos;
-      let style = null;
-      try { style = nimTokens.token(stream, state); } catch (_) { stream.skipToEnd(); }
-      if (stream.pos <= stream.start) stream.pos = stream.start + 1;   // never stall
-      const piece = line.slice(stream.start, stream.pos);
-      const cls = style && SYN[style];
-      if (!cls) { plain += piece; continue; }
-      if (plain) { frag.append(plain); plain = ""; }
-      const span = document.createElement("span");
-      span.className = `md-syn-${cls}`;
-      span.textContent = piece;
-      frag.append(span);
-    }
-    plain += k < lines.length - 1 ? "\n" : "";
-    if (plain) frag.append(plain);
-  });
-  return frag;
-}
-
 // --- DOM ---------------------------------------------------------------------
 
 function slugOf(text, ctx) {
@@ -1194,8 +1101,7 @@ function renderBlock(b, ctx) {
       const code = el("code");
       if (b.lang) pre.dataset.lang = b.lang;
       if (b.lang === "mermaid") pre.dataset.diagram = "mermaid";   // for diagrams.js
-      if (PLAIN_LANGS.has(b.lang)) code.textContent = b.text;
-      else code.append(colorCode(b.text));
+      colorCode(code, b.lang, b.text);
       pre.append(code);
       return pre;
     }

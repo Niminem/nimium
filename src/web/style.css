@@ -29,9 +29,30 @@
   --syn-function: #7fd0d0;
   --syn-operator: #c3c8d2;
   --syn-punct: #9aa1ad;
+  --syn-property: #aecbe3;
   --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+
+/* Syntax colors, the same in editor tabs and Markdown code blocks:
+   languages.js gives tokens these classes (its SYNTAX table). */
+.syn-kw, .syn-heading { color: var(--syn-keyword); }
+.syn-opkw { color: var(--syn-keyword); font-style: italic; }
+.syn-comment { color: var(--syn-comment); font-style: italic; }
+.syn-doc { color: var(--syn-doc); font-style: italic; }
+.syn-string, .syn-url { color: var(--syn-string); }
+.syn-raw { color: var(--syn-raw); }
+.syn-escape { color: var(--syn-escape); }
+.syn-number { color: var(--syn-number); }
+.syn-pragma { color: var(--syn-pragma); }
+.syn-type { color: var(--syn-type); }
+.syn-fn { color: var(--syn-function); }
+.syn-prop { color: var(--syn-property); }
+.syn-op { color: var(--syn-operator); }
+.syn-punct { color: var(--syn-punct); }
+.syn-heading, .syn-strong { font-weight: bold; }
+.syn-em { font-style: italic; }
+.syn-strike { text-decoration: line-through; }
 
 * { box-sizing: border-box; }
 
@@ -1437,17 +1458,3 @@ body.chat-collapsed #fold-chat { right: 0; }
 .md-body figure { margin-left: 0; margin-right: 0; }
 .md-body :is(tt, samp, var) { font-family: var(--mono); font-size: 0.9em; }
 .md-body var { font-style: italic; }
-/* Code blocks, colored by nim-mode.js's tokenizer (the editor's colors) */
-.md-syn-kw { color: var(--syn-keyword); }
-.md-syn-opkw { color: var(--syn-keyword); font-style: italic; }
-.md-syn-comment { color: var(--syn-comment); font-style: italic; }
-.md-syn-doc { color: var(--syn-doc); font-style: italic; }
-.md-syn-string { color: var(--syn-string); }
-.md-syn-raw { color: var(--syn-raw); }
-.md-syn-escape { color: var(--syn-escape); }
-.md-syn-number { color: var(--syn-number); }
-.md-syn-pragma { color: var(--syn-pragma); }
-.md-syn-type { color: var(--syn-type); }
-.md-syn-fn { color: var(--syn-function); }
-.md-syn-op { color: var(--syn-operator); }
-.md-syn-punct { color: var(--syn-punct); }
