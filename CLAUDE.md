@@ -577,6 +577,8 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   inline tags across emphasis, `</div>` closing past a table) can come out
   differently from GitHub. Relative links and images don't
   resolve in files outside the workspace.
+- Chats are named after their first message: headless sessions make no
+  AI title. Later: name them with a short Haiku call after the first turn.
 - Chat history has no way to hide or delete entries. After switching chats,
   answered approvals lose their "Allowed." mark and notes from before the
   switch are gone (the transcript has neither).
