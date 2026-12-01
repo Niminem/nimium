@@ -98,13 +98,6 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
   2026-11-28, see below), and that a really minimized window or background
   tab sends no `diskStamps` calls (DevTools, Network, WS frames; passed with
   `document.hidden` forced on in the pane).
-- Big files and long chats by hand in Chrome (passed in the Claude desktop
-  browser pane on 2026-11-30, see docs/memory.md): a 50 MB file opens,
-  types and saves; the memory figure and the "not enough room" banner
-  (open copies of a 50 MB file in their own tabs until it passes 500 MB); a
-  file over 50 MB in the viewer (scroll, find, go to line, a growing log);
-  a long chat's Load earlier / Load all, and switching chats while one is
-  streaming or waiting for an approval.
 
 ### Last verified
 
@@ -199,6 +192,17 @@ a delete from the tree closing it; a file dropped on the editor
 (a synthetic drop) opening a normal tab. Then by hand in Chrome the same
 day: all of the above, with a real drop from Explorer. Not checked: a
 link in a real chat tool card (it calls the same `openFile`).
+
+Big files and long chats on 2026-11-30 (docs/memory.md), in the Claude
+desktop browser pane and then by hand in Chrome: 10, 20 and 50 MB files
+open, type and save (chunked over 8 MB); the memory figure, amber, and the
+"not enough room" banner with copies of a 50 MB file; `nim check` skipped
+over 5 MB and the Markdown preview off over 1 MB; a 200 MB log in the
+viewer (scroll, Ctrl+End, the scrollbar, find with Aa on and off, Ctrl+G,
+find in files reaching it, a growing log); Ctrl+G and Ctrl+Alt+G in text
+tabs; a long chat's Load earlier / Load all, switching chats (also while
+one streams a reply or waits for an approval, which are there on the way
+back), and the note for a chat whose transcript is missing.
 
 ## macOS
 
