@@ -54,7 +54,10 @@ when someone runs into them.
   file, a web link in a new tab; the preview at the cursor's height,
   back to the source at the preview's top after scrolling, double-click
   to the word; Mod+F in the preview; Mod+Shift+V in the chat's box still
-  pastes as plain text); the image viewer (a big image, a tiny pixel-art
+  pastes as plain text; `tests/manual/markdown-html.md`, which says what
+  each part should show: raw HTML, emoji shortcodes, the hostile cases
+  with a clean console and no request for `x`, `evil.png` or `evil.css`);
+  the image viewer (a big image, a tiny pixel-art
   one with transparency, a GIF, from the tree, quick open and a Markdown
   link: fitted on the checkerboard; Ctrl/Cmd+wheel and a trackpad pinch
   zoom around the pointer without zooming the page; a plain wheel or
@@ -156,6 +159,15 @@ live update from disk, tabs keeping their mode and scroll, the preview at
 the cursor's height, back to the source at the preview's top after a wheel
 scroll, double-click to the word, its find bar, and Ctrl+Shift+V in the
 chat's box still pasting as plain text.
+Raw HTML and emoji shortcodes in the Markdown preview on 2026-11-30, in the
+Claude desktop browser pane and then by hand in Chrome, with
+`tests/manual/markdown-html.md`: every
+section as the file describes it; no dialog, a clean console, and no
+request but `logo.png` and `vendor/gemoji.js` (loaded once the preview
+rendered, not with the page); find opening a closed `<details>` and two
+nested ones; double-click on an HTML block to its own line; the preview
+opening at an HTML table cell at the cursor's height; `<a name>` and
+`#user-content-` anchors; an HTML relative link opening the image.
 The image viewer on 2026-11-30 in the Claude desktop browser pane: a
 2400×1600 PNG fitted and following the pane's width, Ctrl+wheel (dispatched
 events) keeping the point under the pointer and stopping at 100%, a
@@ -238,7 +250,9 @@ back), and the note for a chat whose transcript is missing.
   the chat input, and types no "Ω" there.
 - The Markdown preview in Chrome: Cmd+Shift+V toggles it on a `.md` tab
   (Ctrl+Shift+V does nothing there), Cmd+F in the preview opens its find
-  bar, and the rest of the full pass's preview items.
+  bar, and the rest of the full pass's preview items, including
+  `tests/manual/markdown-html.md` (emoji in Apple Color Emoji, `<kbd>`
+  keys).
 - The image viewer in Chrome: a trackpad pinch and Cmd+wheel zoom around
   the pointer at a comfortable speed (pinches arrive as small ctrl+wheel
   deltas, a mouse's Cmd+wheel as accelerated ones) and never zoom the
@@ -318,7 +332,10 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes
   a `text/uri-list` (then the path appears directly; note which it was).
 - Find in the chat (Ctrl+F in a chat), part of the full pass.
-- The Markdown preview (Ctrl+Shift+V), part of the full pass.
+- The Markdown preview (Ctrl+Shift+V), part of the full pass. In
+  `tests/manual/markdown-html.md`, the emoji show in color (with no color
+  emoji font installed, such as Noto Color Emoji, Chrome shows black and
+  white glyphs or boxes; note which).
 - The preview tab, part of the full pass.
 - The image viewer, part of the full pass: a touchpad pinch zooms the image
   (Chrome on Linux may not turn it into ctrl+wheel; note what it does),

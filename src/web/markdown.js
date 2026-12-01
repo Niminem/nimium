@@ -1,52 +1,93 @@
 // markdown.js - a Markdown renderer that builds DOM nodes, never HTML text.
 //
-// `renderMarkdown(text, {imageSrc})` returns a DocumentFragment. Every
-// piece of the source reaches the page through `textContent`, text nodes or
-// attributes set one by one (CLAUDE.md: never innerHTML for file content),
-// so there is nothing to sanitize. It has no state and knows nothing about
-// the editor: mdpreview.js shows it for Markdown files, and the chat could
-// use it for Claude's replies later.
+// `renderMarkdown(text, {imageSrc, onEmojiLoaded})` returns a
+// DocumentFragment. Every piece of the source reaches the page through
+// `textContent`, text nodes, `createElement` or attributes set one by one
+// (CLAUDE.md: never innerHTML for file content); raw HTML is never parsed
+// into the page either (see below). It knows nothing about the editor:
+// mdpreview.js shows it for Markdown files, and the chat could use it for
+// Claude's replies later. Its only state is the emoji map, once loaded.
 //
 // What it covers: CommonMark's blocks (ATX and setext headings, paragraphs,
 // block quotes, bullet and ordered lists with tight / loose spacing,
-// fenced and indented code, thematic breaks, link reference definitions)
-// and inlines (emphasis and strong with CommonMark's delimiter rules,
-// code spans, links, images, autolinks, backslash escapes, hard breaks,
-// common entities), plus GitHub's tables, task list items (shown, not
-// clickable), strikethrough and bare URLs. Not covered, shown as text:
-// raw HTML (only `<br>` becomes a line break, and HTML comments are
-// dropped), footnotes, math, Mermaid, `:emoji:` codes. Lazy continuation
-// lines and the rarer emphasis and list edge cases follow the spec only
-// approximately.
+// fenced and indented code, thematic breaks, link reference definitions,
+// HTML blocks) and inlines (emphasis and strong with CommonMark's delimiter
+// rules, code spans, links, images, autolinks, raw HTML, backslash escapes,
+// hard breaks, entities), plus GitHub's tables, task list items (shown, not
+// clickable), strikethrough, bare URLs and `:emoji:` shortcodes. Not
+// covered: footnotes and math formulas (shown as text), Mermaid diagrams
+// (shown as code). Lazy continuation lines and the rarer emphasis and list
+// edge cases follow the spec only approximately.
 //
 // Two passes: the block parser turns lines into a small tree (collecting
 // reference definitions as it goes, since a link may come before its
 // definition), then the tree is built into DOM with inline parsing per
 // paragraph, heading and table cell.
 //
+// Raw HTML, as GitHub shows it (checked against GitHub's own renderer,
+// 2026-11-30). HTML blocks start and end as in CommonMark (a block-level
+// tag or a lone tag on its line, to the next blank line; `<pre>` to its
+// close tag); inline tags are CommonMark's tag grammar. Tags then pass an
+// allowlist like GitHub's sanitizer (ALLOWED_TAGS: details, summary, div,
+// p, span, img, a, kbd, sub, sup, b, i, em, strong, s, del, ins, mark,
+// small, code, pre, tt, samp, var, q, abbr, br, wbr, hr, h1-h6, lists,
+// dl/dt/dd, tables, blockquote, figure, figcaption, ...): an allowed tag
+// becomes `createElement`, with only `title`, `align`, `dir`, `lang`, and
+// per tag `href` (through the link classification below), `src` / `alt`
+// (through the image handling), `width` / `height`, `colspan` / `rowspan`,
+// `start` / `type` / `reversed` on lists, `value` on items and `open` on
+// details, each value checked. `id` and `<a name>` become `data-md-id`
+// (link targets, never an `id`, which could clash with the page's).
+// Everything else is dropped: `style`, `class`, `on*`, any other attribute;
+// any other tag (svg, form, input, object, picture's `<source>`, unknown
+// names like `seq<int>`'s), whose text stays. GFM's tag filter shows
+// `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>` and the like as
+// text, as GitHub does. Comments, `<?...?>` and `<!...>` vanish.
+//
+// The tag stack (HtmlTree): GitHub's `<details>` or `<div align>` around
+// Markdown has its open and close tags in separate HTML blocks, with
+// Markdown blocks between. All blocks of a container (the document, a list
+// item, a quote) share one tree: an open tag holds the following blocks
+// until its close tag, an unclosed one closes at the end of the container,
+// a stray close tag is dropped. Inline tags pair up the same way within a
+// paragraph's inlines (or within an emphasis). A few of a browser's implied
+// closes are kept, so the result matches GitHub's: `<li>`, `<dt>`/`<dd>`,
+// table rows and cells, and block tags (Markdown blocks too) closing an
+// open `<p>` (so `<p align="center">` + blank line doesn't wrap Markdown,
+// on GitHub neither; `<div align>` does).
+//
 // Source lines. Every block element (headings, paragraphs, list items,
-// code blocks, quotes, table rows, rules) gets `data-line` and `data-end`,
-// its first and last source line (1-based), for scroll sync and
-// double-click to source (mdpreview.js).
+// code blocks, quotes, table rows, rules, and elements from HTML blocks)
+// gets `data-line` and `data-end`, its first and last source line
+// (1-based), for scroll sync and double-click to source (mdpreview.js). An
+// HTML element's lines are those of its open and close tags.
 //
 // Links are classified, never followed here: http(s) and mailto get an
 // `href` and open in a new tab; `#heading` links get `data-md-anchor`;
 // relative paths get `data-md-href` (the caller resolves them against the
-// file's folder); any other scheme (`javascript:`, `file:`, ...) renders as
-// inert text. Only web links get an `href`, so a middle-click can never open
-// Nimium itself in a second tab (which would take the window over).
-// Headings get GitHub's ids (lowercase, punctuation dropped, spaces to
-// `-`, `-1`, `-2` for repeats).
+// file's folder); any other scheme (`javascript:`, `file:`, `data:`, ...)
+// renders as inert text. Only web links get an `href`, so a middle-click can
+// never open Nimium itself in a second tab (which would take the window
+// over). Headings get GitHub's anchor names (lowercase, punctuation dropped,
+// spaces to `-`, `-1`, `-2` for repeats) in `data-md-id`.
 //
-// Images: http(s) and `data:image/` sources load as they are; for a
-// relative one `imageSrc(path)` gives the URL (Nimium's `/workspace/`
-// route) or null, and null or a failed load shows the alt text instead.
+// Images (Markdown and `<img>`): http(s) and `data:image/` sources load as
+// they are; for a relative one `imageSrc(path)` gives the URL (Nimium's
+// `/workspace/` route) or null, and null or a failed load shows the alt text
+// instead.
+//
+// Emoji: `:rocket:` -> the emoji, GitHub's names (vendor/gemoji.js, made by
+// tools/gemoji), in every text node but code; details at "emoji
+// shortcodes" below. The map loads on the first render that has a
+// candidate; that render shows the codes, and `onEmojiLoaded` asks for
+// another.
 //
 // Code blocks are colored with the Nim tokenizer (`nimTokens` from
-// nim-mode.js) whatever their language, except text-like ones
-// (PLAIN_LANGS), through `LineStream`, a minimal stand-in for CodeMirror's
-// StringStream. The classes are `md-syn-*` in style.css, which reuse the
-// editor's `--syn-*` colors.
+// nim-mode.js) whatever their language, except text-like ones and diagrams
+// or formulas (PLAIN_LANGS: text, console, mermaid, math, latex, ...),
+// through `LineStream`, a minimal stand-in for CodeMirror's StringStream.
+// The classes are `md-syn-*` in style.css, which reuse the editor's
+// `--syn-*` colors.
 
 import { nimTokens } from "./nim-mode.js";
 
@@ -60,9 +101,39 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const LIST = /^( {0,3})([-+*]|(\d{1,9})([.)]))(?:([ \t]+)(.*)|$)/;
 const SETEXT1 = /^ {0,3}=+[ \t]*$/;
 const SETEXT2 = /^ {0,3}-+[ \t]*$/;
-const COMMENT = /^ {0,3}<!--/;
 const REFDEF = /^ {0,3}\[((?:[^\]\\]|\\.)+)\]:[ \t]*(<[^>\n]*>|\S+)(?:[ \t]+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^)\\]|\\.)*\)))?[ \t]*$/;
 const TABLE_DELIM = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+// Raw HTML, CommonMark's grammar for tags (attributes are checked later,
+// when the element is built).
+const ATTR_SRC = `[ \\t\\n]+[a-zA-Z_:][a-zA-Z0-9_.:-]*(?:[ \\t\\n]*=[ \\t\\n]*(?:[^ \\t\\n"'=<>\`]+|'[^']*'|"[^"]*"))?`;
+const OPEN_TAG_SRC = `<([a-zA-Z][a-zA-Z0-9-]*)((?:${ATTR_SRC})*)[ \\t\\n]*(\\/?)>`;
+const CLOSE_TAG_SRC = `<\\/([a-zA-Z][a-zA-Z0-9-]*)[ \\t\\n]*>`;
+const OPEN_TAG = new RegExp(OPEN_TAG_SRC, "y");
+const CLOSE_TAG = new RegExp(CLOSE_TAG_SRC, "y");
+const ATTR = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:[ \t\n]*=[ \t\n]*(?:([^ \t\n"'=<>`]+)|'([^']*)'|"([^"]*)"))?/g;
+
+// CommonMark's HTML block starts 1-6, each with the line that ends it (null:
+// a blank line), and start 7 (a lone complete tag), which can't interrupt a
+// paragraph.
+const BLOCK_TAGS = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
+const HTML_STARTS = [
+  [/^ {0,3}<(?:script|pre|style|textarea)(?=[ \t>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^ {0,3}<!--/, /-->/],
+  [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<![a-zA-Z]/, />/],
+  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+  [new RegExp(`^ {0,3}<\\/?(?:${BLOCK_TAGS})(?=[ \\t>]|\\/>|$)`, "i"), null],
+];
+const HTML_START7 = new RegExp(`^ {0,3}(?:${OPEN_TAG_SRC}|${CLOSE_TAG_SRC})[ \\t]*$`);
+
+// The HTML block starting at `s`: {end} (a pattern, or null for a blank
+// line), or null when `s` starts none.
+function htmlStart(s, inParagraph) {
+  if (!/^ {0,3}</.test(s)) return null;
+  for (const [start, end] of HTML_STARTS) if (start.test(s)) return { end };
+  return !inParagraph && HTML_START7.test(s) ? { end: null } : null;
+}
 
 const isBlank = (s) => /^[ \t]*$/.test(s);
 const indentOf = (s) => /^ */.exec(s)[0].length;
@@ -106,7 +177,7 @@ function listMatch(s) {
 
 // A line that ends a paragraph (and so is never a lazy continuation line).
 function startsBlock(s) {
-  if (FENCE.test(s) || ATX.test(s) || HR.test(s) || QUOTE.test(s) || COMMENT.test(s)) return true;
+  if (FENCE.test(s) || ATX.test(s) || HR.test(s) || QUOTE.test(s) || htmlStart(s, true)) return true;
   const m = listMatch(s);
   return !!m && m.content.trim() !== "" && (!m.ordered || m.start === 1);
 }
@@ -151,10 +222,17 @@ function parseBlocks(lines, refs) {
       continue;
     }
 
-    if (COMMENT.test(s)) {   // an HTML comment: dropped, to its closing line
+    const hs = htmlStart(s, false);
+    if (hs) {   // raw HTML, to the line holding its end or to a blank line
+      const body = [];
       let j = i;
-      while (j < n && !lines[j].s.includes("-->")) j++;
-      i = j + 1;
+      for (; j < n; j++) {
+        if (!hs.end && isBlank(lines[j].s)) break;
+        body.push(lines[j]);
+        if (hs.end?.test(lines[j].s)) { j++; break; }
+      }
+      out.push({ t: "html", text: body.map((l) => l.s).join("\n"), line: ln, end: body[body.length - 1].n });
+      i = j;
       continue;
     }
 
@@ -328,17 +406,45 @@ const ENTITIES = {
 };
 const ENTITY = /^&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]{1,31}));/;
 
+// A named entity's text, from the list above or else from Chrome's own
+// list (an inert parse of just `&name;`), cached; undefined if unknown.
+const namedCache = new Map();
+function namedEntity(name) {
+  if (Object.hasOwn(ENTITIES, name)) return ENTITIES[name];
+  if (!namedCache.has(name)) {
+    const s = new DOMParser().parseFromString(`<!doctype html><body>&${name};`, "text/html").body.textContent;
+    // A known name gives one or two characters; an unknown one comes back
+    // as it was, or as a legacy prefix plus the rest (`&notit;` -> `¬it;`).
+    namedCache.set(name, [...s].length <= 2 ? s : undefined);
+  }
+  return namedCache.get(name);
+}
+
 // The character an entity at the start of `s` stands for, with its length.
 function entityAt(s) {
   const m = ENTITY.exec(s);
   if (!m) return null;
   let ch;
-  if (m[3]) ch = ENTITIES[m[3]];
+  if (m[3]) ch = namedEntity(m[3]);
   else {
     const cp = m[1] ? parseInt(m[1], 10) : parseInt(m[2], 16);
     ch = cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : "�";
   }
   return ch === undefined ? null : { ch, len: m[0].length };
+}
+
+// Entities only, for text and attribute values in raw HTML.
+function decodeEntities(s) {
+  if (!s.includes("&")) return s;
+  let out = "";
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === "&") {
+      const e = entityAt(s.slice(k));
+      if (e) { out += e.ch; k += e.len - 1; continue; }
+    }
+    out += s[k];
+  }
+  return out;
 }
 
 // Backslash escapes and entities, for link destinations and titles.
@@ -522,13 +628,18 @@ function parseInline(src, ctx) {
     if (c === "<") {
       const rest = src.slice(i);
       let m = /^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/.exec(rest);
-      if (m && !ctx.inLink) { push(makeLink(m[1], "", textOf(m[1]))); i += m[0].length; continue; }
+      if (m && !ctx.inLink) { push(makeAutolink(m[1], m[1])); i += m[0].length; continue; }
       m = /^<([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>/.exec(rest);
-      if (m && !ctx.inLink) { push(makeLink(`mailto:${m[1]}`, "", textOf(m[1]))); i += m[0].length; continue; }
-      m = /^<br\s*\/?>/i.exec(rest);
-      if (m) { push(document.createElement("br")); i += m[0].length; continue; }
+      if (m && !ctx.inLink) { push(makeAutolink(`mailto:${m[1]}`, m[1])); i += m[0].length; continue; }
       m = /^<!--[\s\S]*?-->/.exec(rest);
       if (m) { i += m[0].length; continue; }
+      const tag = tagAt(src, i);
+      if (tag) {
+        if (tag.filtered) buf += tag.src;
+        else { flush(); items.push({ t: "tag", tok: tag }); }
+        i += tag.src.length;
+        continue;
+      }
       buf += c; i++;
       continue;
     }
@@ -559,7 +670,7 @@ function parseInline(src, ctx) {
         (i === 0 || /[\s*_~(]/.test(src[i - 1]))) {
       const url = bareUrlAt(src, i);
       if (url) {
-        push(makeLink(/^www\./i.test(url) ? `http://${url}` : url, "", textOf(url)));
+        push(makeAutolink(/^www\./i.test(url) ? `http://${url}` : url, url));
         i += url.length;
         continue;
       }
@@ -568,14 +679,14 @@ function parseInline(src, ctx) {
     i++;
   }
   flush();
-  processEmphasis(items);
-  return build(items);
+  processEmphasis(items, ctx);
+  return build(items, ctx);
 }
 
 // CommonMark's "process emphasis": pairs each closing delimiter run with the
 // nearest opening one before it (the rule of 3 included) and wraps what lies
 // between in <em>, <strong> or <del>. Runs left over stay as text.
-function processEmphasis(items) {
+function processEmphasis(items, ctx) {
   for (let c = 0; c < items.length; c++) {
     const closer = items[c];
     if (closer.t !== "delim" || !closer.close || closer.count === 0) continue;
@@ -596,7 +707,7 @@ function processEmphasis(items) {
     const op = items[found];
     const use = closer.ch === "~" ? op.count : op.count >= 2 && closer.count >= 2 ? 2 : 1;
     const node = document.createElement(closer.ch === "~" ? "del" : use === 2 ? "strong" : "em");
-    node.append(build(items.slice(found + 1, c)));
+    node.append(build(items.slice(found + 1, c), ctx));
     op.count -= use;
     closer.count -= use;
     items.splice(found + 1, c - found - 1, { t: "node", node });
@@ -607,13 +718,18 @@ function processEmphasis(items) {
   }
 }
 
-function build(items) {
+// Inline items to a DocumentFragment. Raw HTML tags pair up within the
+// items given (a tag left open closes at their end, a stray close is dropped).
+function build(items, ctx) {
   const frag = document.createDocumentFragment();
+  const tree = new HtmlTree(frag, ctx);
   for (const it of items) {
-    if (it.t === "text") frag.append(it.s);
-    else if (it.t === "node") frag.append(it.node);
-    else if (it.count > 0) frag.append(it.ch.repeat(it.count));
+    if (it.t === "text") tree.text(it.s);
+    else if (it.t === "node") tree.add(it.node);
+    else if (it.t === "tag") tree.tag(it.tok, null);
+    else if (it.count > 0) tree.text(it.ch.repeat(it.count));
   }
+  tree.finish();
   return frag;
 }
 
@@ -629,13 +745,13 @@ function linkKind(href) {
   return "local";
 }
 
-function makeLink(href, title, content) {
+// An empty link element for `href`: an <a>, or a span for an inert link.
+function linkElement(href, title) {
   const kind = linkKind(href);
   if (kind === "inert") {
     const span = document.createElement("span");
     span.className = "md-link-inert";
     span.title = href ? `Not opened from the preview: ${href}` : "";
-    span.append(content);
     return span;
   }
   const a = document.createElement("a");
@@ -651,13 +767,28 @@ function makeLink(href, title, content) {
     if (kind === "anchor") a.dataset.mdAnchor = href.slice(1);
     else a.dataset.mdHref = href;
   }
-  a.append(content);
   return a;
 }
 
+function makeLink(href, title, content) {
+  const link = linkElement(href, title);
+  link.append(content);
+  return link;
+}
+
+// An autolink or bare URL: its text is the URL, which keeps `:name:` as is.
+function makeAutolink(href, text) {
+  const link = makeLink(href, "", textOf(text));
+  link.dataset.mdUrl = "";
+  return link;
+}
+
 function makeImage(r, ctx) {
-  const alt = parseInline(r.text, { ...ctx, inLink: true }).textContent;
-  const src = r.href;
+  return imageElement(r.href, parseInline(r.text, { ...ctx, inLink: true }).textContent, r.title, ctx);
+}
+
+// An <img> for `src`, or the alt text when it has no URL or fails to load.
+function imageElement(src, alt, title, ctx) {
   let url = null;
   if (/^https?:/i.test(src) || /^data:image\//i.test(src)) url = src;
   else if (src.startsWith("//")) url = `https:${src}`;
@@ -665,7 +796,7 @@ function makeImage(r, ctx) {
   const placeholder = () => {
     const span = document.createElement("span");
     span.className = "md-img-alt";
-    span.textContent = alt || src;
+    span.textContent = alt || src || "image";
     span.title = `Image: ${src}`;
     return span;
   };
@@ -673,17 +804,233 @@ function makeImage(r, ctx) {
   const img = document.createElement("img");
   img.className = "md-img";
   img.alt = alt;
-  img.title = r.title || alt;
+  img.title = title || alt;
   img.loading = "lazy";
   img.addEventListener("error", () => img.replaceWith(placeholder()), { once: true });
   img.src = url;
   return img;
 }
 
+// --- raw HTML ----------------------------------------------------------------
+// GitHub's way: raw HTML passes through a sanitizer with an allowlist. Here
+// nothing is ever parsed into the page: tags are tokens (CommonMark's tag
+// grammar), and HtmlTree builds an allowed one with createElement, setting
+// allowed attributes one by one after checking their values.
+
+const ALLOWED_TAGS = new Set([
+  "a", "abbr", "b", "bdi", "bdo", "blockquote", "br", "caption", "cite", "code", "col", "colgroup",
+  "dd", "del", "details", "dfn", "div", "dl", "dt", "em", "figcaption", "figure",
+  "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd", "li", "mark", "ol", "p",
+  "pre", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub",
+  "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "tt", "u",
+  "ul", "var", "wbr",
+]);
+// GFM's tag filter: these show as text (`<script>` stays visible, as on GitHub).
+const FILTERED_TAGS = new Set(["title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "script", "plaintext"]);
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"]);
+const PHRASING = new Set([
+  "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "del", "dfn", "em", "i", "img", "ins", "kbd",
+  "mark", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup",
+  "time", "tt", "u", "var", "wbr",
+]);
+// Starting one of these closes an open <p>, as in a browser.
+const CLOSES_P = new Set([
+  "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl",
+  "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+  "header", "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "summary", "table", "ul",
+]);
+const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
+const TABLE_CHILDREN = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+const ALIGN = /^(?:left|right|center|justify|top|middle|bottom)$/i;
+
+// A tag at `src[i]` (which is `<`): {open, name, attrs, src, filtered} or null.
+function tagAt(src, i) {
+  OPEN_TAG.lastIndex = i;
+  let m = OPEN_TAG.exec(src);
+  if (m) return { open: true, name: m[1].toLowerCase(), attrs: m[2], src: m[0], filtered: FILTERED_TAGS.has(m[1].toLowerCase()) };
+  CLOSE_TAG.lastIndex = i;
+  m = CLOSE_TAG.exec(src);
+  if (m) return { open: false, name: m[1].toLowerCase(), attrs: "", src: m[0], filtered: FILTERED_TAGS.has(m[1].toLowerCase()) };
+  return null;
+}
+
+// An HTML block's text to tokens: {t: "text", s} (entities decoded) and
+// {t: "tag", tok, at} (`at`: its offset). Comments, `<?...?>`, `<!...>` and
+// CDATA are dropped.
+function htmlTokens(src) {
+  const out = [];
+  let text = "", i = 0;
+  const flush = () => { if (text) { out.push({ t: "text", s: decodeEntities(text) }); text = ""; } };
+  while (i < src.length) {
+    const lt = src.indexOf("<", i);
+    if (lt < 0) { text += src.slice(i); break; }
+    text += src.slice(i, lt);
+    i = lt;
+    let skip = null;
+    if (src.startsWith("<!--", i)) skip = "-->";
+    else if (src.startsWith("<![CDATA[", i)) skip = "]]>";
+    else if (src.startsWith("<?", i)) skip = "?>";
+    else if (/^<![a-zA-Z]/.test(src.slice(i, i + 3))) skip = ">";
+    if (skip) {
+      const e = src.indexOf(skip, i + 2);
+      i = e < 0 ? src.length : e + skip.length;
+      continue;
+    }
+    const tag = tagAt(src, i);
+    if (tag && !tag.filtered) { flush(); out.push({ t: "tag", tok: tag, at: i }); }
+    else text += tag ? tag.src : "<";
+    i += tag ? tag.src.length : 1;
+  }
+  flush();
+  return out;
+}
+
+// The attributes of a tag: lowercased name -> value (entities decoded); the
+// first of a name wins, as in a browser.
+function attrsOf(s) {
+  const out = new Map();
+  for (const m of s.matchAll(ATTR)) {
+    const name = m[1].toLowerCase();
+    if (!out.has(name)) out.set(name, decodeEntities(m[2] ?? m[3] ?? m[4] ?? ""));
+  }
+  return out;
+}
+
+// Builds HTML tags, text and ready-made nodes into `root`, keeping a stack
+// of the open elements: a close tag closes the nearest open element of its
+// name (and any inside it); a stray one is dropped; whatever is still open at
+// `finish()` closes there. A few of a browser's implied closes are kept
+// (`<li>`, `<dt>`/`<dd>`, table rows and cells, blocks closing a `<p>`), and
+// stray content in a table is put before it. Disallowed tags are dropped and
+// their content stays. Elements from HTML blocks (`tag(tok, true)`) get
+// `data-line` / `data-end`: the source line of their open tag, and the line
+// the tree was at when they closed (`line`, set by renderBlocks: the line of
+// the tag being built, or the end of the Markdown block just added).
+class HtmlTree {
+  constructor(root, ctx) {
+    this.ctx = ctx;
+    this.stack = [{ el: root, name: "" }];
+    this.line = 0;
+  }
+
+  get top() { return this.stack[this.stack.length - 1]; }
+  has(name) { return this.stack.some((r) => r.name === name); }
+
+  add(node) {
+    const top = this.top;
+    if (TABLE_PARTS.has(top.name) && !(node.nodeType === 1 && TABLE_CHILDREN.has(node.localName))) {
+      if (node.nodeType === 3 && !node.data.trim()) return;
+      const table = this.stack.findLast((r) => r.name === "table");
+      if (table?.el.parentNode) { table.el.before(node); return; }
+    }
+    top.el.append(node);
+  }
+
+  text(s) {
+    if (!s) return;
+    if (this.top.name === "pre" && !this.top.el.firstChild && s[0] === "\n") s = s.slice(1);
+    if (s) this.add(document.createTextNode(s));
+  }
+
+  // A Markdown block (from renderBlock): it closes an open <p>.
+  block(node) {
+    this.closeTo(["p"], (n) => !PHRASING.has(n));
+    this.add(node);
+  }
+
+  tag(tok, fromBlock) {
+    if (tok.open) this.open(tok, fromBlock);
+    else this.close(tok.name);
+  }
+
+  // Pops to (and including) the nearest open element named in `names`,
+  // unless an element for which `stop(name)` holds comes first.
+  closeTo(names, stop) {
+    for (let k = this.stack.length - 1; k > 0; k--) {
+      const n = this.stack[k].name;
+      if (names.includes(n)) { while (this.stack.length > k) this.pop(); return; }
+      if (stop(n)) return;
+    }
+  }
+
+  open(tok, fromBlock) {
+    const name = tok.name;
+    if (CLOSES_P.has(name)) this.closeTo(["p"], (n) => !PHRASING.has(n));
+    if (name === "li") this.closeTo(["li"], (n) => ["ul", "ol", "table", "td", "th", "details", "blockquote"].includes(n));
+    else if (name === "dt" || name === "dd") this.closeTo(["dt", "dd"], (n) => ["dl", "table", "td", "th"].includes(n));
+    else if (name === "tr") this.closeTo(["tr"], (n) => ["table", "thead", "tbody", "tfoot"].includes(n));
+    else if (name === "td" || name === "th") this.closeTo(["td", "th"], (n) => ["tr", "table"].includes(n));
+    else if (["thead", "tbody", "tfoot"].includes(name)) this.closeTo(["thead", "tbody", "tfoot"], (n) => n === "table");
+    else if (/^h[1-6]$/.test(name) && /^h[1-6]$/.test(this.top.name)) this.pop();
+    if (!ALLOWED_TAGS.has(name)) return;
+    if (name === "a" && (this.ctx.inLink || this.has("a"))) return;   // no links in links
+    const el = this.element(name, attrsOf(tok.attrs));
+    if (fromBlock && name !== "br" && name !== "wbr") {
+      el.dataset.line = this.line;
+      el.dataset.end = this.line;
+    }
+    this.add(el);
+    if (!VOID_TAGS.has(name)) this.stack.push({ el, name, fromBlock });
+  }
+
+  close(name) {
+    if (name === "a" && this.ctx.inLink) return;
+    this.closeTo([name], () => false);
+  }
+
+  pop() {
+    const r = this.stack.pop();
+    if (r.fromBlock) r.el.dataset.end = Math.max(+r.el.dataset.line, this.line);
+    if (/^h[1-6]$/.test(r.name) && !r.el.dataset.mdId) r.el.dataset.mdId = slugOf(r.el.textContent, this.ctx);
+  }
+
+  finish() {
+    while (this.stack.length > 1) this.pop();
+  }
+
+  // An allowed element with its allowed attributes.
+  element(name, attrs) {
+    const get = (k) => attrs.get(k);
+    let el;
+    if (name === "a") el = attrs.has("href") ? linkElement(get("href").trim(), get("title")) : document.createElement("span");
+    else if (name === "img") el = imageElement(get("src")?.trim() ?? "", get("alt") ?? "", get("title"), this.ctx);
+    else {
+      el = document.createElement(name);
+      if (name === "pre") el.className = "md-pre";
+      else if (name === "code" && !this.has("pre")) el.className = "md-code";
+      if (get("title") !== undefined) el.title = get("title");
+    }
+    const id = get("id") ?? (name === "a" ? get("name") : undefined);
+    if (id) el.dataset.mdId = id.slice(0, 200);   // never an id: it could clash with the page's
+    const set = (k, ok) => { const v = get(k); if (v !== undefined && ok.test(v)) el.setAttribute(k, v); };
+    set("align", ALIGN);
+    set("dir", /^(?:ltr|rtl|auto)$/i);
+    set("lang", /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/);
+    if (el.localName === "img" || ["table", "td", "th", "col"].includes(name)) {
+      set("width", /^\d{1,5}%?$/);
+      set("height", /^\d{1,5}%?$/);
+    }
+    if (name === "td" || name === "th") { set("colspan", /^\d{1,3}$/); set("rowspan", /^\d{1,3}$/); }
+    if (name === "col" || name === "colgroup") set("span", /^\d{1,3}$/);
+    if (name === "ol") {
+      set("start", /^-?\d{1,9}$/);
+      set("type", /^[1aAiI]$/);
+      if (attrs.has("reversed")) el.setAttribute("reversed", "");
+    }
+    if (name === "li") set("value", /^-?\d{1,9}$/);
+    if (name === "details" && attrs.has("open")) el.open = true;
+    return el;
+  }
+}
+
 // --- code coloring -----------------------------------------------------------
 
 // Languages shown without color: output and plain text.
-const PLAIN_LANGS = new Set(["text", "txt", "plain", "plaintext", "console", "output", "log", "none"]);
+// Diagrams and formulas too: they aren't drawn (yet), and Nim colors would be noise.
+const PLAIN_LANGS = new Set([
+  "text", "txt", "plain", "plaintext", "console", "output", "log", "none",
+  "mermaid", "math", "latex", "tex", "katex",
+]);
 
 const SYN = {
   keyword: "kw", controlKeyword: "kw", definitionKeyword: "kw", moduleKeyword: "kw",
@@ -779,8 +1126,28 @@ function mark(node, block) {
   return node;
 }
 
+// A container's blocks. HTML blocks share one HtmlTree, so a tag opened in
+// one block holds the blocks after it until its close tag (GitHub's
+// `<details>` / `<div align>` around Markdown, with blank lines between).
 function renderBlocks(blocks, parent, ctx) {
-  for (const b of blocks) parent.append(renderBlock(b, ctx));
+  const tree = new HtmlTree(parent, ctx);
+  for (const b of blocks) {
+    if (b.t === "html") {
+      let line = b.line, from = 0;
+      for (const tok of htmlTokens(b.text)) {
+        if (tok.t === "text") { tree.text(tok.s); continue; }
+        for (let k = b.text.indexOf("\n", from); k >= 0 && k < tok.at; k = b.text.indexOf("\n", k + 1)) line++;
+        from = tok.at;
+        tree.line = line;
+        tree.tag(tok.tok, true);
+      }
+      tree.line = b.end;
+    } else {
+      tree.line = b.end;
+      tree.block(renderBlock(b, ctx));
+    }
+  }
+  tree.finish();
 }
 
 function renderBlock(b, ctx) {
@@ -794,7 +1161,7 @@ function renderBlock(b, ctx) {
     case "h": {
       const h = mark(el(`h${b.level}`), b);
       h.append(parseInline(b.text, ctx));
-      h.id = slugOf(h.textContent, ctx);
+      h.dataset.mdId = slugOf(h.textContent, ctx);   // not an id, which could clash with the page's
       return h;
     }
     case "hr": return mark(el("hr"), b);
@@ -860,12 +1227,57 @@ function renderBlock(b, ctx) {
   return document.createTextNode("");
 }
 
-export function renderMarkdown(text, { imageSrc } = {}) {
+// --- emoji shortcodes --------------------------------------------------------
+// GitHub's `:name:` codes, from vendor/gemoji.js, which loads only when a
+// render first finds a candidate. Only known names change, and the first
+// colon may not follow a letter or digit (as on GitHub: `a:b:c` and
+// `10:30:00` stay). Never in code spans, code blocks, or URLs shown as link
+// text (`data-md-url`); link targets and attributes are never text nodes.
+
+const EMOJI_CODE = /(?<![\p{L}\p{N}]):([a-z0-9_+-]+):/gu;
+let emojiMap = null;       // name -> emoji, once loaded
+let emojiLoad = null;      // the import, while and after it runs
+
+function loadEmoji() {
+  emojiLoad ??= import("./vendor/gemoji.js")
+    .then((m) => { emojiMap = m.default; })
+    .catch((e) => { console.warn("Emoji shortcodes not loaded:", e); emojiMap = {}; });
+  return emojiLoad;
+}
+
+// Replaces known codes in `root`'s text. Before the map has loaded, a
+// candidate starts loading it, and `onLoad` is called when it is ready.
+function replaceEmoji(root, onLoad) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.data.includes(":")) continue;
+    EMOJI_CODE.lastIndex = 0;
+    if (!EMOJI_CODE.test(node.data)) continue;
+    if (node.parentElement?.closest("code, pre, [data-md-url]")) continue;
+    nodes.push(node);
+  }
+  if (!nodes.length) return;
+  if (!emojiMap) {
+    loadEmoji().then(() => onLoad?.());
+    return;
+  }
+  for (const node of nodes) {
+    const text = node.data.replace(EMOJI_CODE, (code, name) => (Object.hasOwn(emojiMap, name) ? emojiMap[name] : code));
+    if (text !== node.data) node.data = text;
+  }
+}
+
+// `imageSrc(path)`: the URL for a relative image, or null. `onEmojiLoaded()`:
+// called when the emoji map has loaded, if this render found a `:name:`
+// before it had (render again then).
+export function renderMarkdown(text, { imageSrc, onEmojiLoaded } = {}) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n").map((s, k) => ({ s: expandIndent(s), n: k + 1 }));
   const refs = new Map();
   const blocks = parseBlocks(lines, refs);
   const ctx = { refs, imageSrc, inLink: false, slugs: new Map() };
   const frag = document.createDocumentFragment();
   renderBlocks(blocks, frag, ctx);
+  replaceEmoji(frag, onEmojiLoaded);
   return frag;
 }

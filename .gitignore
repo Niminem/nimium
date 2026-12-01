@@ -8,6 +8,8 @@ spikes/claude-headless/logs/
 /nimium
 
 # tests/: only the .nim sources (test binaries have no extension on Linux
-# and macOS). Add a `!` line for any other file type kept here.
+# and macOS), and tests/manual/ (files for checks by hand). Add a `!` line
+# for any other file type kept here.
 tests/*
 !tests/*.nim
+!tests/manual/

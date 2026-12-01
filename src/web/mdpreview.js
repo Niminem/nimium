@@ -12,17 +12,20 @@
 // It renders from the tab's own text, unsaved changes included. While it
 // shows, the text changes only from outside (Claude's edits, the disk
 // check, a reload), and editor.js calls `refresh()`, which renders again
-// after REFRESH_MS, keeping the scroll position.
+// after REFRESH_MS, keeping the scroll position. So does the emoji map
+// arriving (markdown.js loads it on the first `:name:` it meets).
 //
 // Links (classified by markdown.js): web links open in a new browser tab
-// by themselves; `#heading` scrolls the preview; a relative path is
+// by themselves; `#heading` scrolls the preview (to a heading or an HTML
+// `id` / `<a name>`, all in `data-md-id`); a relative path is
 // resolved against the file's folder (a leading `/` against the
 // workspace), and then a folder is shown in the file tree, a file opens in
 // the editor (`#L12` at that line; another Markdown file opens in its
 // preview, at `#heading` if given), and anything else is reported in a
 // notice. Files outside the workspace (stdlib, dropped from the OS) have no
 // folder in the workspace, so their relative links and images don't
-// resolve. Images come from Nimium's `GET /workspace/<path>` route.
+// resolve. Images come from Nimium's `GET /workspace/<path>` route, asked
+// only for the image types it serves.
 //
 // Scroll sync, as asked for (2026-11-30): going to the preview puts the
 // block holding the cursor at the height the cursor had in the editor
@@ -31,7 +34,8 @@
 // Double-clicking in the preview goes to the source at that block's line,
 // with the double-clicked word selected when it is found in the block's
 // lines (`onDoubleClick`). Blocks carry `data-line` / `data-end` (their
-// source lines) for all of this.
+// source lines) for all of this; blocks hidden in a closed <details> are
+// skipped.
 //
 // Mod+F with the focus in the preview opens its own find bar (textfind.js,
 // highlights `md-find` / `md-find-current`), at the top of the preview. It
@@ -100,9 +104,12 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     return normalize(path.startsWith("/") ? path : `${source.dir}/${path}`);
   }
 
+  // Only names the route serves (`ImageTypes` in files.nim), so a
+  // non-image (`<img src=x>`) shows its alt text without asking the server.
   function imageSrc(src) {
     const rel = resolve(decode(src.replace(/[?#].*$/, "")));
-    return rel ? `/workspace/${rel.split("/").map(encodeURIComponent).join("/")}` : null;
+    if (!rel || !/\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(rel)) return null;
+    return `/workspace/${rel.split("/").map(encodeURIComponent).join("/")}`;
   }
 
   function render() {
@@ -110,7 +117,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     timer = 0;
     if (!source) return;
     const top = host.scrollTop;
-    body.replaceChildren(renderMarkdown(source.text(), { imageSrc }));
+    body.replaceChildren(renderMarkdown(source.text(), { imageSrc, onEmojiLoaded: refresh }));
     setScroll(top);
   }
 
@@ -121,17 +128,23 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     ourTop = host.scrollTop;
   }
 
+  function refresh() {
+    if (source && !timer) timer = setTimeout(render, REFRESH_MS);
+  }
+
   host.addEventListener("scroll", () => {
     if (ourTop !== null && Math.abs(host.scrollTop - ourTop) <= 1) return;
     ourTop = null;
     userScrolled = true;
   });
 
-  // The deepest block holding `line`, else the last one before it.
+  // The deepest block holding `line`, else the last one before it. Blocks
+  // with no box (inside a closed <details>) don't count.
   function blockFor(line) {
     let best = null, before = null;
     for (const el of body.querySelectorAll("[data-line]")) {
       const start = +el.dataset.line, end = +el.dataset.end;
+      if (start > line || !el.getClientRects().length) continue;
       if (start <= line && line <= end) best = el;   // later ones are deeper
       else if (start <= line) before = el;
     }
@@ -164,10 +177,13 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     return start + Math.floor((end - start + 1) * (top - r.top) / Math.max(1, r.height));
   }
 
+  // Headings and HTML `id` / `name` targets carry `data-md-id` (never an
+  // `id`, which could clash with the page's). GitHub's `user-content-` prefix
+  // is accepted too.
   function scrollToAnchor(anchor) {
-    const id = decode(anchor);
-    const el = body.querySelector(`[id="${CSS.escape(id)}"]`) ??
-      body.querySelector(`[id="${CSS.escape(id.toLowerCase())}"]`);
+    const id = decode(anchor).replace(/^user-content-/, "");
+    const el = body.querySelector(`[data-md-id="${CSS.escape(id)}"]`) ??
+      body.querySelector(`[data-md-id="${CSS.escape(id.toLowerCase())}"]`);
     if (!el) { notice(`No heading #${id} in this file.`); return; }
     const at = el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
     host.scrollTop = Math.max(0, at - 8);
@@ -242,9 +258,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
       finder.close(false);
       body.replaceChildren();
     },
-    refresh() {
-      if (source && !timer) timer = setTimeout(render, REFRESH_MS);
-    },
+    refresh,
     get scrollTop() { return host.scrollTop; },
     get userScrolled() { return userScrolled; },
     scrollToLine(line, y) { scrollToLine(line, y); userScrolled = false; },

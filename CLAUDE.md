@@ -34,7 +34,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): one `TextFinder` bar per chat pane |
 | `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
-| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs; code blocks colored with nim-mode's tokenizer; `data-line` on every block |
+| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored with nim-mode's tokenizer; `data-line` on every block |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync, double-click to source, its own find bar |
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
@@ -44,9 +44,11 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting (and the bare tokenizer, `nimTokens`, for markdown.js) |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle; rebuild via `tools/codemirror/README.md` |
+| `src/web/vendor/gemoji.js` | GitHub's emoji shortcodes (name to emoji, from github/gemoji, MIT), loaded by markdown.js only when needed; remake via `tools/gemoji/README.md` |
 | `CHECKS.md` | Manual checks still to run on Windows, macOS and Linux, and when each OS last passed |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
+| `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
@@ -252,9 +254,16 @@ nim r tests/tfiles.nim                    # one file
   Markdown tabs only. Tabs open on the source. The preview renders the
   tab's text, unsaved changes included, and follows changes on disk.
   Our own renderer (`markdown.js`, DOM nodes, never innerHTML), not a
-  vendored one; raw HTML shows as text (only `<br>`; HTML comments are
-  dropped). Every code block gets Nim colors, except `text` / `console` /
-  `output` and the like. Relative links open workspace files in the editor
+  vendored one. **Raw HTML as on GitHub** (decided 2026-11-30): an
+  allowlist like GitHub's sanitizer (`details`, `div align`, `img`, `kbd`,
+  `sub`, tables, ...; `href` and `src` go through the link and image
+  rules), built with `createElement`, never parsed into the page; open tags
+  hold the Markdown blocks after them (`<details>` around Markdown);
+  `<script>`, `<style>` and the like show as text (GFM's tag filter), other
+  tags vanish and keep their text. `:emoji:` shortcodes with GitHub's names
+  (gemoji), never in code. Every code block gets Nim colors, except `text` /
+  `console` / `output`, diagrams and formulas (`mermaid`, `math`, `latex`)
+  and the like. Relative links open workspace files in the editor
   (`#L12` at the line, other Markdown files in their preview) and reveal
   folders in the tree; web links open in a new tab; other schemes stay
   inert. Workspace images come from `GET /workspace/<path>` (image types
@@ -427,9 +436,13 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   only shows a warning when the transcript changed in the last 10 minutes.
   `--fork-session` would avoid this, but Nimium would then need to adopt the
   new session id from the `init` event.
-- The Markdown renderer leaves out raw HTML, footnotes, math, Mermaid and
-  `:emoji:`, and follows lazy continuation lines and rare emphasis cases
-  only roughly (see `markdown.js`). Claude's chat replies are still plain
+- The Markdown renderer leaves out footnotes and math formulas (shown as
+  text), and follows lazy continuation lines and rare emphasis cases only
+  roughly (see `markdown.js`). Mermaid diagrams show as code; drawing them
+  is next (a sandboxed iframe, shown as an image). Raw HTML nests by a tag
+  stack with a few of a browser's implied closes, so odd HTML (misnested
+  inline tags across emphasis, `</div>` closing past a table) can come out
+  differently from GitHub. Claude's chat replies are still plain
   text; `markdown.js` could render them. Relative links and images don't
   resolve in files outside the workspace.
 - Chat history has no way to hide or delete entries. After switching chats,
