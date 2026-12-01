@@ -242,6 +242,13 @@ nim r tests/tfiles.nim                    # one file
   Ctrl+Space on every platform (macOS takes Cmd+Space for Spotlight) and
   Ctrl+G, go to line in text tabs and the viewer (decided 2026-11-30, as in
   VS Code; Cmd+G stays next match on macOS, Mod+Alt+G works too).
+- **Select all** (decided 2026-11-30): Mod+A never selects the whole page.
+  In the editor area (the text, the tab bar, the preview; editor.js) it
+  selects the active file: its text in a source tab, the rendered document
+  in a Markdown preview, nothing in image tabs and SVG previews, and
+  nothing in the viewer for files over 50 MB, with a notice (it only holds
+  the lines on screen). In a chat (its tab, its messages; app.js) it
+  selects that chat's messages. Inputs keep their own.
 - **Folding the side panels** (decided 2026-11-28): the file tree and the
   chat fold away for the editor. A gold tab on each one's editor side
   (staying at the window edge while folded), literal Ctrl+H (tree) and

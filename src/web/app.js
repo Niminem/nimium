@@ -1402,6 +1402,21 @@ window.nimiumChat = {
   },
 };
 
+// Mod+A with the focus in the active chat (its tab, its messages, the
+// pane) selects that chat's messages only, never the page with the editor
+// and the tree (decided 2026-11-30). The message box and the model picker
+// keep their own.
+window.addEventListener("keydown", (e) => {
+  const mod = /mac|iphone|ipad/i.test(PLATFORM) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== "a" || e.defaultPrevented) return;
+  const c = chats.get(activeId);
+  const focus = document.activeElement;
+  if (!c || !focus || !(c.pane.contains(focus) || c.tab.contains(focus))) return;
+  if (focus.matches("input, textarea, select")) return;
+  e.preventDefault();
+  window.getSelection().selectAllChildren(c.log);
+});
+
 (async () => {
   workspace = await neel.workspaceRoot();
   $("#workspace").textContent = workspace;

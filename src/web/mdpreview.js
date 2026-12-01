@@ -53,7 +53,8 @@
 // in the find bar's reach.
 //
 // A copy from the preview is cleaned for Google Docs and Gmail by
-// richcopy.js (`data-rich-copy` on the scrolling host).
+// richcopy.js (`data-rich-copy` on the scrolling host). Mod+A selects the
+// rendered document only (`selectAll`, called by editor.js).
 
 import { renderMarkdown } from "./markdown.js";
 import { TextFinder, isMod } from "./textfind.js";
@@ -300,5 +301,10 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     scrollToAnchor,
     topLine,
     focus() { host.focus({ preventScroll: true }); },
+    // Mod+A (editor.js): the rendered document, not the page around it.
+    selectAll() {
+      host.focus({ preventScroll: true });
+      window.getSelection().selectAllChildren(body);
+    },
   };
 }

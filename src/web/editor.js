@@ -1288,6 +1288,35 @@ window.addEventListener("keydown", (e) => {
   setPreview(active, !active.preview);
 }, true);
 
+// Mod+A with the focus in the editor area (or nowhere) selects the active
+// file only, never the page with the tree and the chat (decided
+// 2026-11-30): its text in a source tab (CodeMirror's own select all, also
+// when the focus is on the tab bar), the rendered document in a Markdown
+// preview. Image tabs and SVG previews select nothing. The viewer for files
+// over 50 MB only holds the lines on screen, so it selects nothing and says
+// why. Inputs (find bars, a rename box) keep their own select all.
+window.addEventListener("keydown", (e) => {
+  const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== "a") return;
+  const focus = document.activeElement;
+  if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
+  if (focus?.matches?.("input, textarea, select")) return;
+  if (active && !active.image && !active.big && !active.preview && focus?.closest?.(".cm-content")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!active || active.image) return;
+  if (active.big) {
+    notice(`${baseName(active.label)} is over 50 MB: select all isn't available, as the viewer only holds the lines on screen.`);
+    return;
+  }
+  if (active.preview) {
+    if (isMarkdown(active.path)) preview.selectAll();
+    return;
+  }
+  view.focus();
+  view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+}, true);
+
 // A workspace file a preview link points to: at `line`, or (another
 // Markdown file) in its own preview, at `anchor`.
 async function openFromPreview(rel, { line = null, anchor = null } = {}) {

@@ -295,6 +295,13 @@ copy button; partial selections inside code and bold keep them; raw HTML
 blocks, `<kbd>`); Notepad gets the words as shown, no Markdown marks; the
 editor's source view and a code block's copy button copy as before.
 
+Select all on 2026-11-30, in the Claude desktop browser pane and then by
+hand in Chrome: Ctrl+A after a click on a source tab's text and on the
+editor's tab bar selects the file only; in a Markdown preview the rendered
+document only; in an image tab nothing; in a 53 MB file nothing, with the
+notice; after a click on a chat's messages that chat's messages only; the
+chat's message box keeps its own select all.
+
 ## macOS
 
 ### To check
@@ -319,6 +326,13 @@ editor's source view and a code block's copy button copy as before.
   backgrounds, code in Courier New on light gray, table borders, both
   images show; a paste into TextEdit (plain text) gives the words as
   shown, no Markdown marks.
+- Select all in Chrome (passed on Windows on 2026-11-30): Cmd+A after a
+  click on a source tab's text and on the editor's tab bar selects the
+  file only (Cmd+C, paste: the whole file); in a Markdown preview the rendered document only (and Cmd+C
+  pastes it clean into Google Docs); in an image tab nothing; in a file
+  over 50 MB nothing, with a notice; after a click on a chat's messages
+  that chat's messages only, never the tree or the editor; in the chat's
+  message box and the editor's find bar their own text.
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
 - Drag and drop in the tree in Chrome, and Cmd+Z in the tree undoing a
   move (not Chrome's or the editor's undo).
@@ -419,7 +433,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   trash isn't built for Linux yet (see `CLAUDE.md`, Open ends).
 - Ctrl+Alt+H folds the chat and isn't taken by the desktop (some Linux
   desktops bind Ctrl+Alt+letter keys). Alt+Z toggles word wrap.
-- Copy into Google Docs and Gmail: see macOS (Ctrl+C).
+- Copy into Google Docs and Gmail, and select all: see macOS (Ctrl+C, Ctrl+A).
 - Copies from Nautilus / Dolphin into the tree, and "Open Containing
   Folder" (D-Bus `FileManager1.ShowItems`, else `xdg-open` on the folder).
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes
