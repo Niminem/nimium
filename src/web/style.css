@@ -638,7 +638,64 @@ button.icon svg {
   padding: 6px 10px;
 }
 .msg.assistant { padding: 0 2px; }
-.msg.assistant.streaming::after { content: "▍"; color: var(--accent); }
+.msg.assistant.streaming:not(.md-body)::after,
+.msg.streaming.md-body > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+.msg.streaming.md-body > :last-child:is(ul, ol) > li:last-child > p:last-child::after {
+  content: "▍";
+  color: var(--accent);
+}
+
+/* Claude's replies as Markdown (app.js): the preview's .md-body, scaled
+   for the sidebar. Wide tables and code scroll sideways. */
+.msg.md-body {
+  max-width: none;
+  margin: 0;
+  padding: 0 2px;
+  font-size: inherit;
+  line-height: 1.55;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.msg.md-body > :first-child { margin-top: 0; }
+.msg.md-body > :last-child { margin-bottom: 0; }
+.msg.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 0.4em; }
+.msg.md-body h1 { font-size: 1.3em; padding-bottom: 0.2em; }
+.msg.md-body h2 { font-size: 1.15em; padding-bottom: 0.2em; }
+.msg.md-body h3 { font-size: 1.05em; }
+.msg.md-body :is(p, ul, ol, blockquote, .md-pre, .md-table-wrap, .chat-code, details, dl, figure,
+  .md-diagram, .md-diagram-failed) { margin-bottom: 0.7em; }
+.msg.md-body .md-tight > li > p { margin: 0; }
+.msg.md-body :is(ul, ol) { padding-left: 1.5em; }
+.msg.md-body hr { margin: 1em 0; }
+.msg.md-body .md-pre { padding: 8px 10px; font-size: 12px; }
+.msg.md-body :is(th, td) { padding: 4px 8px; }
+.msg.md-body .md-img-link {
+  padding: 1px 6px;
+  font-size: 0.9em;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+.chat-code { position: relative; }
+.chat-code > .md-pre { margin: 0; }
+.chat-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  padding: 4px;
+  color: var(--muted);
+  background: var(--bg-raised);
+  border-radius: 4px;
+  opacity: 0;
+  user-select: none;
+}
+.chat-code:hover > .chat-copy, .chat-copy:focus-visible, .chat-copy.copied { opacity: 1; }
+.chat-copy:hover { color: var(--text); }
+.chat-copy.copied { color: var(--ok); }
+@media (hover: none) { .chat-copy { opacity: 1; } }
+.chat-copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+.chat-copy .icon-done, .chat-copy.copied .icon-copy { display: none; }
+.chat-copy.copied .icon-done { display: block; }
 
 .note { font-size: 12px; color: var(--muted); text-align: center; }
 .note.error { color: var(--error); }

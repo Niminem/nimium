@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering, approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -34,9 +34,9 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): one `TextFinder` bar per chat pane |
 | `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
-| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored with nim-mode's tokenizer; `data-line` on every block |
+| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored with nim-mode's tokenizer; `data-line` on every block; options for the chat (`webImages: false`, `localLink`) |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync (kept while diagrams arrive), double-click to source, its own find bar |
-| `src/web/diagrams.js` | Mermaid diagrams for marked code blocks (`DiagramSet`): drawn in one sandboxed iframe (opaque origin, CSP `default-src 'none'`, Mermaid's text posted in by the page), shown as SVG images, cached by source; knows nothing of the editor |
+| `src/web/diagrams.js` | Mermaid diagrams for marked code blocks (`DiagramSet`): drawn in one sandboxed iframe (opaque origin, CSP `default-src 'none'`, Mermaid's text posted in by the page), shown as SVG images, cached by source; knows nothing of the editor or the chat (the preview and each chat have their own set) |
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
@@ -145,7 +145,11 @@ nim r tests/tfiles.nim                    # one file
   `window.nimiumEditor.openFile(rel, {focus, preview})` and `refreshTree()`
   (`openFile`, `reveal` and `openExternal` open in the preview tab unless
   passed `preview: false`), plus DOM events
-  `nimium:file-changed` {path} and `nimium:turn-ended`. `problems.js` listens
+  `nimium:file-changed` {path} and `nimium:turn-ended`. Links in Claude's
+  replies use `nimiumEditor.reveal` / `openFile`, `showFolder(rel)` (a
+  folder, in the tree) and `notice`; app.js is a classic script and
+  imports `markdown.js` and `diagrams.js` itself (`import()`), never
+  editor.js or mdpreview.js. `problems.js` listens
   to those and to the editor's `nimium:file-saved` {path},
   `nimium:path-moved` {from, to, isDir} and `nimium:path-deleted` {path}, and uses
   `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
@@ -288,6 +292,32 @@ nim r tests/tfiles.nim                    # one file
   the preview's top only if it was scrolled; double-click goes to the
   source at that word. Mod+F in the preview is its own find bar, like the
   chat's.
+
+- **Chat replies as Markdown** (decided 2026-11-30): Claude's text replies
+  in the chat go through `markdown.js`, like the preview (raw HTML through
+  the same allowlist, emoji, Nim colors); user messages, tool cards, tool
+  output, thinking and notes stay plain text (tool cards and thinking to
+  be discussed later). **Live while streaming**: the reply is drawn again
+  from its whole text at most every 100 ms (longer for long replies), and
+  once more when its block ends; an open code fence runs to the end; the
+  log keeps today's scrolling. **Mermaid drawn once the reply ends** (a
+  half-written diagram is an error), as code until then, by one
+  DiagramSet per chat; a drawing that arrives keeps the log at its bottom
+  if it was there, else the reader's place. **No web images in the chat**
+  (an injected prompt could make Claude write an image URL that carries
+  data out, and showing it would send it): http(s) images, Markdown or
+  `<img>`, show as a link with their alt text, nothing is requested;
+  workspace images (relative to the workspace root, or absolute inside
+  it) load through `GET /workspace/<path>`, `data:image/` too. The
+  preview keeps loading web images. **File links open in the editor**:
+  relative to the workspace root or absolute inside it, in the preview
+  tab, at the line for `:12`, `:12:3`, `:12-30` and `#L12`; a folder shows
+  in the tree; web links open in a new tab; other schemes stay inert.
+  **A copy button on code blocks** (not on Mermaid blocks), icon-only
+  with an `aria-label`, so neither the find bar nor a selection of the
+  message picks it up; it shows on hover. Measured 2026-11-30 (Windows
+  11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
+  stay; no tail-only rendering.
 
 - **Image viewer** (decided 2026-11-30, modeled on VS Code): png, jpg,
   gif, webp, avif, bmp and ico open in a read-only image tab (no text, no
@@ -457,8 +487,7 @@ passed, is in [CHECKS.md](CHECKS.md), not here.
   roughly (see `markdown.js`). Raw HTML nests by a tag
   stack with a few of a browser's implied closes, so odd HTML (misnested
   inline tags across emphasis, `</div>` closing past a table) can come out
-  differently from GitHub. Claude's chat replies are still plain
-  text; `markdown.js` could render them. Relative links and images don't
+  differently from GitHub. Relative links and images don't
   resolve in files outside the workspace.
 - Chat history has no way to hide or delete entries. After switching chats,
   answered approvals lose their "Allowed." mark and notes from before the

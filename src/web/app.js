@@ -7,7 +7,16 @@
 //
 // Nim pushes claude's stream-json events in batches through `claudeEvents`
 // (see src/nimium/claude.nim and spikes/claude-headless/FINDINGS.md). All
-// model output goes into the DOM through textContent, never innerHTML.
+// model output goes into the DOM through textContent or markdown.js's DOM
+// nodes, never innerHTML.
+//
+// Claude's replies are Markdown (see "replies as Markdown"): markdown.js
+// draws each text block, while it streams too (`streamText`, drawn again at
+// most every STREAM_RENDER_MS, and once more at its end); Mermaid diagrams
+// are drawn by the chat's DiagramSet (diagrams.js) once the block is
+// complete. Web images are never loaded, file links open in the editor,
+// code blocks get a copy button. User messages, tool cards and notes stay
+// plain text.
 //
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
@@ -101,6 +110,169 @@ function relPath(p) {
   return insideRel(p) ?? p;
 }
 
+// --- replies as Markdown ---------------------------------------------------------
+// markdown.js and diagrams.js are ES modules; this classic script imports
+// them, and the chats are restored once they have loaded. Without them
+// (a failed load) replies stay plain text.
+//
+// A text block of a reply is one `.msg.assistant.md-body` drawn by
+// `renderReply`. While it streams it is drawn again from `streamText`, at
+// most every STREAM_RENDER_MS (or four times as long as the last drawing
+// took, for very long replies); an open code fence runs to the end. Its
+// Mermaid blocks stay code until the block is complete (a half-written
+// diagram is an error), then the chat's DiagramSet draws every Mermaid
+// block in the log (`drawDiagrams`, also after a transcript is shown); a
+// drawing that arrives keeps the log at its bottom if it was there, else
+// keeps the reader's place (`keepPlace`).
+//
+// Safety: no web image is ever requested (`webImages: false`): an injected
+// prompt could make Claude write an image URL that carries data out, and
+// showing it would send it. Such images are links with their alt text.
+// Workspace images (a relative path, or an absolute one inside the
+// workspace) come from `GET /workspace/<path>`; `data:image/` loads too.
+//
+// Links: web links open in a new tab (markdown.js gives them an `href`).
+// A path (relative to the workspace root, or absolute inside it) opens in
+// the editor's preview tab, at the line of `:12`, `:12:3`, `:12-30` or
+// `#L12`; a folder shows in the file tree (`nimiumEditor.showFolder`);
+// `#heading` scrolls to a heading in the same message; other schemes stay
+// inert. Code blocks get an icon-only copy button (`.chat-copy`, no text,
+// so neither the find bar nor a text selection picks it up).
+
+let md = null;   // {render, DiagramSet} once loaded
+const mdReady = Promise.all([import("./markdown.js"), import("./diagrams.js")])
+  .then(([m, d]) => { md = { render: m.renderMarkdown, DiagramSet: d.DiagramSet }; })
+  .catch((e) => console.warn("Chat replies stay plain text: Markdown not loaded:", e));
+
+const STREAM_RENDER_MS = 100;
+
+function decodePath(s) {
+  try { return decodeURIComponent(s); } catch (_) { return s; }
+}
+
+// `a/b/../c` -> `a/c`; null when `..` climbs out of the workspace.
+function normalizePath(path) {
+  const out = [];
+  for (const part of path.split(/[\\/]/)) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") { if (!out.length) return null; out.pop(); } else out.push(part);
+  }
+  return out.join("/");
+}
+
+const isAbsolutePath = (p) => /^[a-z]:[\\/]/i.test(p) || /^[\\/]/.test(p);
+
+// A path from a reply, workspace-relative: relative paths are against the
+// workspace root, absolute ones must be inside it (else null).
+function replyRel(path) {
+  if (!isAbsolutePath(path)) return normalizePath(path);
+  const rel = insideRel(path);
+  return rel === null ? null : normalizePath(rel);
+}
+
+// Hrefs markdown.js would take for schemes: `C:\x\y.nim`, `app.js:12`.
+const replyLocalLink = (href) => /^[a-z]:[\\/]/i.test(href) || /^[^\\/?#:]+:\d+(?:[:-]\d+)?$/.test(href);
+
+// Only names the route serves (`ImageTypes` in files.nim).
+function replyImageSrc(src) {
+  const rel = replyRel(decodePath(src.replace(/[?#].*$/, "")));
+  if (!rel || !/\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(rel)) return null;
+  return `/workspace/${rel.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function icon(className, d) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add(className);
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
+}
+
+function copyButton() {
+  const b = el("button", "chat-copy");
+  b.type = "button";
+  b.title = "Copy code";
+  b.setAttribute("aria-label", "Copy code");
+  b.append(icon("icon-copy", "M5.5 5.5h7v8h-7zM3.5 10.5v-8h7"),
+           icon("icon-done", "M3 8.5l3 3 7-7"));
+  return b;
+}
+
+async function copyCode(button) {
+  const code = button.parentElement.querySelector("pre code") ?? button.parentElement.querySelector("pre");
+  if (!code) return;
+  const ok = await copyText(code.textContent, code);
+  const label = ok ? "Copied" : /mac/i.test(PLATFORM) ? "Press Cmd+C" : "Press Ctrl+C";
+  button.classList.toggle("copied", ok);
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  clearTimeout(button.copyTimer);
+  button.copyTimer = setTimeout(() => {
+    button.classList.remove("copied");
+    button.title = "Copy code";
+    button.setAttribute("aria-label", "Copy code");
+  }, 1500);
+}
+
+// The Clipboard API needs a permission some hosts deny (the Claude desktop
+// app's browser pane does); execCommand("copy") on a selection doesn't.
+// Without either, `node` is left selected for Ctrl+C.
+async function copyText(text, node) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    window.getSelection().selectAllChildren(node);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { /* left selected: Ctrl+C */ }
+    if (ok) window.getSelection().removeAllRanges();
+    return ok;
+  }
+}
+
+// A link in a reply (classified by markdown.js): see the section's header.
+async function followReplyLink(link) {
+  const notice = (text, isError) => window.nimiumEditor?.notice(text, isError);
+  if (link.dataset.mdAnchor !== undefined) {
+    const id = decodePath(link.dataset.mdAnchor);
+    link.closest(".msg")?.querySelector(`[data-md-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
+    return;
+  }
+  const raw = link.dataset.mdHref;
+  if (raw === undefined) return;
+  const hash = raw.indexOf("#");
+  let path = decodePath((hash < 0 ? raw : raw.slice(0, hash)).replace(/\?.*$/, ""));
+  const fragment = hash < 0 ? "" : raw.slice(hash + 1);
+  let line = /^L(\d+)/i.exec(fragment)?.[1] ?? null, col = 1;
+  const m = /:(\d+)(?:([:-])(\d+))?$/.exec(path);
+  if (m) {
+    path = path.slice(0, m.index);
+    line = m[1];
+    if (m[2] === ":") col = +m[3];
+  }
+  if (!path) return;
+  const rel = replyRel(path);
+  if (rel === null) { notice(`${path} isn't in the workspace.`, true); return; }
+  const editor = window.nimiumEditor;
+  if (!editor) return;
+  if (rel === "") { editor.showFolder(""); return; }
+  let stat;
+  try {
+    stat = await neel.statFile(rel);
+  } catch (e) {
+    notice(`Can't open ${path}: ${e.message}`, true);
+    return;
+  }
+  if (!stat.exists) notice(`No such file or folder: ${rel}`, true);
+  else if (stat.isDir) editor.showFolder(rel);
+  else if (line) editor.reveal(rel, +line, col);
+  else editor.openFile(rel);
+}
+
 // Long chats (see "earlier messages").
 const CHUNK_BYTES = 3_000_000;         // transcript bytes per load
 const CONFIRM_ALL_BYTES = 50_000_000;  // Load all asks first above this
@@ -182,6 +354,9 @@ class Chat {
     this.loadingEarlier = false;
     this.streamText = "";         // the text block being streamed, drawn or not
     this.streamOpen = false;
+    this.renderTimer = 0;         // the streaming block's next drawing
+    this.renderCost = 0;          // ms the last one took
+    this.diagrams = null;         // DiagramSet, made for the first Mermaid block
     this.recent = [];             // the last live user/assistant events
     this.lateNotes = [];          // notes made while hidden
     this.buildDom();
@@ -215,6 +390,21 @@ class Chat {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
     });
     this.stopBtn.addEventListener("click", () => this.stop());
+    // Links and copy buttons in replies (see "replies as Markdown").
+    this.log.addEventListener("click", (e) => {
+      const copy = e.target.closest?.(".chat-copy");
+      if (copy) { copyCode(copy); return; }
+      const link = e.target.closest?.("a.md-link");
+      if (!link || link.hasAttribute("href")) return;
+      e.preventDefault();
+      followReplyLink(link);
+    });
+    this.log.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches?.("a.md-link:not([href])")) {
+        e.preventDefault();
+        followReplyLink(e.target);
+      }
+    });
     $("#panes").append(this.pane);
     this.tab.title = this.title;
     this.refresh();
@@ -239,6 +429,95 @@ class Chat {
   }
 
   setStatus(text) { this.statusEl.textContent = text; }
+
+  // --- replies as Markdown -----------------------------------------------------
+
+  // A reply's text block; `final`: complete (not streaming).
+  replyNode(text, final) {
+    const node = el("div", final ? "msg assistant" : "msg assistant streaming");
+    if (!final) node.setAttribute("aria-busy", "true");   // screen readers wait for the end
+    this.renderReply(node, text, final);
+    return node;
+  }
+
+  // Draws `text` into `node`. While streaming, Mermaid blocks are plain code.
+  renderReply(node, text, final) {
+    node.replyText = text;
+    if (!md) { node.textContent = text; return; }
+    let frag;
+    try {
+      frag = md.render(text, {
+        imageSrc: replyImageSrc,
+        webImages: false,
+        localLink: replyLocalLink,
+        onEmojiLoaded: () => {
+          if (!node.isConnected || node.classList.contains("streaming")) return;   // the stream draws again
+          this.renderReply(node, node.replyText, true);
+          this.drawDiagrams();
+        },
+      });
+    } catch (e) {
+      console.error("Reply not drawn as Markdown:", e);
+      node.classList.remove("md-body");
+      node.textContent = text;
+      return;
+    }
+    node.classList.add("md-body");
+    for (const pre of frag.querySelectorAll("pre.md-pre")) {
+      if (pre.dataset.diagram) {
+        if (!final) delete pre.dataset.diagram;
+        continue;
+      }
+      const box = el("div", "chat-code");
+      pre.replaceWith(box);
+      box.append(pre, copyButton());
+    }
+    node.replaceChildren(frag);
+  }
+
+  // Draws the streaming block again, soon (see "replies as Markdown").
+  scheduleStreamRender() {
+    if (this.renderTimer) return;
+    this.renderTimer = setTimeout(() => {
+      this.renderTimer = 0;
+      if (!this.streamingEl) return;
+      const t0 = performance.now();
+      this.renderReply(this.streamingEl, this.streamText, false);
+      this.log.scrollTop = this.log.scrollHeight;
+      this.renderCost = performance.now() - t0;
+    }, Math.max(STREAM_RENDER_MS, 4 * this.renderCost));
+  }
+
+  // Draws the log's Mermaid blocks (finished replies only).
+  drawDiagrams() {
+    if (!md || !this.shown || !this.log.querySelector('pre[data-diagram="mermaid"]')) return;
+    this.diagrams ??= new md.DiagramSet({ around: (oldEl, swap) => this.keepPlace(oldEl, swap), stale: false });
+    this.diagrams.apply(this.log);
+  }
+
+  // A drawing replacing `oldEl`: the log stays at its bottom if it was
+  // there, else the first thing at its top stays where it is.
+  keepPlace(oldEl, swap) {
+    const log = this.log;
+    if (!oldEl.isConnected) { swap(); return; }
+    if (log.scrollHeight - log.scrollTop - log.clientHeight < 60) {
+      swap();
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
+    const top = log.getBoundingClientRect().top;
+    let box = log, ref = null;
+    while (box) {
+      const c = [...box.children].find((n) => n.getBoundingClientRect().bottom > top);
+      if (!c || c === oldEl) break;
+      if (c.contains(oldEl)) { box = c; continue; }
+      ref = c;
+      break;
+    }
+    const before = ref?.getBoundingClientRect().top;
+    swap();
+    if (ref) log.scrollTop += ref.getBoundingClientRect().top - before;
+  }
 
   refresh() {
     const busy = this.pending > 0;
@@ -286,7 +565,7 @@ class Chat {
         try { for (const ev of this.recent) this.handle(ev); } finally { this.replaying = false; }
         for (const node of this.lateNotes) this.append(node);
         this.lateNotes = [];
-        if (this.streamOpen) this.streamingEl = this.append(el("div", "msg assistant streaming", this.streamText));
+        if (this.streamOpen) this.streamingEl = this.append(this.replyNode(this.streamText, false));
         this.openTextBlocks = this.streamOpen ? 1 : 0;
       }
       for (const line of state?.pending ?? []) {
@@ -299,6 +578,7 @@ class Chat {
       for (const [ev, size] of queued) this.handle(ev, size);
       if (!this.pending) this.setStatus(this.running ? "ready" : "");
       this.refresh();
+      this.drawDiagrams();
       if (this.shown) this.log.scrollTop = this.log.scrollHeight;
     }
   }
@@ -430,6 +710,7 @@ class Chat {
     const fromBottom = this.log.scrollHeight - this.log.scrollTop;
     this.earlierBar.after(frag);
     this.log.scrollTop = this.log.scrollHeight - fromBottom;
+    this.drawDiagrams();
     this.rest = data.rest;
     this.dropAbove = Math.max(this.dropAbove, this.loadedBytes + CHUNK_BYTES);
     this.showEarlierBar();
@@ -579,25 +860,34 @@ class Chat {
       this.endStreaming();
       this.streamOpen = true;
       this.streamText = e.content_block.text || "";
-      if (this.shown) this.streamingEl = this.append(el("div", "msg assistant streaming", this.streamText));
+      if (this.shown) this.streamingEl = this.append(this.replyNode(this.streamText, false));
       this.openTextBlocks++;
       this.setStatus("writing…");
     } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && this.streamOpen) {
       this.streamText += e.delta.text;
-      if (this.streamingEl) {
-        this.streamingEl.textContent += e.delta.text;
-        this.log.scrollTop = this.log.scrollHeight;
-      }
+      if (this.streamingEl) this.scheduleStreamRender();
     } else if (e.type === "content_block_stop") {
       this.endStreaming();
     }
   }
 
+  // The streaming block is complete (or cut off): its last drawing, with diagrams.
   endStreaming() {
+    clearTimeout(this.renderTimer);
+    this.renderTimer = 0;
+    const node = this.streamingEl;
+    if (node) {
+      const log = this.log;
+      const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      node.classList.remove("streaming");
+      node.removeAttribute("aria-busy");
+      this.renderReply(node, this.streamText, true);
+      if (nearBottom) log.scrollTop = log.scrollHeight;
+    }
     this.streamOpen = false;
     this.streamText = "";
-    this.streamingEl?.classList.remove("streaming");
     this.streamingEl = null;
+    if (node) this.drawDiagrams();
   }
 
   onAssistant(ev) {
@@ -618,7 +908,10 @@ class Chat {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
         if (this.openTextBlocks > 0 && !this.replaying) this.openTextBlocks--;
-        else if (block.text && this.shown) this.append(el("div", "msg assistant", block.text));
+        else if (block.text && this.shown) {
+          this.append(this.replyNode(block.text, true));
+          if (!this.replaying) this.drawDiagrams();
+        }
       } else if (block.type === "tool_use") {
         if (!this.replaying) this.setStatus(`running ${block.name}…`);
         const path = filePathOf(block.input);
@@ -867,19 +1160,9 @@ const claudeBanner = {
 
 claudeBanner.recheck.addEventListener("click", () => claudeBanner.check(true));
 $("#claude-banner .claude-banner-close").addEventListener("click", () => claudeBanner.hide());
-// The Clipboard API needs a permission some hosts deny (the Claude desktop
-// app's browser pane does); execCommand("copy") on a selection doesn't.
 claudeBanner.copy.addEventListener("click", async () => {
   const { copy, cmd } = claudeBanner;
-  let ok = false;
-  try {
-    await navigator.clipboard.writeText(cmd.textContent);
-    ok = true;
-  } catch (_) {
-    window.getSelection().selectAllChildren(cmd);
-    try { ok = document.execCommand("copy"); } catch (_) { /* left selected: Ctrl+C */ }
-    if (ok) window.getSelection().removeAllRanges();
-  }
+  const ok = await copyText(cmd.textContent, cmd);
   copy.textContent = ok ? "Copied" : "Press Ctrl+C";
   setTimeout(() => { copy.textContent = "Copy command"; }, 1500);
 });
@@ -1059,6 +1342,7 @@ window.nimiumChat = {
   $("#workspace").textContent = workspace;
   document.title = `Nimium — ${workspace.split(/[\\/]/).pop()}`;
   claudeBanner.check();  // not awaited: the page doesn't wait for claude
+  await mdReady;         // replies are drawn as Markdown from the start
 
   const saved = await neel.loadChatList();
   for (const s of saved) chats.set(s.id, new Chat(s));

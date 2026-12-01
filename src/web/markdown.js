@@ -1,12 +1,12 @@
 // markdown.js - a Markdown renderer that builds DOM nodes, never HTML text.
 //
-// `renderMarkdown(text, {imageSrc, onEmojiLoaded})` returns a
-// DocumentFragment. Every piece of the source reaches the page through
-// `textContent`, text nodes, `createElement` or attributes set one by one
-// (CLAUDE.md: never innerHTML for file content); raw HTML is never parsed
-// into the page either (see below). It knows nothing about the editor:
-// mdpreview.js shows it for Markdown files, and the chat could use it for
-// Claude's replies later. Its only state is the emoji map, once loaded.
+// `renderMarkdown(text, {imageSrc, onEmojiLoaded, webImages, localLink})`
+// returns a DocumentFragment. Every piece of the source reaches the page
+// through `textContent`, text nodes, `createElement` or attributes set one
+// by one (CLAUDE.md: never innerHTML for file content); raw HTML is never
+// parsed into the page either (see below). It knows nothing about the editor:
+// mdpreview.js shows it for Markdown files, app.js for Claude's replies in
+// the chat. Its only state is the emoji map, once loaded.
 //
 // What it covers: CommonMark's blocks (ATX and setext headings, paragraphs,
 // block quotes, bullet and ordered lists with tight / loose spacing,
@@ -68,15 +68,19 @@
 // `href` and open in a new tab; `#heading` links get `data-md-anchor`;
 // relative paths get `data-md-href` (the caller resolves them against the
 // file's folder); any other scheme (`javascript:`, `file:`, `data:`, ...)
-// renders as inert text. Only web links get an `href`, so a middle-click can
-// never open Nimium itself in a second tab (which would take the window
-// over). Headings get GitHub's anchor names (lowercase, punctuation dropped,
+// renders as inert text (`localLink(href)` can make one local: the chat's
+// `C:/x.nim` and `app.js:12`). Only web links get an `href`, so a
+// middle-click can never open Nimium itself in a second tab (which would
+// take the window over). Headings get GitHub's anchor names (lowercase, punctuation dropped,
 // spaces to `-`, `-1`, `-2` for repeats) in `data-md-id`.
 //
 // Images (Markdown and `<img>`): http(s) and `data:image/` sources load as
 // they are; for a relative one `imageSrc(path)` gives the URL (Nimium's
 // `/workspace/` route) or null, and null or a failed load shows the alt text
-// instead.
+// instead. With `webImages: false` (the chat) an http(s) image is never
+// requested: it shows as a web link with its alt text (`md-img-link`), as
+// an image URL can carry data out (prompt injection); `data:image/` and
+// workspace images still load.
 //
 // Emoji: `:rocket:` -> the emoji, GitHub's names (vendor/gemoji.js, made by
 // tools/gemoji), in every text node but code; details at "emoji
@@ -620,7 +624,7 @@ function parseInline(src, ctx) {
       const at = c === "!" ? i + 1 : i;
       const r = parseLinkAt(src, at, ctx);
       if (r) {
-        push(c === "!" ? makeImage(r, ctx) : makeLink(r.href, r.title, parseInline(r.text, { ...ctx, inLink: true })));
+        push(c === "!" ? makeImage(r, ctx) : makeLink(r.href, r.title, parseInline(r.text, { ...ctx, inLink: true }), ctx));
         i = r.end;
         continue;
       }
@@ -630,9 +634,9 @@ function parseInline(src, ctx) {
     if (c === "<") {
       const rest = src.slice(i);
       let m = /^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/.exec(rest);
-      if (m && !ctx.inLink) { push(makeAutolink(m[1], m[1])); i += m[0].length; continue; }
+      if (m && !ctx.inLink) { push(makeAutolink(m[1], m[1], ctx)); i += m[0].length; continue; }
       m = /^<([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>/.exec(rest);
-      if (m && !ctx.inLink) { push(makeAutolink(`mailto:${m[1]}`, m[1])); i += m[0].length; continue; }
+      if (m && !ctx.inLink) { push(makeAutolink(`mailto:${m[1]}`, m[1], ctx)); i += m[0].length; continue; }
       m = /^<!--[\s\S]*?-->/.exec(rest);
       if (m) { i += m[0].length; continue; }
       const tag = tagAt(src, i);
@@ -672,7 +676,7 @@ function parseInline(src, ctx) {
         (i === 0 || /[\s*_~(]/.test(src[i - 1]))) {
       const url = bareUrlAt(src, i);
       if (url) {
-        push(makeAutolink(/^www\./i.test(url) ? `http://${url}` : url, url));
+        push(makeAutolink(/^www\./i.test(url) ? `http://${url}` : url, url, ctx));
         i += url.length;
         continue;
       }
@@ -739,21 +743,24 @@ const textOf = (s) => document.createTextNode(s);
 
 // --- links and images --------------------------------------------------------
 
-function linkKind(href) {
+// `ctx.localLink(href)`, when given, can make a path that looks like a
+// scheme local (the chat's `C:/x.nim`, `app.js:12`).
+function linkKind(href, ctx) {
   if (/^(?:https?:|mailto:)/i.test(href)) return "web";
   if (href.startsWith("//")) return "web";
   if (href.startsWith("#")) return "anchor";
+  if (href && ctx?.localLink?.(href)) return "local";
   if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) return "inert";
   return "local";
 }
 
 // An empty link element for `href`: an <a>, or a span for an inert link.
-function linkElement(href, title) {
-  const kind = linkKind(href);
+function linkElement(href, title, ctx) {
+  const kind = linkKind(href, ctx);
   if (kind === "inert") {
     const span = document.createElement("span");
     span.className = "md-link-inert";
-    span.title = href ? `Not opened from the preview: ${href}` : "";
+    span.title = href ? `Not opened by Nimium: ${href}` : "";
     return span;
   }
   const a = document.createElement("a");
@@ -772,15 +779,15 @@ function linkElement(href, title) {
   return a;
 }
 
-function makeLink(href, title, content) {
-  const link = linkElement(href, title);
+function makeLink(href, title, content, ctx) {
+  const link = linkElement(href, title, ctx);
   link.append(content);
   return link;
 }
 
 // An autolink or bare URL: its text is the URL, which keeps `:name:` as is.
-function makeAutolink(href, text) {
-  const link = makeLink(href, "", textOf(text));
+function makeAutolink(href, text, ctx) {
+  const link = makeLink(href, "", textOf(text), ctx);
   link.dataset.mdUrl = "";
   return link;
 }
@@ -790,11 +797,21 @@ function makeImage(r, ctx) {
 }
 
 // An <img> for `src`, or the alt text when it has no URL or fails to load.
+// Without `ctx.webImages`, a web image is a link to it with its alt text
+// (plain text inside a link), and nothing is requested.
 function imageElement(src, alt, title, ctx) {
   let url = null;
-  if (/^https?:/i.test(src) || /^data:image\//i.test(src)) url = src;
-  else if (src.startsWith("//")) url = `https:${src}`;
-  else if (linkKind(src) === "local") url = ctx.imageSrc?.(src) ?? null;
+  const web = /^https?:/i.test(src) || src.startsWith("//");
+  if (web && !ctx.webImages) {
+    const href = src.startsWith("//") ? `https:${src}` : src;
+    const link = ctx.inLink ? document.createElement("span") : linkElement(href, "", ctx);
+    link.classList.add("md-img-link");
+    link.textContent = alt || href;
+    link.title = `Image, not loaded: ${href}`;
+    return link;
+  }
+  if (web || /^data:image\//i.test(src)) url = src.startsWith("//") ? `https:${src}` : src;
+  else if (linkKind(src, ctx) === "local") url = ctx.imageSrc?.(src) ?? null;
   const placeholder = () => {
     const span = document.createElement("span");
     span.className = "md-img-alt";
@@ -994,8 +1011,11 @@ class HtmlTree {
   element(name, attrs) {
     const get = (k) => attrs.get(k);
     let el;
-    if (name === "a") el = attrs.has("href") ? linkElement(get("href").trim(), get("title")) : document.createElement("span");
-    else if (name === "img") el = imageElement(get("src")?.trim() ?? "", get("alt") ?? "", get("title"), this.ctx);
+    if (name === "a") el = attrs.has("href") ? linkElement(get("href").trim(), get("title"), this.ctx) : document.createElement("span");
+    else if (name === "img") {
+      const ctx = this.has("a") ? { ...this.ctx, inLink: true } : this.ctx;
+      el = imageElement(get("src")?.trim() ?? "", get("alt") ?? "", get("title"), ctx);
+    }
     else {
       el = document.createElement(name);
       if (name === "pre") el.className = "md-pre";
@@ -1275,12 +1295,14 @@ function replaceEmoji(root, onLoad) {
 
 // `imageSrc(path)`: the URL for a relative image, or null. `onEmojiLoaded()`:
 // called when the emoji map has loaded, if this render found a `:name:`
-// before it had (render again then).
-export function renderMarkdown(text, { imageSrc, onEmojiLoaded } = {}) {
+// before it had (render again then). `webImages: false`: http(s) images are
+// links to them, never loaded (the chat). `localLink(href)`: true for an
+// href to treat as a local path although it looks like a scheme.
+export function renderMarkdown(text, { imageSrc, onEmojiLoaded, webImages = true, localLink } = {}) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n").map((s, k) => ({ s: expandIndent(s), n: k + 1 }));
   const refs = new Map();
   const blocks = parseBlocks(lines, refs);
-  const ctx = { refs, imageSrc, inLink: false, slugs: new Map() };
+  const ctx = { refs, imageSrc, webImages, localLink, inLink: false, slugs: new Map() };
   const frag = document.createDocumentFragment();
   renderBlocks(blocks, frag, ctx);
   replaceEmoji(frag, onEmojiLoaded);

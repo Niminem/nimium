@@ -2677,9 +2677,9 @@ setupQuickOpen({
   openPaths: () => [...docs.values()].filter((d) => !d.external).map((d) => d.path),
 });
 
-// For other parts of the page (app.js: clickable paths in chat; power.js;
-// problems.js; search.js).
+// For other parts of the page (app.js: clickable paths in chat, folders
+// linked from replies with `showFolder`; power.js; problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
-  selectedText, focus: focusEditor, setWrap,
+  selectedText, focus: focusEditor, setWrap, showFolder: showInTree,
 };

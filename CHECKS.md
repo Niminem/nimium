@@ -63,7 +63,17 @@ when someone runs into them.
   `vendor/mermaid.js` until a preview with a diagram shows, a changed
   diagram redrawn while the others stay, the preview at the cursor's
   height after the drawings arrive, double-click on a diagram to its
-  fence);
+  fence); Claude's replies as Markdown in the chat (a Haiku chat asked for
+  a heading, list, table, Nim and shell code blocks, a mermaid flowchart,
+  a link to a workspace file at a line, a workspace image and a web image
+  `https://example.com/x.png`: formatted while it streams with the Mermaid
+  block as code, the drawing once the reply ends with the log still at
+  its bottom, no request to example.com (the image is a link), the file
+  link opening at its line in the preview tab, a folder link showing in
+  the tree, the copy button copying the block (and a selection of the
+  whole message not picking up the button), the chat's find bar
+  following a streaming reply and opening a closed `<details>`, the same
+  rendering after switching chats, a reload and reopening from history);
   the image viewer (a big image, a tiny pixel-art
   one with transparency, a GIF, from the tree, quick open and a Markdown
   link: fitted on the checkerboard; Ctrl/Cmd+wheel and a trackpad pinch
@@ -187,6 +197,20 @@ height (452 / 454 px) after 16 new drawings arrived, double-click to the
 fence line, a frame that navigated replaced by a new one. Then by hand in
 Chrome: the same file, no early load, a redraw after an edit, scroll sync
 and double-click.
+Claude's replies as Markdown on 2026-11-30, in the Claude desktop browser
+pane, with two Haiku chats and a simulated 31 KB reply: formatting while
+streaming (Mermaid as code until the end, the log pinned to the bottom),
+diagrams drawn at the end, no request to example.com for a web image (a
+link instead) or an `<img>`, `logo.png` through `/workspace/`, file links
+`:5`, `:9:8`, `#L2` and an absolute path opening the preview tab at the
+line, a folder link selecting it in the tree, the copy button (fallback
+path; a whole-message selection without the button), the find bar's
+counter growing during a stream and opening a closed `<details>`, the same
+rendering after a chat switch, a reload and reopening from history, the
+reader's place kept when a drawing arrives above the view, a clean
+console. A 31 KB reply took about 13 ms per drawing, 31 drawings while
+streaming. Then by hand in Chrome with a Haiku chat: the same, with the
+copy button through the Clipboard API.
 The image viewer on 2026-11-30 in the Claude desktop browser pane: a
 2400×1600 PNG fitted and following the pane's width, Ctrl+wheel (dispatched
 events) keeping the point under the pointer and stopping at 100%, a
@@ -307,6 +331,9 @@ back), and the note for a chat whose transcript is missing.
     (`yes line >> huge.log` for a second) shows its new lines.
   - In a text tab and in the viewer, Ctrl+G (literal Ctrl) asks for a line
     and Cmd+G goes to the next match while the find bar is open.
+- Claude's replies as Markdown (passed on Windows on 2026-11-30): the full
+  pass's chat replies item; when the copy button can't use the clipboard
+  it says "Press Cmd+C" and leaves the code selected.
 - Tab bars that overflow (passed on Windows in the Claude desktop browser
   pane on 2026-11-30): open enough files and chats to overflow the editor's
   and the chat's tab bars. The tabs keep their full height, the bar grows

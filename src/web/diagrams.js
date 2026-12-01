@@ -3,7 +3,7 @@
 // markdown.js marks each ```` ```mermaid ```` block (`pre[data-diagram=
 // "mermaid"]`, shown as plain code); `DiagramSet.apply(root)` swaps the
 // drawings in. It knows nothing of the editor or the preview: mdpreview.js
-// uses one DiagramSet, and the chat can use another for Claude's replies.
+// uses one DiagramSet, and each chat (app.js) another for Claude's replies.
 //
 // The sandbox. Mermaid has had XSS bugs, and a diagram can carry `click`
 // callbacks, links, HTML in labels and `%%{init}%%` directives, so it never
@@ -332,18 +332,24 @@ function copyLines(from, to) {
 
 // One view's drawings (the preview, a chat). `around(oldEl, swap)` wraps a
 // drawing swapped in after `apply` returned; it must call `swap()`.
+// `stale: false` never shows the previous render's drawing in a pending
+// block's place (the chat applies to its whole log, whose blocks are
+// different diagrams from one call to the next).
 export class DiagramSet {
-  constructor({ around = (_, swap) => swap() } = {}) {
+  constructor({ around = (_, swap) => swap(), stale = true } = {}) {
     this.around = around;
+    this.stale = stale;
     this.entries = new Map();   // source -> {state: pending|done|error, url, width, height, message}
     this.blocks = [];           // the last apply's: {source, pre, el (what shows now)}
   }
 
   // Swaps the drawings that are ready into `root`'s mermaid blocks and
-  // starts the others.
+  // starts the others. Blocks already shown with their error are left
+  // alone, so `root` may hold earlier applies' results (the chat's log).
   apply(root) {
     const prev = this.blocks;
-    const pres = [...root.querySelectorAll('pre[data-diagram="mermaid"]')];
+    const pres = [...root.querySelectorAll('pre[data-diagram="mermaid"]')]
+      .filter((pre) => !pre.parentElement?.classList.contains("md-diagram-failed"));
     this.blocks = pres.map((pre) => ({ source: pre.textContent, pre, el: pre }));
     this.blocks.forEach((block, i) => {
       let entry = this.entries.get(block.source);
@@ -354,7 +360,7 @@ export class DiagramSet {
         entry = this.start(block.source);
       }
       if (entry.state !== "pending") this.place(block, this.nodeFor(entry, block.pre));
-      else if (prev.length === pres.length) {
+      else if (this.stale && prev.length === pres.length) {
         const old = this.entries.get(prev[i].source);
         if (old?.state === "done") this.place(block, this.nodeFor(old, block.pre, true));
       }

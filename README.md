@@ -214,6 +214,16 @@ the path from what's selected in the file manager (macOS asks once to let
 the terminal control Finder). On Linux, or if it can't tell, it asks you to
 copy the path in your file manager and paste it.
 
+Claude's replies show as Markdown, formatted as they stream in: headings,
+lists, tables, code blocks with Nim colors and a copy button (on hover),
+and Mermaid diagrams, drawn once the reply is complete. A link to a file in
+the folder (`src/foo.nim:12`, `#L12`, or an absolute path inside the
+folder) opens it in the editor at that line; a link to a folder shows it
+in the file tree; web links open in a new tab. Images from the folder show;
+images from the web never load in the chat (a link with their description
+shows instead), so a reply can't send anything to another site just by
+being shown.
+
 Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
 Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left
