@@ -777,11 +777,22 @@ button.icon svg {
 .approval.answered { border-color: var(--border); }
 .approval.answered .actions { display: none; }
 
-.composer { border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.composer { border-top: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+/* The drag bar on the composer's top edge (app.js), drawn like a splitter. */
+.composer-grip {
+  position: absolute;
+  top: -4px; left: 0; right: 0;
+  height: 6px;          /* centered on the border, takes no room */
+  z-index: 5;
+  cursor: row-resize;
+  touch-action: none;
+}
+.composer-grip:hover, .composer-grip.dragging {
+  background: linear-gradient(to bottom, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+}
 .composer textarea {
-  resize: vertical;
-  min-height: 3em;
-  max-height: 40vh;
+  resize: none;         /* app.js's fitInput sizes it to its text */
+  line-height: 1.4;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius);

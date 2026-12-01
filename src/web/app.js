@@ -62,6 +62,17 @@
 // the next message starts a fresh one (with `--resume`) after the sign-in.
 // Everything else on the page works without Claude.
 //
+// The message box grows with its text (`fitInput`): from 2 lines up to 16,
+// or half the pane if that's less, then it scrolls. It's measured on input,
+// on send, and by a ResizeObserver on the pane, which also covers the
+// splitter, folding and a hidden tab being shown. Meanwhile the log keeps
+// its distance from the bottom, so a log scrolled to the end stays there.
+// The bar on the box's top edge drags it taller (`dragHeight`, up to 70% of
+// the pane): the box never gets smaller than that and still grows with its
+// text. The dragged height belongs to the message being written: each tab
+// keeps its own until Send, a double-click on the bar goes back to auto,
+// and it isn't saved.
+//
 // Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
@@ -389,6 +400,10 @@ class Chat {
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
     });
+    this.input.addEventListener("input", () => this.fitInput());
+    new ResizeObserver(() => this.fitInput()).observe(this.pane);
+    this.dragHeight = 0;
+    this.setupGrip($(".composer-grip", this.pane));
     this.stopBtn.addEventListener("click", () => this.stop());
     // Links and copy buttons in replies (see "replies as Markdown").
     this.log.addEventListener("click", (e) => {
@@ -408,6 +423,51 @@ class Chat {
     $("#panes").append(this.pane);
     this.tab.title = this.title;
     this.refresh();
+  }
+
+  // Sizes the message box to its text (see the header).
+  fitInput() {
+    const ta = this.input, log = this.log;
+    if (!this.pane.clientHeight) return;   // a hidden tab: measured when shown
+    const cs = getComputedStyle(ta);
+    const line = parseFloat(cs.lineHeight);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const extra = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
+    const min = Math.max(2 * line + extra, Math.min(this.dragHeight, this.pane.clientHeight * 0.7));
+    const max = Math.max(min, Math.min(16 * line + extra, this.pane.clientHeight / 2));
+    const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
+    const scroll = ta.scrollTop;
+    ta.style.height = "0";   // so scrollHeight is the text's own height
+    ta.style.height = Math.min(max, Math.max(min, ta.scrollHeight + border)) + "px";
+    // Text added at the end stays in view (setRangeText doesn't scroll to the caret).
+    ta.scrollTop = ta.selectionEnd === ta.value.length ? ta.scrollHeight : scroll;
+    log.scrollTop = log.scrollHeight - log.clientHeight - fromBottom;
+  }
+
+  // The drag bar on the message box's top edge (see the header).
+  setupGrip(grip) {
+    let startY = 0, startH = 0;
+    const move = (e) => {
+      this.dragHeight = Math.min(startH + startY - e.clientY, this.pane.clientHeight * 0.7);
+      this.fitInput();
+    };
+    const end = () => {
+      grip.classList.remove("dragging");
+      document.body.classList.remove("resizing-v");
+      grip.removeEventListener("pointermove", move);
+    };
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      startY = e.clientY;
+      startH = this.input.offsetHeight;
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add("dragging");
+      document.body.classList.add("resizing-v");   // the cursor while dragging (style.css)
+      grip.addEventListener("pointermove", move);
+    });
+    grip.addEventListener("lostpointercapture", end);
+    grip.addEventListener("dblclick", () => { this.dragHeight = 0; this.fitInput(); this.input.focus(); });
   }
 
   append(node) {
@@ -749,6 +809,8 @@ class Chat {
     const text = this.input.value.trim();
     if (!text) return;
     this.input.value = "";
+    this.dragHeight = 0;
+    this.fitInput();
     await this.ready;
     if (this.title === "New chat") {
       this.title = text.length > 28 ? text.slice(0, 28) + "…" : text;
@@ -1266,6 +1328,7 @@ function insertReferences(chat, lines) {
   let text = lines.join("\n") + "\n";
   if (start > 0 && ta.value[start - 1] !== "\n") text = "\n" + text;
   ta.setRangeText(text, start, end, "end");
+  chat.fitInput();
   ta.focus();
 }
 

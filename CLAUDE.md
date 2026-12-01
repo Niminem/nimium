@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -444,6 +444,13 @@ nim r tests/tfiles.nim                    # one file
   checks or keymaps from the language packages; nimsuggest and `nim check`
   stay Nim only. The table of extensions and fence names is `LANGS` in
   `languages.js`; adding a language is in `tools/codemirror/README.md`.
+- **The chat's message box** (decided 2026-11-30): it grows with its
+  text, from 2 lines up to 16 or half the chat pane (whichever is less),
+  then scrolls; no corner grip. A drag bar on its top edge makes it taller
+  (up to 70% of the pane) for the message being written: each chat tab
+  keeps the dragged height until Send, a double-click on the bar goes back
+  to auto, and it isn't saved across reloads.
+
 - **Extensions are much further out** (said 2026-11-30): hooks for user
   extensions (Vim bindings, for example). Not on the roadmap yet; until
   then the README tells people to fork the repo and point an agent at it.

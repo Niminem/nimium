@@ -260,6 +260,17 @@ find in files reaching it, a growing log); Ctrl+G and Ctrl+Alt+G in text
 tabs; a long chat's Load earlier / Load all, switching chats (also while
 one streams a reply or waits for an approval, which are there on the way
 back), and the note for a chat whose transcript is missing.
+The chat's message box on 2026-11-30, in the Claude desktop browser pane
+(pastes made with `execCommand`) and then by hand in Chrome: 2 lines when
+empty; Shift+Enter, a long wrapping line and a paste make it taller, up to
+16 lines or half the chat pane (a short window), then it scrolls with the
+caret in view; it shrinks as lines are deleted and goes back to 2 lines
+after Send; a log scrolled to the end stays there; the chat's splitter,
+folding (Ctrl+Alt+H) and switching to a tab whose box was full re-measure
+it. The drag bar on its top edge: the gold line and row-resize cursor on
+hover, dragging up stopping at 70% of the chat pane, typing not shrinking
+it below the dragged height, each chat tab keeping its own while
+switching, a double-click on the bar and Send going back to auto.
 
 Languages on 2026-11-30, in the Claude desktop browser pane and then by
 hand in Chrome: a file of each kind (`.js`, `.ts`, `.tsx`, `.jsx`, `.py`,
@@ -355,6 +366,9 @@ needed on macOS or Linux: it is all page code, nothing per OS.
   scrolling" or "Automatically") the bar may not grow at all: check that
   the scrollbar then doesn't hide the tabs' bottom edge or the active tab's
   gold underline. Again with "Always".
+- The chat's message box: as in Windows' last pass (Cmd+V for the paste),
+  plus a Japanese or Chinese input method: Enter that ends a composition
+  doesn't send, and the box grows as the composed text wraps.
 
 ### Last verified
 
@@ -424,6 +438,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   plain mouse wheel over either bar scrolls it sideways; a trackpad's
   sideways swipe still scrolls it; Ctrl+wheel / a pinch doesn't scroll it.
   GNOME's overlay scrollbars (if Chrome uses them there): as on macOS.
+- The chat's message box and its drag bar: as in Windows' last pass.
 
 ### Last verified
 
