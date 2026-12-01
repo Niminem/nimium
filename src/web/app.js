@@ -186,7 +186,9 @@ function relPath(p) {
 // the editor's preview tab, at the line of `:12`, `:12:3`, `:12-30` or
 // `#L12`; a folder shows in the file tree (`nimiumEditor.showFolder`). A
 // path outside the workspace (absolute, or `~/...`) opens read-only with
-// the lock (`openNamedFile`), as do tool cards' files outside it;
+// the lock (`openNamedFile`), as do tool cards' files outside it. Paths
+// in code spans and plain text become such links once the server says
+// they exist (see "paths in replies' text");
 // `#heading` scrolls to a heading in the same message; other schemes stay
 // inert. Code blocks get an icon-only copy button (`.chat-copy`, no text,
 // so neither the find bar nor a text selection picks it up). A copy from
@@ -328,7 +330,7 @@ async function openWorkspacePath(rel, line, col = 1) {
   try {
     stat = await neel.statFile(rel);
   } catch (e) {
-    notice(`Can't open ${path}: ${e.message}`, true);
+    notice(`Can't open ${rel}: ${e.message}`, true);
     return;
   }
   if (!stat.exists) notice(`No such file or folder: ${rel}`, true);
@@ -357,6 +359,172 @@ async function openNamedFile(path, line, col = 1) {
   else if (f.isDir) editor.notice(`${f.display} is a folder outside the workspace.`, true);
   else editor.openExternal(f.path, f.display, line ? +line : null, col);
 }
+
+// --- paths in replies' text --------------------------------------------------
+//
+// Claude Code writes `src/app.js:42` or `C:\...\notes.md` far more often
+// than Markdown links, so paths in a reply's code spans and plain text
+// become links too, but only once the server has said they exist
+// (`chatPaths`, one stat each; nimium/outside.nim's `openable`): a code
+// span like `std/os` or `and/or` in prose never becomes a dead link.
+// Candidates (`pathCandidate`): in code spans, absolute and `~/` paths
+// (spaces allowed), relative paths with a `/` or `\`, and bare file names
+// (`app.js`); in plain text only clear ones: absolute and `~/` paths,
+// relative paths whose last part has an extension, and bare names with a
+// line (`app.js:42`). Each may end in `:12`, `:12:3` or `:12-30`. A bare
+// name links to the workspace's one file of that name (or the one at the
+// root), from quick open's file list, walked at most once per turn and
+// only when a reply has a bare name.
+//
+// Every drawing of a reply (`renderReply`, while streaming too) links the
+// paths already answered, from `pathAnswers`, at once. A finished reply's
+// new candidates wait in `pathQueue` until its `assistant` event has
+// passed (the server notes the paths a chat names from that event, so a
+// file outside the workspace is only openable after it), then go in one
+// call (`flushPaths`; a replayed chat's replies too). After a turn, the
+// file list and the "no" answers are forgotten: the turn may have made
+// those files.
+
+const pathAnswers = new Map();   // path as written -> what the link opens, or null
+const pathQueue = new Set();     // paths to ask about
+const pathNodes = new Set();     // reply nodes waiting for answers
+let pathFlushTimer = 0;
+let fileNames = null;            // Promise of Map: file name -> workspace paths
+
+const LINE_SUFFIX = /:\d+(?:[:-]\d+)?$/;
+const REL_PATH = /^[\p{L}\p{N}_.\-+@\\/]+$/u;
+const BARE_NAME = /^[\p{L}\p{N}_.\-+@]*[\p{L}\p{N}_\-]\.\p{L}[\p{L}\p{N}]{0,9}$/u;
+const HAS_EXT = /[\p{L}\p{N}_\-]\.\p{L}[\p{L}\p{N}]{0,9}$/u;
+
+// `{path, suffix, bare}` for text that may be a path (see the section's
+// header), else null. `code`: a whole code span, not a word of prose.
+function pathCandidate(text, code) {
+  const s = text.trim();
+  if (!s || s.length > 1024 || /[\n<>|"*?]/.test(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return null;
+  const m = LINE_SUFFIX.exec(s);
+  const suffix = m ? m[0] : "";
+  const path = m ? s.slice(0, m.index) : s;
+  const drive = /^[a-z]:[\\/]/i.test(path);
+  if (path.slice(drive ? 2 : 0).includes(":")) return null;
+  if (drive || /^~[\\/]./.test(path) || /^\/[^\\/\s]/.test(path)) {
+    return code || !/\s/.test(path) ? { path, suffix, bare: false } : null;
+  }
+  if (!REL_PATH.test(path) || !/\p{L}/u.test(path) || path.startsWith("-")) return null;
+  if (/[\\/]/.test(path)) {
+    if (!code && !HAS_EXT.test(path)) return null;
+    return { path, suffix, bare: false };
+  }
+  if (!BARE_NAME.test(path) || (!code && !suffix)) return null;
+  return { path, suffix, bare: true };
+}
+
+// Links the answered paths in a drawn reply, and queues the rest.
+// `ask`: the reply is finished (only those are asked about).
+function linkPaths(node, ask) {
+  let waiting = false;
+  const answer = (c) => {
+    if (pathAnswers.has(c.path)) return pathAnswers.get(c.path);
+    if (ask) { pathQueue.add(c.path); waiting = true; }
+    return null;
+  };
+  for (const code of node.querySelectorAll("code.md-code")) {
+    if (code.closest("a, pre, .md-link-inert")) continue;
+    const c = pathCandidate(code.textContent, true);
+    const target = c && answer(c);
+    if (!target) continue;
+    const a = pathLink(target + c.suffix);
+    code.replaceWith(a);
+    a.append(code);
+  }
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
+    acceptNode: (t) => t.parentElement.closest("a, code, pre, kbd, .md-link-inert")
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  const texts = [];
+  while (walker.nextNode()) if (/[\\/:]/.test(walker.currentNode.data)) texts.push(walker.currentNode);
+  for (const t of texts) {
+    const s = t.data;
+    let last = 0, out = null;
+    for (const w of s.matchAll(/[^\s\\/:]*[\\/:]\S*/g)) {   // prose paths have a separator or a line
+      const word = /^[(\["'<*_]*(.*?)[)\]"'>.,;:!?*_]*$/.exec(w[0])[1];
+      const c = word && pathCandidate(word, false);
+      const target = c && answer(c);
+      if (!target) continue;
+      const at = w.index + w[0].indexOf(word);
+      out ??= document.createDocumentFragment();
+      out.append(s.slice(last, at));
+      const a = pathLink(target + c.suffix);
+      a.textContent = word;
+      out.append(a);
+      last = at + word.length;
+    }
+    if (!out) continue;
+    out.append(s.slice(last));
+    t.replaceWith(out);
+  }
+  if (waiting) pathNodes.add(node);
+}
+
+function pathLink(href) {
+  const a = el("a", "md-link");
+  a.tabIndex = 0;
+  a.setAttribute("role", "link");
+  a.dataset.mdHref = href;
+  a.title = href;
+  return a;
+}
+
+// Asks about the queued paths soon, in one call (see the section's header).
+function schedulePathCheck() {
+  if (!pathQueue.size || pathFlushTimer) return;
+  pathFlushTimer = setTimeout(flushPaths, 0);
+}
+
+async function flushPaths() {
+  pathFlushTimer = 0;
+  const paths = [...pathQueue].filter((p) => !pathAnswers.has(p));
+  const nodes = [...pathNodes];
+  pathQueue.clear();
+  pathNodes.clear();
+  if (!paths.length) return;
+  const bare = paths.filter((p) => !/[\\/]/.test(p));
+  const other = paths.filter((p) => /[\\/]/.test(p));
+  try {
+    const [names, found] = await Promise.all([
+      bare.length ? workspaceFileNames() : null,
+      other.length ? neel.chatPaths(other) : [],
+    ]);
+    for (const p of bare) {
+      const rels = names.get(p) ?? [];
+      pathAnswers.set(p, rels.length === 1 ? rels[0] : rels.includes(p) ? p : null);
+    }
+    other.forEach((p, i) => pathAnswers.set(p, found[i] ? p : null));
+  } catch (e) {
+    console.warn("Paths in replies not checked:", e);
+    return;
+  }
+  for (const node of nodes) if (node.isConnected) linkPaths(node, false);
+}
+
+// The workspace's files by name (quick open's list), once per turn.
+function workspaceFileNames() {
+  fileNames ??= neel.listFiles().then((list) => {
+    const names = new Map();
+    for (const rel of list.paths) {
+      const name = rel.slice(rel.lastIndexOf("/") + 1);
+      if (!names.has(name)) names.set(name, []);
+      names.get(name).push(rel);
+    }
+    return names;
+  }).catch((e) => { fileNames = null; throw e; });
+  return fileNames;
+}
+
+document.addEventListener("nimium:turn-ended", () => {
+  fileNames = null;
+  for (const [p, target] of pathAnswers) if (target === null) pathAnswers.delete(p);
+  schedulePathCheck();
+});
 
 // Long chats (see "earlier messages").
 const CHUNK_BYTES = 3_000_000;         // transcript bytes per load
@@ -1017,6 +1185,7 @@ class Chat {
       box.append(pre, copyButton());
     }
     node.replaceChildren(frag);
+    linkPaths(node, final);
   }
 
   // Draws the streaming block again, soon (see "replies as Markdown").
@@ -1754,6 +1923,7 @@ class Chat {
         this.append(card);
       }
     }
+    schedulePathCheck();   // the server has noted this event's paths (see "paths in replies' text")
   }
 
   onUser(ev) {

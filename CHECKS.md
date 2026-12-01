@@ -133,7 +133,10 @@ model, effort and mode of a running chat (`set_model`,
 (choices, mid-chat changes, reload and restart, narrow panel) passed by hand;
 files outside the workspace from a Haiku chat (Read card, a `C:\` link and
 a `~/...:3` link, one tab, after a restart too) passed in the Claude desktop
-browser pane and by hand; `nimble test` passes.
+browser pane and by hand; paths in replies' code spans and plain text
+(linked only when they exist, bare names, outside files, at the line,
+after a reload) passed in the browser pane and by hand; `nimble test`
+passes.
 
 2026-11-27, Windows 11, Nim 2.2.12, Claude Code 2.1.325: `nimble test` and
 `nimble testclaude` pass, the build has no warnings, and the full browser
@@ -330,6 +333,13 @@ in chats.json, the popover closing on a chat switch).
   card's path and links in the reply (`/tmp/x.md`, `~/x.md:3`) open
   read-only with the lock, one tab for both spellings, the `:3` link at
   line 3; after restarting Nimium the reopened chat's links still open.
+- Paths in replies' code spans and plain text (2026-12-01, checked on
+  Windows only): a chat that writes `` `src/x.nim:3` ``,
+  a bare `` `x.nim` `` (one file of that name), `src/y.nim:1` in prose and
+  an absolute path in `/tmp` it named links each one (the link color), and
+  each opens at its line (the `/tmp` file read-only with the lock); a
+  missing file, `std/os`, and/or, and a name two files share stay plain;
+  after a reload the links come back.
 
 - Esc in Chrome, on a Mac whose Esc reaches the browser: it closes quick
   open (focus back where it was) and leaves find in files (focus back). On
@@ -527,6 +537,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
 - The context meter (passed by hand on Windows on 2026-12-01): as in
   macOS' list.
 - Files outside the workspace from a chat: as in macOS' list.
+- Paths in replies' code spans and plain text: as in macOS' list.
 
 ### Last verified
 

@@ -333,8 +333,20 @@ nim r tests/tfiles.nim                    # one file
   on tool cards open read-only with the lock, like the stdlib's, if a chat
   in this run named them (a tool call's file path, or the path anywhere in
   a reply; replayed chats count). A link's `C:\...` keeps its backslashes
-  (`\.claude` is no escaped dot). Paths in plain text or code spans aren't
-  links yet, inside the workspace or out (Next up).
+  (`\.claude` is no escaped dot). **Paths in code spans and plain text**
+  (decided 2026-12-01; Claude Code writes `` `src/app.js:42` `` far more
+  than Markdown links) **link only once the server says they exist**
+  (`chatPaths`, one stat each), so `std/os` or and/or never become dead
+  links: code spans take absolute, `~/` and relative paths and bare file
+  names (`app.js`, linked when one workspace file has that name, from quick
+  open's list, walked at most once per turn); prose only takes clear ones
+  (absolute, `~/`, relative with an extension, or a bare name with a
+  line). Asked when a reply's block is finished, cached per page, the "no"
+  answers dropped after each turn. Measured 2026-12-01 (Windows 11): the
+  scan adds about a tenth of a 45 KB prose reply's render time, about as
+  much as the render in a reply with 1,200 path-like spans (~5 ms); 20
+  paths ask in ~12 ms; the walk took 17 ms for this repo and ~0.5 s for
+  20,000 files.
   **A copy button on code blocks** (not on Mermaid blocks), icon-only
   with an `aria-label`, so neither the find bar nor a selection of the
   message picks it up; it shows on hover. Measured 2026-11-30 (Windows
@@ -530,10 +542,6 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Paths in code spans (and maybe plain text) in replies are links too
-     (agreed 2026-12-01): Claude Code writes `src/app.js:42` or
-     `` `C:\...\notes.md` ``, rarely Markdown links. The server already
-     allows such paths (`outside.nim` scans code spans and words).
    - Tool cards open the file at the edited line (Edit's input has the old
      and new text; `reveal` can select a range). Small.
    - Send the selection or the current file to the chat. Small; to decide:

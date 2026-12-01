@@ -22,6 +22,11 @@
 ## can read any file anyway; the list only keeps the page from reading files
 ## nobody named.
 ##
+## Paths in a reply's code spans and plain text become links only when
+## `openable` says a click would open them (`chatPaths` in nimium.nim): a
+## workspace file or folder that exists, or an existing outside file on the
+## list. The page picks the candidates (app.js, "paths in replies' text").
+##
 ## Paths are compared in `canonical` form (`~` expanded, `..` resolved,
 ## native separators), without case on Windows and macOS. The page opens a
 ## chat's file under its canonical form, so the same file named two ways
@@ -98,6 +103,23 @@ proc namedFile*(path, root: string; home = getHomeDir()): NamedFile =
   let st = statAt(result.path)
   result.exists = st.exists
   result.isDir = st.isDir
+
+proc openable*(path, root: string; home = getHomeDir()): bool =
+  ## Whether a path the page found in a reply's text (relative to the
+  ## workspace `root`, absolute, or `~`; no line suffix) is something a
+  ## click would open: an existing file or folder in the workspace, or an
+  ## existing file outside it that this run has seen named. Never raises.
+  try:
+    if path.strip.len == 0: return false
+    if canonical(path, home).len > 0:
+      let f = namedFile(path, root, home)
+      result = f.exists and (f.inside or not f.isDir)
+    elif path.isAbsolute or path.startsWith("~"):
+      result = false
+    else:
+      result = statIn(root, path).exists
+  except CatchableError:
+    result = false
 
 # --- paths in a chat's events ------------------------------------------------------
 

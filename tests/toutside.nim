@@ -118,3 +118,38 @@ suite "namedPaths and the allowed list":
     # Under the home folder the tab's name starts with ~.
     let h = namedFile(dir / "notes.md", ws, home = dir)
     check h.display == "~/notes.md"
+
+  test "openable: what a path in a reply's text may link to":
+    let dir = getTempDir() / "toutside-op-" & $getCurrentProcessId()
+    let ws = dir / "ws"
+    createDir(ws / "src")
+    createDir(dir / "folder")
+    defer: removeDir(dir)
+    writeFile(ws / "src" / "a.nim", "")
+    writeFile(dir / "named.md", "hi")
+    writeFile(dir / "unnamed.md", "hi")
+    allowOutside(dir / "named.md")
+    allowOutside(dir / "folder")
+    # In the workspace: relative or absolute, files and folders that exist.
+    check openable("src/a.nim", ws)
+    check openable("src\\a.nim", ws)
+    check openable("src", ws)
+    check openable(ws / "src" / "a.nim", ws)
+    check not openable("src/b.nim", ws)
+    check not openable("../named.md", ws)       # relative paths stay inside
+    check not openable("", ws)
+    check not openable("std/os", ws)
+    # Outside: existing files a chat named; never folders.
+    check openable(dir / "named.md", ws)
+    check openable(slashed(dir / "named.md"), ws)
+    check not openable(dir / "unnamed.md", ws)
+    check not openable(dir / "folder", ws)
+    allowOutside(dir / "gone.md")
+    check not openable(dir / "gone.md", ws)
+    # `~` against the given home folder.
+    check openable("~/named.md", ws, home = dir)
+    check openable("~/ws/src/a.nim", ws, home = dir)
+    check not openable("~/unnamed.md", ws, home = dir)
+    when defined(windows):
+      check not openable("/tmp/a.md", ws)       # depends on the current drive
+      check not openable("con", ws)

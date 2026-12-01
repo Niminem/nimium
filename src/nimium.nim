@@ -483,6 +483,14 @@ proc chatFile(path: string): NamedFile {.expose.} =
   ## (see nimium/outside).
   namedFile(path, root())
 
+proc chatPaths(paths: seq[string]): seq[bool] {.expose.} =
+  ## For each path the page found in a reply's text (code spans, plain
+  ## text; workspace-relative, absolute or `~`, no line suffix): whether a
+  ## click would open it (`openable` in nimium/outside). Only those become
+  ## links. One stat each.
+  let r = root()
+  for p in paths: result.add openable(p, r)
+
 # --- app -----------------------------------------------------------------------------
 
 proc quitNimium() {.expose.} =
