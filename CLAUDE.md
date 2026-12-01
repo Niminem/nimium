@@ -37,6 +37,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored by fence language (languages.js); `data-line` on every block; options for the chat (`webImages: false`, `localLink`) |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync (kept while diagrams arrive), double-click to source, its own find bar |
 | `src/web/diagrams.js` | Mermaid diagrams for marked code blocks (`DiagramSet`): drawn in one sandboxed iframe (opaque origin, CSP `default-src 'none'`, Mermaid's text posted in by the page), shown as SVG images, cached by source; knows nothing of the editor or the chat (the preview and each chat have their own set) |
+| `src/web/richcopy.js` | What a copy from the chat's log or the Markdown preview puts on the clipboard (`data-rich-copy`): plain semantic HTML with no dark-theme styles for Google Docs and Gmail, images as PNG data, the words as shown for plain text |
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
@@ -324,6 +325,20 @@ nim r tests/tfiles.nim                    # one file
   message picks it up; it shows on hover. Measured 2026-11-30 (Windows
   11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
   stay; no tail-only rendering.
+
+- **Copy into Google Docs and Gmail** (decided 2026-11-30): a copy from
+  a chat reply or the Markdown preview pastes into Docs and Gmail like a
+  normal light document. Chrome's own copy writes each element's computed
+  styles into the HTML (our dark background, pale text, fonts), so
+  `richcopy.js` builds the clipboard's HTML again from the selection:
+  plain tags (headings, lists, quotes, tables, links, bold, code), no
+  colors or classes, a few inline styles that look right on white (code
+  in Courier New on light gray, table borders, the quote's bar), no syntax
+  colors; buttons, icons and hidden text left out; workspace images and
+  Mermaid drawings as PNG data (a drawing keeps its dark colors, on the
+  page's background). **The plain-text copy is the words as shown**, not
+  the Markdown source (the user's choice). The editor's source view and
+  inputs copy as before.
 
 - **Image viewer** (decided 2026-11-30, modeled on VS Code): png, jpg,
   gif, webp, avif, bmp and ico open in a read-only image tab (no text, no

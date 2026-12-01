@@ -282,6 +282,19 @@ way, and blocks with no language, `cobol` and `console` plain;
 `codemirror-langs.js` loaded only on the first non-Nim file or block. Not
 needed on macOS or Linux: it is all page code, nothing per OS.
 
+Copy into Google Docs and Gmail on 2026-11-30, by hand in Chrome (the
+copied HTML checked first in the Claude desktop browser pane through
+`execCommand("copy")`): a selection across a Markdown preview (headings, a
+nested list, task boxes, a quote, a code block, a table, a workspace image,
+a Mermaid diagram) and across a Haiku reply with the user message above it,
+pasted into a Google Doc and a Gmail draft: black text on white, no dark
+backgrounds, Docs headings, code in Courier New on light gray, table
+borders and alignment, both images, tight lists without gaps in Gmail, no
+copy button; partial selections inside code and bold keep them; raw HTML
+(`markdown-html.md`: a closed `<details>` gives only its summary, centered
+blocks, `<kbd>`); Notepad gets the words as shown, no Markdown marks; the
+editor's source view and a code block's copy button copy as before.
+
 ## macOS
 
 ### To check
@@ -298,6 +311,14 @@ needed on macOS or Linux: it is all page code, nothing per OS.
 - The editor's find bar in Chrome: Cmd+F opens it (not Chrome's find),
   Cmd+G / Cmd+Shift+G step through matches, Option+Enter selects them
   all, Cmd+Option+Enter in Replace replaces all.
+- Copy into Google Docs and Gmail with Cmd+C (passed on Windows on
+  2026-11-30): select across a Markdown preview (headings, a nested list,
+  task boxes, a quote, a code block, a table, a workspace image, a Mermaid
+  diagram) and across a chat reply with a user message above it, paste
+  into a Google Doc and a Gmail draft: black text on white, no dark
+  backgrounds, code in Courier New on light gray, table borders, both
+  images show; a paste into TextEdit (plain text) gives the words as
+  shown, no Markdown marks.
 - Apple Silicon / macOS 14+: `nimble test` and one delete from the tree.
 - Drag and drop in the tree in Chrome, and Cmd+Z in the tree undoing a
   move (not Chrome's or the editor's undo).
@@ -398,6 +419,7 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   trash isn't built for Linux yet (see `CLAUDE.md`, Open ends).
 - Ctrl+Alt+H folds the chat and isn't taken by the desktop (some Linux
   desktops bind Ctrl+Alt+letter keys). Alt+Z toggles word wrap.
+- Copy into Google Docs and Gmail: see macOS (Ctrl+C).
 - Copies from Nautilus / Dolphin into the tree, and "Open Containing
   Folder" (D-Bus `FileManager1.ShowItems`, else `xdg-open` on the folder).
   A file dropped on the chat: the copy-the-path notice, unless Chrome passes

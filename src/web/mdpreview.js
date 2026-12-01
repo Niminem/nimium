@@ -51,10 +51,14 @@
 // re-render shows unchanged ones at once. A drawing is a `[data-line]`
 // block like any other (double-click goes to its source); its text isn't
 // in the find bar's reach.
+//
+// A copy from the preview is cleaned for Google Docs and Gmail by
+// richcopy.js (`data-rich-copy` on the scrolling host).
 
 import { renderMarkdown } from "./markdown.js";
 import { TextFinder, isMod } from "./textfind.js";
 import { DiagramSet } from "./diagrams.js";
+import "./richcopy.js";
 
 const REFRESH_MS = 150;
 
@@ -93,6 +97,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
   host.className = "md-scroll";
   host.tabIndex = -1;
   host.setAttribute("aria-label", "Markdown preview");
+  host.dataset.richCopy = "";   // copies paste clean into Docs and Gmail (richcopy.js)
   const body = document.createElement("article");
   body.className = "md-body";
   host.append(body);

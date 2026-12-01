@@ -148,10 +148,11 @@ function relPath(p) {
 // `#L12`; a folder shows in the file tree (`nimiumEditor.showFolder`);
 // `#heading` scrolls to a heading in the same message; other schemes stay
 // inert. Code blocks get an icon-only copy button (`.chat-copy`, no text,
-// so neither the find bar nor a text selection picks it up).
+// so neither the find bar nor a text selection picks it up). A copy from
+// the log is cleaned for Docs and Gmail by richcopy.js (`data-rich-copy`).
 
 let md = null;   // {render, DiagramSet} once loaded
-const mdReady = Promise.all([import("./markdown.js"), import("./diagrams.js")])
+const mdReady = Promise.all([import("./markdown.js"), import("./diagrams.js"), import("./richcopy.js")])
   .then(([m, d]) => { md = { render: m.renderMarkdown, DiagramSet: d.DiagramSet }; })
   .catch((e) => console.warn("Chat replies stay plain text: Markdown not loaded:", e));
 
@@ -388,6 +389,7 @@ class Chat {
 
     this.pane = $("#pane-template").content.firstElementChild.cloneNode(true);
     this.log = $(".log", this.pane);
+    this.log.dataset.richCopy = "";   // copies paste clean into Docs and Gmail (richcopy.js)
     this.input = $("textarea", this.pane);
     this.sendBtn = $(".send", this.pane);
     this.stopBtn = $(".stop", this.pane);
