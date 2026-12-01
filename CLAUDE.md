@@ -521,6 +521,9 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
+   - Paths outside the workspace in replies (plan mode's files in
+     `~/.claude/plans/`) open in the editor: linked on the page, and the
+     server allowed to read files a chat wrote or named. Small.
    - Tool cards open the file at the edited line (Edit's input has the old
      and new text; `reveal` can select a range). Small.
    - Send the selection or the current file to the chat. Small; to decide:
