@@ -5,7 +5,7 @@ code in this project is written by AI agents through that chat, with only a
 little hand-coding. The user wrote [Neel](https://github.com/Niminem/Neel),
 the library that connects the two halves.
 
-The user develops on more than one Windows machine. Anything worth keeping
+The user develops on more than one machine. Anything worth keeping
 between sessions belongs in the repo (this file, README, module header
 comments, `spikes/`), not in local Claude memory or notes folders.
 
@@ -117,10 +117,11 @@ nim r tests/tfiles.nim                    # one file
 
 ## Conventions
 
-- Windows 11 is the main platform. Keep the POSIX branches compiling: check
-  with `nim check --os:linux` and `--os:macosx`.
-- The user works on Windows, macOS and Linux, so tests cover all three. Don't
-  skip a test on one OS because a helper is hard to write there (shell
+- Windows is the main development platform. The user also uses Nimium
+  heavily on macOS, and Linux must be supported too. Keep the POSIX branches
+  compiling: check with `nim check --os:linux` and `--os:macosx`.
+- Tests cover Windows, macOS and Linux. Don't skip a test on one OS
+  because a helper is hard to write there (shell
   scripts don't run on Windows): write fakes and helpers in Nim and compile
   them in the test, as `tsuggest` does with `fakesuggest.nim`. Skip only what
   the OS itself doesn't have (the Linux trash, `renameat2` on Windows).
@@ -364,6 +365,12 @@ nim r tests/tfiles.nim                    # one file
   page-side viewer may come later). Only the active chat keeps its messages
   on the page; long chats open on their last 3 MB of transcript, with Load
   earlier and Load all (asking above 50 MB).
+
+- **Extensions and more languages are much further out** (said
+  2026-11-30): hooks for user extensions (Vim bindings, for example) and
+  support for languages beyond Nim (JavaScript, Python). Not on the
+  roadmap yet; until then the README tells people to fork the repo and
+  point an agent at it.
 
 ## Next up
 

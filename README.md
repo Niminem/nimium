@@ -307,5 +307,24 @@ removes its temporary folder and its transcripts when it's done.
 
 ## Developing
 
-See [CLAUDE.md](CLAUDE.md) for the layout, conventions and the gotchas of
-building on Windows.
+See [CLAUDE.md](CLAUDE.md) for the layout, conventions and build notes for
+Windows, macOS and Linux.
+
+## Making it your own
+
+Nimium has no plugin system yet. If you want something it doesn't do (Vim
+key bindings, another theme, support for your language), fork it and point
+an agent at it. The codebase is small and there's no frontend build step,
+so an agent given the repo can find its way around and make most changes
+you'd want in a single chat.
+
+Much further out, and not on the roadmap yet:
+
+- **Extensions.** Hooks into most of the editor, so you can shape the IDE
+  to how you work (Vim bindings, for example) without forking it.
+- **More languages.** Support for languages beyond Nim, such as
+  JavaScript and Python.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
