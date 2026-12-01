@@ -120,8 +120,6 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
   `document.hidden` forced on in the pane).
 - Tab bars that overflow, by hand in Chrome with a real mouse (passed in
   the Claude desktop browser pane on 2026-11-30): see macOS.
-- Languages by hand in Chrome (passed in the Claude desktop browser pane on
-  2026-11-30): see macOS.
 
 ### Last verified
 
@@ -263,6 +261,16 @@ tabs; a long chat's Load earlier / Load all, switching chats (also while
 one streams a reply or waits for an approval, which are there on the way
 back), and the note for a chat whose transcript is missing.
 
+Languages on 2026-11-30, in the Claude desktop browser pane and then by
+hand in Chrome: a file of each kind (`.js`, `.ts`, `.tsx`, `.jsx`, `.py`,
+`.gd`, `.json`, `.css`, `.html`, `.md`, `.sh` and `.bashrc`, `.yaml`,
+`.toml`, `.c`, `.cpp`, `.rs`, `.wat`, `.xml`, `.svg`) colored, with its
+language in the status bar; `.txt` plain; a rename from `.txt` to `.py`
+colored it; a fenced block of each in the Markdown preview colored the same
+way, and blocks with no language, `cobol` and `console` plain;
+`codemirror-langs.js` loaded only on the first non-Nim file or block. Not
+needed on macOS or Linux: it is all page code, nothing per OS.
+
 ## macOS
 
 ### To check
@@ -347,16 +355,6 @@ back), and the note for a chat whose transcript is missing.
   scrolling" or "Automatically") the bar may not grow at all: check that
   the scrollbar then doesn't hide the tabs' bottom edge or the active tab's
   gold underline. Again with "Always".
-- Languages (passed on Windows in the Claude desktop browser pane on
-  2026-11-30): a file of each kind (`.js`, `.ts`, `.tsx`, `.py`, `.gd`,
-  `.json`, `.css`, `.html`, `.md`, `.sh` and `.zshrc`, `.yaml`, `.toml`,
-  `.c`, `.cpp`, `.rs`, `.wat`, `.xml`, `.svg`) opens colored, with its
-  language in the status bar; a `.txt` file stays plain; renaming a
-  `.txt` to `.py` colors it. In a Markdown preview, a fenced block of each
-  of those colors the same way, and blocks with no language, an unknown
-  one (`cobol`) or `console` stay plain. After a reload, the first
-  non-Nim file or block loads `codemirror-langs.js` once (DevTools,
-  Network) and shows plain for a moment, then colored.
 
 ### Last verified
 
@@ -426,7 +424,6 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   plain mouse wheel over either bar scrolls it sideways; a trackpad's
   sideways swipe still scrolls it; Ctrl+wheel / a pinch doesn't scroll it.
   GNOME's overlay scrollbars (if Chrome uses them there): as on macOS.
-- Languages, as on macOS.
 
 ### Last verified
 
