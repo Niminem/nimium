@@ -73,6 +73,22 @@
 // keeps its own until Send, a double-click on the bar goes back to auto,
 // and it isn't saved.
 //
+// Context and usage. The meter left of Send shows how full the context
+// window is: the input side of the last main-thread API call (new input
+// plus both cache counts), from `message_start` and `assistant` events, and
+// from the transcript's assistant events (history.nim keeps their counts) for
+// a reopened chat. The window's size comes from a `result`'s `modelUsage`
+// or from `get_context_usage` (with the compaction point), and is kept in
+// chats.json with the chat, so a reload or a restart draws the whole meter
+// at once; `contextWindows` / `compactPoints` share what's known by model.
+// A click opens a popover over the log with what `/context` and `/usage`
+// show: `neel.claudeInfo` writes a control request that spends no tokens,
+// and the `control_response` with its id settles `info`'s promise. It asks
+// when the popover opens, never by itself; a reopened chat's process is
+// started (with --resume, no tokens) to answer, a new chat's isn't (that
+// would fix its model). The account's limits are the same in every chat, so
+// a chat without a process asks a running one.
+//
 // Files dropped on the chat from the OS add "Reference: <path>" lines to
 // the message box (see "files dropped on the chat"); nothing is copied.
 //
@@ -325,17 +341,163 @@ function textOf(content) {
   return "";
 }
 
+// --- context and usage (see the header) --------------------------------------------
+
+const contextWindows = new Map();   // model -> its context window, from any result seen or saved
+const compactPoints = new Map();    // model -> where Claude Code compacts, from get_context_usage or saved
+let infoSeq = 0;                    // numbers `claudeInfo` request ids
+
+function tokensText(n) {
+  if (n < 1000) return String(n);
+  if (n < 10_000) return `${(n / 1000).toFixed(1)}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${+(n / 1_000_000).toFixed(2)}M`;
+}
+
+function percentText(part, whole) {
+  const p = part / whole * 100;
+  return part > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
+}
+
+const moneyText = (usd) => `$${usd.toFixed(usd >= 1 ? 2 : 4)}`;
+
+function secondsText(ms) {
+  const s = ms / 1000;
+  return s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+}
+
+function resetText(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const soon = d - Date.now() < 6 * 86_400_000;
+  return "resets " + d.toLocaleString([], soon
+    ? { weekday: "short", hour: "numeric", minute: "2-digit" }
+    : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// The stacked bar's colors, by category id (Claude Code's own color names
+// are for its terminal).
+const CATEGORY_COLORS = [
+  [/memory/, "var(--accent)"], [/mcp/, "var(--syn-function)"], [/skill/, "var(--syn-pragma)"],
+  [/agent/, "var(--syn-number)"], [/message/, "var(--ok)"], [/tool/, "var(--tool)"],
+  [/prompt/, "var(--syn-property)"],
+];
+function categoryColor(c) {
+  if (c.kind !== "used") return "";
+  for (const [re, color] of CATEGORY_COLORS) if (re.test(c.id ?? "")) return color;
+  return "var(--muted)";
+}
+
+// What a category folds open to: {items: [name, tokens, className?][],
+// note} from the rest of the `get_context_usage` answer. Claude Code gives
+// a headless session no per-tool counts for the system tools (nor its
+// memory files: FINDINGS.md), so those are the tool names from the last
+// `init` (`toolNames`), without numbers.
+function categoryFold(c, r, toolNames) {
+  const id = c.id ?? "";
+  if (id === "system_tools" && toolNames.length) {
+    return { items: toolNames.filter((t) => !t.startsWith("mcp__")).map((t) => [t, null]),
+             note: "Loaded and deferred tools. Claude Code doesn't count them one by one here." };
+  }
+  if (/mcp_instructions/.test(id)) {
+    return { items: (Array.isArray(r.mcpInstructions) ? r.mcpInstructions : [])
+      .filter((x) => typeof x?.tokens === "number").map((x) => [x.serverName ?? x.name ?? "?", x.tokens]) };
+  }
+  return { items: categoryItems(c, r) };
+}
+
+function categoryItems(c, r) {
+  const id = c.id ?? "";
+  const named = (list, name) => (Array.isArray(list) ? list : [])
+    .filter((x) => typeof x?.tokens === "number").map((x) => [name(x), x.tokens]);
+  if (/memory/.test(id)) return named(r.memoryFiles, (f) => f.path ?? f.name ?? "?");
+  if (/skill/.test(id)) return named(r.skills?.skillFrontmatter, (s) => s.name ?? "?");
+  if (/agent/.test(id)) return named(r.agents, (a) => a.agentType ?? a.name ?? "?");
+  if (/mcp_tools/.test(id)) {
+    const servers = new Map();
+    for (const t of Array.isArray(r.mcpTools) ? r.mcpTools : []) {
+      if (typeof t?.tokens !== "number" || !!t.isLoaded === !!c.isDeferred) continue;
+      const name = t.serverName ?? "?";
+      servers.set(name, (servers.get(name) ?? 0) + t.tokens);
+    }
+    return [...servers];
+  }
+  if (id === "messages") {
+    // The breakdown's own attachment count doesn't add up with the category
+    // (seen 2.1.330: 30k of attachments in 7k of messages), so the rest of
+    // the category is shown as one row.
+    const b = r.messageBreakdown ?? {};
+    const num = (n) => typeof n === "number" && n > 0 ? n : 0;
+    const items = [["Your messages", num(b.userMessageTokens)], ["Claude's messages", num(b.assistantMessageTokens)],
+                   ["Tool calls and results", num(b.toolCallTokens) + num(b.toolResultTokens)]];
+    // Each tool's calls and results, biggest first, under their total.
+    const byTool = (Array.isArray(b.toolCallsByType) ? b.toolCallsByType : [])
+      .map((t) => [t?.name ?? "?", num(t?.callTokens) + num(t?.resultTokens), "ctx-indent"])
+      .filter(([, n]) => n > 0)
+      .sort((x, y) => y[1] - x[1]);
+    items.splice(3, 0, ...byTool);
+    const shown = items.filter(([, n]) => n > 0);
+    const counted = shown.reduce((sum, [, n, cls]) => cls ? sum : sum + n, 0);
+    if (shown.length && c.tokens - counted > 0) shown.push(["Other (reminders, attachments)", c.tokens - counted]);
+    return shown;
+  }
+  return [];
+}
+
+function ctxSection(title, sum = "") {
+  const sec = el("section", "ctx-sec");
+  const head = el("div", "ctx-sec-head");
+  head.append(el("span", "", title), el("span", "ctx-sum", sum));
+  sec.append(head);
+  return sec;
+}
+
+function ctxRow(name, tokens, color, dim = false) {
+  const row = el("div", dim ? "ctx-row dim" : "ctx-row");
+  const swatch = el("span", "ctx-swatch");
+  swatch.style.background = color || "transparent";
+  swatch.style.border = color ? "" : "1px solid var(--border)";
+  row.append(swatch, el("span", "ctx-name", name), el("span", "ctx-lead"), el("span", "ctx-n", tokensText(tokens)));
+  return row;
+}
+
+// A row that folds open to `items` (a <details>, its text kept on the page).
+function ctxFold(row, { items, note = "" }) {
+  if (!items.length) return row;
+  const details = el("details");
+  const summary = el("summary");
+  summary.append(row);
+  const sub = el("div", "ctx-sub");
+  if (note) sub.append(el("div", "ctx-subnote", note));
+  for (const [name, n, cls] of items) {
+    const r = el("div", cls ? `ctx-row ${cls}` : "ctx-row");
+    r.append(el("span", "ctx-name", name));
+    if (typeof n === "number") r.append(el("span", "ctx-lead"), el("span", "ctx-n", tokensText(n)));
+    r.firstChild.title = name;
+    sub.append(r);
+  }
+  details.append(summary, sub);
+  return details;
+}
+
+function ctxMessage(sec, text, isError = false) {
+  sec.append(el("div", isError ? "ctx-msg error" : "ctx-msg", text));
+}
+
 function saveChats() {
   // Stored by Nim in <workspace>/.nimium/chats.json (each run has a new
   // origin, so localStorage would not survive a restart).
+  // `context`: the window and compaction point last learned (see "context
+  // and usage"), so the meter is whole again after a reload or a restart.
   const list = [...chats.values()].map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
+    ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
   }));
   neel.saveChatList.send(list);
 }
 
 class Chat {
-  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", resumable = false } = {}) {
+  constructor({ id = crypto.randomUUID(), title = "New chat", model = "", resumable = false, context = null } = {}) {
     this.id = id;
     this.title = title;
     this.model = model;
@@ -371,6 +533,19 @@ class Chat {
     this.diagrams = null;         // DiagramSet, made for the first Mermaid block
     this.recent = [];             // the last live user/assistant events
     this.lateNotes = [];          // notes made while hidden
+    this.meter = { tokens: null, max: 0, compactAt: 0, model: "" };  // the context meter
+    if (typeof context?.model === "string" && context.max > 0) {   // saved by saveChats
+      this.meter.model = context.model;
+      this.meter.max = context.max;
+      this.meter.compactAt = context.compactAt > 0 ? context.compactAt : 0;
+      if (!contextWindows.has(context.model)) contextWindows.set(context.model, context.max);
+      if (this.meter.compactAt && !compactPoints.has(context.model)) compactPoints.set(context.model, this.meter.compactAt);
+    }
+    this.cost = null;             // the conversation's API price (`total_cost_usd`)
+    this.lastTurnMs = 0;          // the last turn's `duration_ms`
+    this.toolNames = [];          // the tools the last `init` listed (names only)
+    this.infoWaits = new Map();   // claudeInfo request id -> {resolve, reject, timer}
+    this.detailsGen = 0;          // bumped when the popover closes or opens again
     this.buildDom();
   }
 
@@ -394,7 +569,18 @@ class Chat {
     this.sendBtn = $(".send", this.pane);
     this.stopBtn = $(".stop", this.pane);
     this.statusEl = $(".status", this.pane);
-    this.costEl = $(".cost", this.pane);
+    this.meterBtn = $(".ctx-meter", this.pane);
+    this.meterFill = $(".ctx-meter .ctx-fill", this.pane);
+    this.meterTick = $(".ctx-meter .ctx-tick", this.pane);
+    this.meterText = $(".ctx-meter .ctx-text", this.pane);
+    this.pop = $(".ctx-pop", this.pane);
+    this.meterBtn.addEventListener("click", () => this.pop.hidden ? this.openDetails() : this.closeDetails());
+    this.pane.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || this.pop.hidden || e.defaultPrevented) return;
+      e.preventDefault();
+      this.closeDetails(this.pop.contains(document.activeElement));
+    });
+    this.drawMeter();
     this.modelSel = $(".model", this.pane);
     this.modelSel.value = this.model;
     this.modelSel.addEventListener("change", () => { this.model = this.modelSel.value; saveChats(); });
@@ -855,6 +1041,257 @@ class Chat {
     }
   }
 
+  // --- context and usage (see the header) ----------------------------------------
+
+  // The input side of a main-thread API call's usage, with its model.
+  setContext(usage, model) {
+    if (!usage || this.target) return;   // Load earlier: older numbers
+    const n = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) +
+              (usage.cache_read_input_tokens ?? 0);
+    if (!n) return;   // a synthetic message (not signed in)
+    this.meter.tokens = n;
+    if (model) this.useModel(model);
+    this.drawMeter();
+  }
+
+  // The model the meter measures: its window and compaction point, when known.
+  useModel(model) {
+    if (model === this.meter.model) return;
+    this.meter.model = model;
+    this.meter.max = contextWindows.get(model) ?? 0;
+    this.meter.compactAt = compactPoints.get(model) ?? 0;
+  }
+
+  // Learned the window or the compaction point: remembered in chats.json.
+  learnedContext(max, compactAt) {
+    if (max === this.meter.max && compactAt === this.meter.compactAt) return;
+    this.meter.max = max;
+    this.meter.compactAt = compactAt;
+    this.drawMeter();
+    saveChats();
+  }
+
+  drawMeter() {
+    const { tokens, max, compactAt } = this.meter;
+    const known = tokens !== null;
+    this.meterFill.style.width = known && max ? `${Math.min(100, tokens / max * 100)}%` : "0";
+    this.meterTick.hidden = !(compactAt && max);
+    if (compactAt && max) this.meterTick.style.left = `${compactAt / max * 100}%`;
+    const limit = compactAt || max;
+    this.meterBtn.classList.toggle("high", known && limit > 0 && tokens >= 0.8 * limit);
+    this.meterText.textContent = !known ? "—"
+      : max ? `${tokensText(tokens)} / ${tokensText(max)} · ${percentText(tokens, max)}` : tokensText(tokens);
+    let title = !known ? "Context window: nothing sent yet"
+      : `Context window: ${tokens.toLocaleString()}` + (max ? ` of ${max.toLocaleString()} tokens` : " tokens");
+    if (compactAt) title += `, compacts at ${compactAt.toLocaleString()}`;
+    this.meterBtn.title = title + " · click for details";
+  }
+
+  // Asks this chat's running claude for `subtype` (see the header).
+  info(subtype) {
+    const id = `nimium-info-${++infoSeq}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.infoWaits.delete(id);
+        reject(new Error("Claude Code didn't answer"));
+      }, 20_000);
+      this.infoWaits.set(id, { resolve, reject, timer });
+      neel.claudeInfo(this.id, id, subtype).catch((e) => {
+        clearTimeout(timer);
+        this.infoWaits.delete(id);
+        reject(e);
+      });
+    });
+  }
+
+  onControlResponse(ev) {
+    const r = ev.response;
+    const wait = this.infoWaits.get(r?.request_id);
+    if (!wait) return;   // an interrupt's answer, ...
+    this.infoWaits.delete(r.request_id);
+    clearTimeout(wait.timer);
+    if (r.subtype === "success") wait.resolve(r.response ?? {});
+    else wait.reject(new Error(r.error || "Claude Code couldn't answer"));
+  }
+
+  failInfo(message) {
+    for (const wait of this.infoWaits.values()) {
+      clearTimeout(wait.timer);
+      wait.reject(new Error(message));
+    }
+    this.infoWaits.clear();
+  }
+
+  closeDetails(focusMeter = false) {
+    if (this.pop.hidden) return;
+    this.pop.hidden = true;
+    this.detailsGen++;
+    this.meterBtn.setAttribute("aria-expanded", "false");
+    if (focusMeter) this.meterBtn.focus();
+  }
+
+  // The popover: what's known at once, then each section as its answer arrives.
+  async openDetails() {
+    const gen = ++this.detailsGen;
+    this.pop.hidden = false;
+    this.meterBtn.setAttribute("aria-expanded", "true");
+    const context = ctxSection("Context");
+    const session = ctxSection("This session");
+    const account = ctxSection("Account");
+    this.pop.replaceChildren(context, session, account);
+    this.drawSession(session, null);
+    ctxMessage(context, "Loading…");
+    ctxMessage(account, "Loading…");
+
+    if (!this.running && this.resumable) {
+      try {
+        await neel.claudeStart(this.id, true, this.model);   // --resume, no tokens
+        this.running = true;
+        this.refresh();
+      } catch (e) {
+        if (gen !== this.detailsGen) return;
+        context.lastChild.remove();
+        ctxMessage(context, `Could not start Claude Code: ${e.message}`, true);
+      }
+    }
+    if (gen !== this.detailsGen) return;
+    const accountFrom = this.running ? this : [...chats.values()].find((c) => c.running);
+
+    if (this.running) {
+      this.info("get_context_usage").then(
+        (r) => { if (gen === this.detailsGen) this.drawContext(context, r); },
+        (e) => { if (gen === this.detailsGen) { context.lastChild.remove(); ctxMessage(context, e.message, true); } });
+    } else if (context.lastChild.textContent === "Loading…") {
+      context.lastChild.remove();
+      ctxMessage(context, "The breakdown shows once this chat has started: send a message.");
+    }
+    if (accountFrom) {
+      accountFrom.info("get_usage").then(
+        (r) => {
+          if (gen !== this.detailsGen) return;
+          if (accountFrom === this) this.drawSession(session, r.session);
+          this.drawAccount(account, r);
+        },
+        (e) => { if (gen === this.detailsGen) { account.lastChild.remove(); ctxMessage(account, e.message, true); } });
+    } else {
+      account.lastChild.remove();
+      ctxMessage(account, "Shown once a chat is running.");
+    }
+  }
+
+  drawContext(sec, r) {
+    const total = r.totalTokens, max = r.maxTokens;
+    if (typeof total !== "number" || !(max > 0)) {
+      sec.lastChild.remove();
+      ctxMessage(sec, "Claude Code's answer had no token counts.", true);
+      return;
+    }
+    // The meter follows the breakdown, which knows the window and the compaction point.
+    const compactAt = r.isAutoCompactEnabled && r.autoCompactThreshold > 0 ? r.autoCompactThreshold : 0;
+    this.meter.tokens = total;
+    if (r.model) {
+      this.meter.model = r.model;
+      contextWindows.set(r.model, max);
+      compactPoints.set(r.model, compactAt);
+    }
+    this.learnedContext(max, compactAt);
+    this.drawMeter();
+
+    sec.replaceChildren(ctxSection("Context", `${tokensText(total)} / ${tokensText(max)} · ${percentText(total, max)}`).firstChild);
+    const cats = (Array.isArray(r.categories) ? r.categories : []).filter((c) => typeof c?.tokens === "number");
+    const stack = el("div", "ctx-stack");
+    const parts = new Map();   // category -> its piece of the bar
+    for (const c of cats) {
+      const color = categoryColor(c);
+      if (!color || !c.tokens) continue;
+      const part = el("span");
+      part.style.width = `${c.tokens / max * 100}%`;
+      part.style.background = color;
+      part.title = `${c.name}: ${c.tokens.toLocaleString()}`;
+      parts.set(c, part);
+      stack.append(part);
+    }
+    if (this.meter.compactAt) {
+      const tick = el("span", "ctx-tick");
+      tick.style.position = "absolute";
+      tick.style.left = `${this.meter.compactAt / max * 100}%`;
+      stack.append(tick);
+    }
+    sec.append(stack);
+    for (const c of cats) {
+      const row = ctxRow(c.name ?? c.id ?? "?", c.tokens, categoryColor(c), c.kind !== "used");
+      // Pointing at a row or its piece of the bar marks both.
+      const part = parts.get(c);
+      if (part) {
+        const mark = (on) => {
+          row.classList.toggle("hot", on);
+          part.classList.toggle("hot", on);
+          stack.classList.toggle("focus", on);
+        };
+        for (const node of [row, part]) {
+          node.addEventListener("mouseenter", () => mark(true));
+          node.addEventListener("mouseleave", () => mark(false));
+        }
+      }
+      sec.append(ctxFold(row, categoryFold(c, r, this.toolNames)));
+    }
+    const notes = [];
+    if (this.meter.compactAt) notes.push(`Compacts at ${tokensText(this.meter.compactAt)}.`);
+    else if (r.isAutoCompactEnabled === false) notes.push("Auto-compact is off.");
+    if (cats.some((c) => c.kind === "deferred")) notes.push("Deferred tools load only when Claude looks them up.");
+    if (notes.length) sec.append(el("div", "ctx-note", notes.join(" ")));
+  }
+
+  // `s`: get_usage's `session`, or null for what this page saw itself.
+  drawSession(sec, s) {
+    const head = sec.firstChild;
+    sec.replaceChildren(head);
+    const kv = el("div", "ctx-kv");
+    const add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
+    const cost = typeof s?.total_cost_usd === "number" ? s.total_cost_usd : this.cost;
+    add("API price", cost === null ? "—" : moneyText(cost));
+    const models = Object.entries(s?.model_usage ?? {}).filter(([, u]) => typeof u?.costUSD === "number");
+    if (models.length > 1) for (const [m, u] of models) add(m, moneyText(u.costUSD));
+    if (this.meter.model) add("Model", this.meter.model);
+    if (typeof s?.total_lines_added === "number") add("Lines", `+${s.total_lines_added} −${s.total_lines_removed ?? 0}`);
+    if (s?.total_api_duration_ms > 0) add("API time", secondsText(s.total_api_duration_ms));
+    if (this.lastTurnMs) add("Last turn", secondsText(this.lastTurnMs));
+    sec.append(kv);
+    sec.append(el("div", "ctx-note",
+      "What this conversation's tokens cost at API list prices. A subscription isn't billed by the token."));
+  }
+
+  drawAccount(sec, r) {
+    const head = sec.firstChild;
+    sec.replaceChildren(head);
+    if (r.subscription_type) {
+      head.lastChild.textContent = `${r.subscription_type[0].toUpperCase()}${r.subscription_type.slice(1)} plan`;
+    }
+    const limits = (r.rate_limits_available && Array.isArray(r.rate_limits?.limits) ? r.rate_limits.limits : [])
+      .filter((l) => typeof l?.percent === "number");
+    if (!limits.length) {
+      ctxMessage(sec, "No plan limits for this sign-in.");
+      return;
+    }
+    const GROUPS = { weekly: "Weekly", five_hour: "5-hour", session: "5-hour", daily: "Daily" };
+    const scoped = limits.some((l) => l.scope);
+    for (const l of limits) {
+      const group = GROUPS[l.group] ?? String(l.group ?? l.kind ?? "Limit").replace(/_/g, " ");
+      const scope = l.scope?.model?.display_name ?? l.scope?.surface?.display_name ?? "";
+      const label = scope ? `${group} · ${scope}` : scoped ? `${group} · all models` : group;
+      const row = el("div", "ctx-limit");
+      if (l.severity && l.severity !== "normal" || l.percent >= 80) row.classList.add("warn");
+      if (l.is_active === false) row.classList.add("dim");
+      const bar = el("span", "ctx-bar");
+      const fill = el("span", "ctx-fill");
+      fill.style.width = `${Math.min(100, l.percent)}%`;
+      bar.append(fill);
+      row.append(el("span", "", label), bar,
+                 el("span", "ctx-n", `${Math.round(l.percent)}%` + (l.resets_at ? ` · ${resetText(l.resets_at)}` : "")));
+      sec.append(row);
+    }
+  }
+
   // --- events ------------------------------------------------------------------
 
   // `size`: the event's bytes in the transcript (or its stream-json line),
@@ -882,7 +1319,8 @@ class Chat {
         case "user": return this.onUser(ev);
         case "control_request": return this.onControlRequest(ev);
         case "result": return this.onResult(ev);
-        default: return;  // rate_limit_event, control_response, ...
+        case "control_response": return this.onControlResponse(ev);
+        default: return;  // rate_limit_event, ...
       }
     } finally {
       this.current = null;
@@ -903,6 +1341,7 @@ class Chat {
           this.note(`Claude exited (code ${ev.code}). Send a message to resume.`, ev.code !== 0);
         }
         this.pending = 0;
+        this.failInfo("Claude Code exited");
         this.endStreaming();
         this.setStatus("stopped");
         break;
@@ -912,7 +1351,14 @@ class Chat {
 
   onSystem(ev) {
     if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, false);
-    else if (ev.subtype === "init") this.setStatus(ev.model || "");
+    else if (ev.subtype === "init") {
+      this.setStatus(ev.model || "");
+      if (Array.isArray(ev.tools)) this.toolNames = ev.tools.filter((t) => typeof t === "string");
+      if (ev.model && ev.model !== this.meter.model) {
+        this.useModel(ev.model);
+        this.drawMeter();
+      }
+    }
     else if (ev.subtype === "status" && ev.status === "requesting") this.setStatus("working…");
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
   }
@@ -920,6 +1366,7 @@ class Chat {
   onStream(ev) {
     if (ev.parent_tool_use_id) return;  // a subagent's stream
     const e = ev.event;
+    if (e.type === "message_start") this.setContext(e.message?.usage, e.message?.model);
     if (e.type === "content_block_start" && e.content_block?.type === "text") {
       this.endStreaming();
       this.streamOpen = true;
@@ -968,6 +1415,7 @@ class Chat {
       this.note(`${textOf(ev.message?.content) || ev.error}`, true, false);
       return;
     }
+    if (!ev.parent_tool_use_id) this.setContext(ev.message?.usage, ev.message?.model);
     for (const block of ev.message?.content ?? []) {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
@@ -1049,9 +1497,13 @@ class Chat {
     this.endStreaming();
     this.openTextBlocks = 0;
     this.pending = Math.max(0, this.pending - 1);
-    if (typeof ev.total_cost_usd === "number") {
-      this.costEl.textContent = `$${ev.total_cost_usd.toFixed(4)} this session`;
+    if (typeof ev.total_cost_usd === "number") this.cost = ev.total_cost_usd;
+    if (typeof ev.duration_ms === "number") this.lastTurnMs = ev.duration_ms;
+    for (const [model, u] of Object.entries(ev.modelUsage ?? {})) {
+      if (u?.contextWindow > 0) contextWindows.set(model, u.contextWindow);
     }
+    const size = contextWindows.get(this.meter.model);
+    if (size) this.learnedContext(size, this.meter.compactAt);
     if (ev.is_error && ev.terminal_reason !== "aborted_streaming" && ev.terminal_reason !== "api_error") {
       this.note(`Turn failed: ${ev.result || ev.terminal_reason || ev.subtype}`, true);
     }
@@ -1394,6 +1846,13 @@ $("#chat").addEventListener("drop", (e) => {
 // For the power button (power.js): chats with a turn still open, which
 // shutting down would interrupt (an approval waiting counts too).
 // For the chat's find bar (chatfind.js): the active chat's tab, pane and log.
+// A click outside a chat's open popover (or in another chat) closes it.
+document.addEventListener("pointerdown", (e) => {
+  for (const c of chats.values()) {
+    if (!c.pop.hidden && !c.pop.contains(e.target) && !c.meterBtn.contains(e.target)) c.closeDetails();
+  }
+});
+
 window.nimiumChat = {
   busyCount: () => [...chats.values()].filter((c) => c.pending > 0).length,
   active() {

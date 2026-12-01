@@ -178,10 +178,12 @@
       </header>
       <div class="log" aria-live="polite" tabindex="-1"></div>
       <form class="composer">
+        <div class="ctx-pop" role="dialog" aria-label="Context and usage" hidden></div>
         <div class="composer-grip" title="Drag to make the box taller · double-click for auto"></div>
         <textarea rows="2" placeholder="Ask Claude… (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-actions">
-          <span class="cost muted"></span>
+          <button type="button" class="ctx-meter" aria-haspopup="dialog" aria-expanded="false"
+                  title="Context window · click for details"><span class="ctx-bar"><span class="ctx-fill"></span><span class="ctx-tick" hidden></span></span><span class="ctx-text">0%</span></button>
           <button type="button" class="stop" hidden>Stop</button>
           <button type="submit" class="send">Send</button>
         </div>

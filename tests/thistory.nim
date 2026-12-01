@@ -125,6 +125,23 @@ suite "history":
     check tr["rest"].getInt == 0
     check tr["at"].len == 7
 
+  test "transcript: assistant events keep the input token counts and the model":
+    let dir = projects / encodeCwd(ws)
+    var a = assistant("a1", "u1", %*[{"type": "text", "text": "hi"}])
+    a["message"]["usage"] = %*{"input_tokens": 2, "cache_creation_input_tokens": 10985,
+                               "cache_read_input_tokens": 17425, "output_tokens": 4,
+                               "service_tier": "standard",
+                               "cache_creation": {"ephemeral_1h_input_tokens": 10985}}
+    writeTranscript(dir, idA, [user("u1", "", "hello"), a,
+                               user("u2", "a1", "again"),
+                               assistant("a2", "u2", %*[{"type": "text", "text": "no usage"}])])
+    let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
+    check evs[1]["message"]["usage"] == %*{"input_tokens": 2,
+      "cache_creation_input_tokens": 10985, "cache_read_input_tokens": 17425}
+    check evs[1]["message"]["model"].getStr == "claude-haiku-5-5"
+    check not evs[3]["message"].hasKey("usage")
+    check not evs[3]["message"].hasKey("model")
+
   test "transcript: by size, from the end, then earlier from an event":
     var recs: seq[JsonNode]
     var parent = ""

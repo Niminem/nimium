@@ -14,7 +14,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | Path | What it is |
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
-| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state), the chats' environment, `claudeStatus` (installed, signed in) |
+| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state, info requests for `/context` and `/usage` data), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
@@ -26,7 +26,7 @@ comments, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar |
+| `src/web/app.js` | Chat sidebar: tabs, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
 | `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -309,9 +309,8 @@ nim r tests/tfiles.nim                    # one file
   output, thinking and notes stay plain text (tool cards, tool output and
   thinking to be discussed later; to do as well: a subagent's output (the
   Task tool) is skipped entirely, only its card shows; approval cards show
-  the command or new text raw, with no colors or diff; session statistics
-  somewhere in the chat panel (above or below the log, place to be
-  decided), such as how full the context window is). **Live while streaming**: the reply is drawn again
+  the command or new text raw, with no colors or diff). **Live while
+  streaming**: the reply is drawn again
   from its whole text at most every 100 ms (longer for long replies), and
   once more when its block ends; an open code fence runs to the end; the
   log keeps today's scrolling. **Mermaid drawn once the reply ends** (a
@@ -332,6 +331,27 @@ nim r tests/tfiles.nim                    # one file
   message picks it up; it shows on hover. Measured 2026-11-30 (Windows
   11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
   stay; no tail-only rendering.
+
+- **Context and usage** (decided 2026-11-30): a context meter left of
+  Send (where the session's cost used to be) shows how full the chat's
+  context window is (`32k / 1M · 3%`), live from each API call's usage
+  (and from the transcript for a reopened chat), amber from 80% of the
+  compaction point; the window and compaction point are kept in
+  chats.json, so a reload shows the whole meter at once. A click opens a popover upward over the log, not the
+  header or the status bar: Context (the `/context` breakdown by category;
+  dotted leaders from name to number, and the row under the pointer is
+  bold with its piece of the bar marked, so the eye can follow a row;
+  lists folding open: skills, MCP, messages with each tool's calls and
+  results; system tools by name only, since Claude Code gives a headless
+  session no per-tool counts, nor its memory files), This session (the conversation's cost at API list prices, shown
+  on purpose although the user is on a subscription, for comparing costs
+  later; model, lines, API time, last turn), Account (the plan's limits
+  with reset times, as `/usage` shows them). Its data comes from the
+  `get_context_usage` and `get_usage` control requests (FINDINGS.md):
+  asked when the popover opens, never by themselves, no tokens. A reopened
+  chat's process is started to answer; a new chat's isn't (it would fix
+  the model). **Unhandled events stay unlogged** (the user's choice: the
+  CLI has over 100 event subtypes; no console logging or alerts for them).
 
 - **Copy into Google Docs and Gmail** (decided 2026-11-30): a copy from
   a chat reply or the Markdown preview pastes into Docs and Gmail like a

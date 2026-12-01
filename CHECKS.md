@@ -100,7 +100,10 @@ when someone runs into them.
 
 The stream-json protocol and transcript format are undocumented. Run
 `nimble testclaude` and open an old chat from the history list. Verified
-on 2.1.330 (macOS) and 2.1.325 (Windows 11).
+on 2.1.330 (macOS) and 2.1.325 (Windows 11). Then send a Haiku message and
+open the context meter's details: the breakdown (`get_context_usage`) and
+the account's limits (`get_usage`) are undocumented control requests
+(verified on 2.1.330, Windows 11, 2026-11-30).
 
 ## Windows
 
@@ -120,6 +123,34 @@ on 2.1.330 (macOS) and 2.1.325 (Windows 11).
   `document.hidden` forced on in the pane).
 - Tab bars that overflow, by hand in Chrome with a real mouse (passed in
   the Claude desktop browser pane on 2026-11-30): see macOS.
+- The context meter by hand in Chrome with a real mouse (passed in the
+  Claude desktop browser pane on 2026-11-30 with a Haiku chat, hovering
+  checked with synthetic events):
+  - A new chat's meter shows "—" and its details say the breakdown comes
+    after the first message, without starting a process (the model picker
+    stays open).
+  - During the first reply the meter fills and reads `30k / 1M · 3%`; its
+    tooltip names the tokens, the window and the compaction point.
+  - The details: Context (stacked bar with a tick at the compaction point,
+    one row per category), This session (API price, model, lines, API
+    time, last turn), Account (plan, limits with reset times).
+  - Pointing at a row marks it (background, bold name and number) and dims
+    the rest of the bar; pointing at a piece of the bar marks its row. The
+    dotted leaders are visible on every row.
+  - The folds open: System tools (names only, with the note), MCP server
+    instructions, MCP tools, Skills, Messages (after a turn that used a
+    tool: that tool's calls and results under "Tool calls and results",
+    and "Other" for the rest).
+  - Esc (from the message box and from inside the details) and a click
+    outside close it; a click on the meter toggles it.
+  - After a reload: the meter is whole at once (`32k / 1M · 3%`, fill,
+    tick) with no click, from the transcript and chats.json. The details
+    of a chat whose process had stopped start it again (no tokens), and
+    the price carries over. After restarting Nimium, a chat's window and
+    tick come back from chats.json. A chat with only `/context` in it (no
+    model call, so no counts in its transcript) shows "—" with the tick.
+  - A meter at 80% of the compaction point turns amber (not reached in
+    the pane: needs a long chat, or a lower `autoCompactThreshold`).
 
 ### Last verified
 
@@ -404,6 +435,8 @@ chat's message box keeps its own select all.
 - The chat's message box: as in Windows' last pass (Cmd+V for the paste),
   plus a Japanese or Chinese input method: Enter that ends a composition
   doesn't send, and the box grows as the composed text wraps.
+- The context meter (passed on Windows in the Claude desktop browser pane
+  on 2026-11-30): as in Windows' list, with the trackpad for hovering.
 
 ### Last verified
 
@@ -475,6 +508,8 @@ Nothing has run on Linux yet, only `nim check --os:linux`. On the first run:
   sideways swipe still scrolls it; Ctrl+wheel / a pinch doesn't scroll it.
   GNOME's overlay scrollbars (if Chrome uses them there): as on macOS.
 - The chat's message box and its drag bar: as in Windows' last pass.
+- The context meter (passed on Windows in the Claude desktop browser pane
+  on 2026-11-30): as in Windows' list.
 
 ### Last verified
 

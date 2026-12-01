@@ -799,7 +799,89 @@ button.icon svg {
   padding: 6px 8px;
 }
 .composer-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-.composer-actions .cost { margin-right: auto; font-size: 12px; }
+
+/* The context meter left of Send and its details popover (app.js, "context
+   and usage"). The popover opens upward from the composer, over the log. */
+.composer-actions .ctx-meter {
+  margin-right: auto;
+  display: flex; align-items: center; gap: 6px;
+  padding: 2px 6px;
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.composer-actions .ctx-meter:hover, .composer-actions .ctx-meter[aria-expanded="true"] {
+  border-color: var(--border); color: var(--text); background: var(--bg-raised);
+}
+.ctx-bar {
+  position: relative; display: block;
+  width: 64px; height: 6px; border-radius: 3px;
+  background: var(--bg-input); overflow: hidden;
+}
+.ctx-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--muted); }
+.ctx-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); opacity: 0.6; }
+.ctx-meter.high .ctx-fill { background: var(--warning); }
+.ctx-meter.high .ctx-text { color: var(--warning); }
+
+.ctx-pop {
+  position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px);
+  z-index: 20;
+  max-height: min(70vh, 560px); overflow-y: auto;
+  padding: 10px 12px 12px;
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+.ctx-pop[hidden] { display: none; }
+.ctx-sec + .ctx-sec { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.ctx-sec-head {
+  display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+  color: var(--muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.ctx-sec-head .ctx-sum { text-transform: none; letter-spacing: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.ctx-msg { color: var(--muted); }
+.ctx-msg.error { color: var(--error); }
+.ctx-stack {
+  position: relative; display: flex; height: 10px; margin: 2px 0 8px;
+  border-radius: 3px; overflow: hidden; background: var(--bg-input);
+}
+.ctx-stack > span { height: 100%; min-width: 0; transition: opacity 0.1s; }
+.ctx-stack .ctx-tick { opacity: 0.8; }
+.ctx-stack.focus > span:not(.hot):not(.ctx-tick) { opacity: 0.25; }
+/* A row: swatch, name, a dotted leader to the number (so the eye can follow
+   a row across), number. The row under the pointer is marked, with its
+   piece of the bar. */
+.ctx-row {
+  display: grid; grid-template-columns: 10px minmax(0, max-content) 1fr auto; align-items: center; gap: 6px;
+  margin: 0 -4px; padding: 1px 4px; border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-row .ctx-swatch { width: 8px; height: 8px; border-radius: 2px; }
+.ctx-row .ctx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-row .ctx-lead { align-self: end; margin-bottom: 4px; min-width: 8px; border-bottom: 1px dotted #4a505c; }
+.ctx-row .ctx-n { color: var(--muted); text-align: right; }
+.ctx-row.dim { color: var(--muted); }
+.ctx-row:hover, .ctx-row.hot { background: var(--selection); color: var(--text); font-weight: 600; }
+.ctx-row:hover .ctx-n, .ctx-row.hot .ctx-n { color: var(--text); }
+.ctx-row:hover .ctx-lead, .ctx-row.hot .ctx-lead { border-bottom-color: var(--muted); }
+.ctx-pop details { margin: 0; }
+.ctx-pop summary { cursor: pointer; list-style: none; }
+.ctx-pop summary::-webkit-details-marker { display: none; }
+.ctx-pop summary .ctx-name::after { content: " ▸"; color: var(--muted); font-weight: normal; }
+.ctx-pop details[open] > summary .ctx-name::after { content: " ▾"; }
+.ctx-sub { margin: 2px 0 4px 16px; }
+.ctx-sub .ctx-row { grid-template-columns: minmax(0, max-content) 1fr auto; color: var(--muted); }
+.ctx-sub .ctx-row.ctx-indent .ctx-name { padding-left: 12px; }
+.ctx-subnote { margin: 0 0 3px; color: var(--muted); font-size: 11px; font-style: italic; }
+.ctx-kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+.ctx-kv > :nth-child(odd) { color: var(--muted); }
+.ctx-limit { display: grid; grid-template-columns: 1fr 80px auto; align-items: center; gap: 8px; padding: 2px 0; }
+.ctx-limit .ctx-bar { width: 80px; }
+.ctx-limit .ctx-fill { background: var(--accent); }
+.ctx-limit.warn .ctx-fill { background: var(--warning); }
+.ctx-limit.dim { color: var(--muted); }
+.ctx-limit .ctx-n { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctx-note { margin-top: 6px; color: var(--muted); }
 
 /* --- splitters (see layout.js) --- */
 .splitter {

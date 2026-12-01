@@ -240,6 +240,16 @@ Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left
 off after a restart. If the page reloads while Claude is working or waiting
 for an approval, the chat and the Allow / Deny card come back.
 
+The meter left of **Send** shows how full the chat's context window is
+(`32k / 1M · 3%`, amber as it nears the point where Claude Code compacts
+the chat). Click it for details: the context by category, as `/context`
+shows it (system prompt, tools, MCP, skills, messages; the lists fold
+open, messages down to each tool's calls and results),
+what the conversation's tokens cost at API prices (a subscription isn't
+billed by the token, but it's there for comparing), and your plan's usage
+limits with their reset times, as `/usage` shows them. Nothing is sent to
+the model for this, so it costs no tokens. Esc or a click outside closes it.
+
 The clock button next to **+** lists earlier chats for the folder,
 including ones started outside Nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows

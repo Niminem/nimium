@@ -25,6 +25,12 @@
 ## original input back. Requests still open when the session stops are
 ## denied.
 ##
+## Info requests. `requestInfo` writes a control request that only reads
+## (`get_context_usage`, the data behind `/context`; `get_usage`, behind
+## `/usage`). Neither sends anything to the model or spends tokens. The
+## answer is an ordinary `control_response` line with the same `request_id`,
+## passed through like any other line, so the page matches it itself.
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
 ## from the transcript on disk: whether a turn is in progress and the
@@ -452,6 +458,17 @@ proc interrupt*(id: string) {.gcsafe.} =
   ## Stops the running turn; the session stays usable.
   post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
     "request_id": "nimium-int-" & $epochTime(), "request": {"subtype": "interrupt"}})))
+
+const InfoRequests* = ["get_context_usage", "get_usage"]
+  ## Control requests `requestInfo` sends: they only read (see the header).
+
+proc requestInfo*(id, requestId, subtype: string) {.gcsafe.} =
+  ## Asks the session's claude for `subtype` (one of `InfoRequests`); the
+  ## answer arrives as a `control_response` event with `requestId`.
+  if subtype notin InfoRequests:
+    raise newException(ValueError, "not an info request: " & subtype)
+  post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
+    "request_id": requestId, "request": {"subtype": subtype}})))
 
 proc respondPermission*(id, requestId: string; allow: bool; message = "") {.gcsafe.} =
   ## Answers a `can_use_tool` request. Allow runs the tool with its original

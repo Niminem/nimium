@@ -414,6 +414,11 @@ proc claudeInterrupt(sessionId: string) {.expose.} =
 proc claudeRespond(sessionId, requestId: string; allow: bool; message = "") {.expose.} =
   respondPermission(sessionId, requestId, allow, message)
 
+proc claudeInfo(sessionId, requestId, subtype: string) {.expose.} =
+  ## Asks a running chat for `get_context_usage` or `get_usage` (no tokens);
+  ## the answer comes back as a `control_response` event with `requestId`.
+  requestInfo(sessionId, requestId, subtype)
+
 proc claudeStop(sessionId: string) {.expose.} =
   stopSession(sessionId)
 

@@ -75,8 +75,59 @@ The order of one turn:
    is set), and `rate_limit_event` (subscription utilisation and reset time).
 8. `result`: ends the turn. It has `subtype`, `is_error`, `terminal_reason`,
    `stop_reason`, `result` (final text), `permission_denials`, `usage` and
-   `total_cost_usd`. **`total_cost_usd` adds up over the whole process's life**,
-   not per turn.
+   `total_cost_usd`. **`total_cost_usd` adds up over the whole conversation**,
+   not per turn: a new process with `--resume` starts from the earlier
+   processes' total (seen 2026-11-30 on 2.1.330 through `get_usage`, below).
+   `modelUsage` has, per model, the tokens, `costUSD`, `contextWindow`
+   (1,000,000 for Haiku) and `maxOutputTokens`; `duration_ms`, `num_turns`.
+
+## Info requests (2.1.330, 2026-11-30)
+
+Two more control requests only read, and answer without a message being sent
+or any tokens spent (a fresh process answers them too, before its first
+turn). Sent like the interrupt: `{"type":"control_request","request_id":
+"<id>","request":{"subtype":"get_context_usage"}}`; the answer is a
+`control_response` with that `request_id`, `subtype:"success"` and a
+`response` object. Nimium uses them for the context meter's details.
+
+- **`get_context_usage`** is the data behind `/context`: `totalTokens`,
+  `maxTokens`, `percentage`, `autoCompactThreshold` (967,000 of Haiku's
+  1M: the window minus a 33k buffer), `isAutoCompactEnabled`, `model`;
+  `categories` (`id`, `name`, `tokens`, `kind`: `used`, `deferred`,
+  `buffer`, `free`; ids seen: `system_prompt`, `system_tools`,
+  `system_tools_deferred`, `mcp_instructions`, `mcp_tools_deferred`,
+  `skills`, `messages`, `autocompact_buffer`, `free_space`);
+  `memoryFiles`, `mcpTools` (`name`, `serverName`, `tokens`, `isLoaded`),
+  `agents`, `skills.skillFrontmatter` (`name`, `source`, `tokens`),
+  `mcpInstructions` (`serverName`, `tokens`), `slashCommands`;
+  `messageBreakdown` (tool calls, tool results, user and assistant tokens,
+  `toolCallsByType` with `name`, `callTokens`, `resultTokens`, and
+  attachments by type, which don't add up to the `messages` category);
+  `apiUsage` (the last call's usage, null before one); `gridRows` (the
+  terminal's square grid). `totalTokens` matched the last call's input +
+  cache creation + cache read exactly.
+- **What a headless session doesn't get:** the response schema has
+  `systemTools` and `systemPromptSections` (per-tool and per-section
+  counts), but the CLI sets both to undefined on this path, and empties
+  `memoryFiles` for an SDK-style session (a CLAUDE.md in the cwd was never
+  listed). Sending `/context` as a user message gives the same data as a
+  Markdown report in a `<synthetic>` assistant message, `total_cost_usd: 0`,
+  no system tools or memory files either. The `init` event's `tools` lists
+  the tool names (no counts).
+- **`get_usage`** is the data behind `/usage`: `session` (`total_cost_usd`,
+  `total_api_duration_ms`, `total_lines_added` / `_removed`,
+  `model_usage`), `subscription_type` (`max`), `rate_limits_available`,
+  and `rate_limits` with many code-named fields, of which `limits` is the
+  readable list: `kind` (`weekly_all`, `weekly_scoped`), `group`
+  (`weekly`), `percent`, `severity` (`normal`), `resets_at` (ISO),
+  `scope.model.display_name`, `is_active`. Also `behaviors` (the
+  `/usage` tips, e.g. a CLAUDE.md flagged as tokens on every request).
+- The CLI knows many more control subtypes (`get_status`, `get_settings`,
+  `mcp_status`, ...), not tried.
+
+The context meter itself needs none of this: `message_start` (stream) and
+each `assistant` event carry the call's `usage`, and transcript `assistant`
+records keep it too.
 
 Outcomes that were observed:
 

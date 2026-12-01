@@ -290,7 +290,8 @@ proc toolResultText(content: JsonNode): string =
 proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
-  ## (thinking, tool-result payloads beyond `MaxToolOutput`, usage, ...).
+  ## (thinking, tool-result payloads beyond `MaxToolOutput`, most of the
+  ## usage, ...). Assistant events keep their input token counts and model.
   let kind = n{"type"}.getStr
   let uuid = n{"uuid"}.getStr
   case kind
@@ -306,6 +307,17 @@ proc pageEvent(n: JsonNode): JsonNode =
     if blocks.len == 0: return nil
     result = %*{"type": "assistant", "uuid": uuid, "message": {"content": blocks}}
     if n{"isApiErrorMessage"}.getBool: result["error"] = %"api_error"
+    # The input side of the call's usage: how full the context was (the
+    # chat's context meter), and the model it was measured for.
+    let usage = n{"message", "usage"}
+    if not usage.isNil and usage.kind == JObject:
+      var u = newJObject()
+      for k in ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]:
+        if usage{k}.kind == JInt: u[k] = usage[k]
+      if u.len > 0:
+        result["message"]["usage"] = u
+        let model = n{"message", "model"}.getStr
+        if model.len > 0: result["message"]["model"] = %model
   of "user":
     if n{"isMeta"}.getBool: return nil
     if n{"isCompactSummary"}.getBool:
