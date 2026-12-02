@@ -37,7 +37,8 @@
 ## only makes bypass available. `changeSetting` changes them while it runs,
 ## for the next turn: `set_model`, `apply_flag_settings` with `effortLevel`,
 ## `set_permission_mode` (checked on 2.1.330; bypass is refused without that
-## flag). `claudeOptions` asks a short-lived claude what the pickers offer.
+## flag). `claudeOptions` asks a short-lived claude what the pickers offer,
+## and the slash commands for the message box's `/` list.
 ##
 ## Forks (decided 2026-12-02). A fork's first start copies another
 ## session's conversation, up to one of its transcript entries, into a new
@@ -320,8 +321,11 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
   ## `supportedEffortLevels` (empty: no effort setting); the default model
   ## and its effort as claude resolves them; the current permission mode;
   ## the effort settings (`effortLevel`, per resolved model) and
-  ## `permissions.defaultMode`, "" where unset. The account's details in
-  ## `initialize` are never kept. Raises when claude doesn't answer.
+  ## `permissions.defaultMode`, "" where unset; `commands`, the slash
+  ## commands and skills `initialize` lists for a headless session (`name`,
+  ## `description`, `argumentHint`; internal `__` names left out), for the
+  ## chat's `/` list. The account's details in `initialize` are never kept.
+  ## Raises when claude doesn't answer.
   let cmd = claudeCommand(SessionOptions(claudePath: claudePath))
   let p = startProcess(cmd.exe, workingDir = cwd, env = childEnv(keepHostEnv),
     args = cmd.pre & @["-p", "--input-format", "stream-json", "--output-format",
@@ -375,6 +379,13 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
     models.add %*{"value": m{"value"}.getStr, "resolvedModel": m{"resolvedModel"}.getStr,
                   "displayName": m{"displayName"}.getStr, "description": m{"description"}.getStr,
                   "supportedEffortLevels": levels}
+  var commands = newJArray()
+  for c in answers["i"]{"commands"}.getElems:
+    if c.kind != JObject: continue
+    let name = c{"name"}.getStr
+    if name.len == 0 or name.startsWith("__"): continue   # `__remote-workflow`: internal
+    commands.add %*{"name": name, "description": c{"description"}.getStr,
+                    "argumentHint": c{"argumentHint"}.getStr}
   let s = answers["s"]
   var efforts = newJObject()
   let ms = s{"effective", "modelSettings"}
@@ -386,7 +397,8 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
               "model": str(s, "applied", "model"), "effort": str(s, "applied", "effort"),
               "mode": str(answers["i"], "current_permission_mode"),
               "effortLevel": str(s, "effective", "effortLevel"), "modelEfforts": efforts,
-              "defaultMode": str(s, "effective", "permissions", "defaultMode")}
+              "defaultMode": str(s, "effective", "permissions", "defaultMode"),
+              "commands": commands}
 
 # --- owner thread ----------------------------------------------------------------
 

@@ -242,6 +242,18 @@ Then in Chrome by hand:
   stopping at 70% of the chat pane, typing not shrinking it below the
   dragged height, each chat tab keeping its own while switching, a
   double-click on the bar and Send going back to auto.
+- Slash commands in the message box: `/` at the start of a message opens
+  the list at once (a new chat too, and right after a page load: "Loading
+  commands…" until the list comes); `/co` narrows it, names starting with
+  `co` first; a skill of the workspace's `.claude/skills/` is in it; no
+  `/clear` or `/fast`; `/` after other text, a word with no match, a space
+  after the word, and a click or arrow past the word close it. Up/Down
+  wrap around; Tab and Enter put `/name ` in place of the word and keep the
+  rest of the message; a click on a row does the same, the focus staying
+  in the box; `/context` fully typed and Enter sends it, its reply a table.
+  Escape closes the list (the chat stays as it was) and typing `/usr/lib`
+  doesn't open it again; clearing the message and typing `/` does. A
+  narrow chat panel cuts long descriptions with an ellipsis.
 - References from the editor (Mod+L): in a text tab, lines 12-30 selected
   with the cursor ending at the start of line 31 give
   `(Reference: <path>, lines: 12-30)`, part of one line `line: 12`,
@@ -413,6 +425,11 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
+- Slash commands in the message box (2026-12-02, by hand in Chrome: `/`
+  opening at once, `/co`, arrows, Tab, a click on a row, a fully typed
+  `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no
+  match). Left: a workspace skill in the list, "Loading commands…" right
+  after a load, a narrow chat panel.
 - Forking a chat (2026-12-02, by hand in Chrome with a three-turn Haiku
   chat with a tool call: the fork icon, find not finding it, forking from
   a reply, its first message, the original unchanged, reloads, the history

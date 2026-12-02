@@ -195,6 +195,14 @@
 // "(Reference: <path>)" to the message box, inline at its cursor (see
 // "references in the message box"); nothing is copied.
 //
+// Slash commands. A message that starts with `/` opens a list of Claude
+// Code's commands and skills over the message box (slashlist.js, loaded
+// with `import()` and attached to each chat's box; it gets the first look
+// at the box's keys). The list is `choices.commands`, from the same
+// `initialize` answer as the pickers, minus SLASH_HIDDEN. A command goes
+// to Claude Code as an ordinary message; local ones answer with a
+// `<synthetic>` assistant message, drawn like any reply.
+//
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
 // on `document`, so layout.js can mark the chat's handle when it's folded.
@@ -777,8 +785,28 @@ async function loadChoices() {
   for (const c of chats.values()) {
     c.drawPickers();
     if (!c.pickPop.hidden) c.drawPicker();
+    c.slash?.update();   // a list showing "Loading commands…"
   }
 }
+
+// --- slash commands (see "slash commands" in the header) ----------------------------
+
+// Left out of the list (they can still be typed): `fast` (ruled out, and off
+// headless anyway), `clear` (it moves the process to a new session id, which
+// would leave the tab tied to the old transcript).
+const SLASH_HIDDEN = new Set(["fast", "clear"]);
+let attachSlashList = null;   // slashlist.js's, once loaded
+
+// The commands for the list: null while the pickers' data loads.
+function slashCommands() {
+  if (!choices) return choicesError ? [] : null;
+  return (choices.commands ?? []).filter((c) => !SLASH_HIDDEN.has(c.name));
+}
+
+import("./slashlist.js").then((m) => {
+  attachSlashList = m.attachSlashList;
+  for (const c of chats.values()) c.attachSlash();
+}).catch((e) => console.warn("No slash command list: slashlist.js not loaded:", e));
 
 // The bounds are where rounding would carry into the next form: 9,950 is
 // "10k", not "10.0k"; 999,500 is "1M", not "1000k".
@@ -1122,10 +1150,13 @@ class Chat {
     this.drawPickers();
     this.drawCache();
     $(".composer", this.pane).addEventListener("submit", (e) => { e.preventDefault(); this.submit(); });
+    this.slash = null;   // the `/` list (slashlist.js), once loaded
+    this.attachSlash();
     this.input.addEventListener("keydown", (e) => {
+      if (this.slash?.keydown(e)) return;
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
     });
-    this.input.addEventListener("input", () => this.fitInput());
+    this.input.addEventListener("input", () => { this.fitInput(); this.slash?.update(); });
     new ResizeObserver(() => this.fitInput()).observe(this.pane);
     this.dragHeight = 0;
     this.setupGrip($(".composer-grip", this.pane));
@@ -1150,6 +1181,12 @@ class Chat {
     $("#panes").append(this.pane);
     this.setTitle(this.title);
     this.refresh();
+  }
+
+  // The `/` list on the message box, once slashlist.js has loaded.
+  attachSlash() {
+    if (this.slash || !attachSlashList) return;
+    this.slash = attachSlashList(this.input, $(".composer", this.pane), slashCommands);
   }
 
   // Sizes the message box to its text (see the header).

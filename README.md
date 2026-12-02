@@ -226,6 +226,11 @@ where the model has it. A new chat starts with your Claude Code settings
 Ask, Accept edits, Plan, Auto, Don't ask and Bypass (runs everything
 without asking, shown in red).
 
+Start a message with `/` for Claude Code's slash commands and skills: a
+list opens over the message box and narrows as you type. Arrow keys and
+Enter or Tab (or a click) pick one; Esc closes the list. The list is what
+your Claude Code offers in this folder, your own skills included.
+
 Ctrl+L (Cmd+L on macOS) in the editor adds what you selected to your
 message as `(Reference: src/foo.nim, lines: 12-30)`, at the message's
 cursor, so it can go in the middle of a sentence; with nothing selected it

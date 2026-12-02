@@ -45,6 +45,13 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   inline tags across emphasis, `</div>` closing past a table) can come out
   differently from GitHub. Relative links and images don't
   resolve in files outside the workspace.
+- Slash commands typed by hand that change the session behind Nimium's
+  back: `/clear` moves the process to a new session id, so the tab keeps
+  the old transcript (a reload or restart shows the conversation from
+  before the clear) and the history list gets a second chat; the `/`
+  list leaves it out. `/model` and `/effort` with an argument change the
+  running chat without the pickers following. The `/` list is read once
+  per page load, so a skill added while Nimium runs shows after a reload.
 - Chats are named after their first message (numbered when taken, see
   "Chat names" in chat.md): headless sessions make no AI title. Later:
   name them with a short Haiku call after the first turn. Two chats

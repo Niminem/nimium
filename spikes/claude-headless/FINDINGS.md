@@ -241,6 +241,42 @@ for the chat's model and mode pickers.
   `cost-state` records) and exits 0. Nimium uses all three (claude.nim,
   "Names").
 
+## Slash commands (2.1.330, Windows, 2026-12-02)
+
+- **`initialize`** (a control request, no tokens, answered before the
+  first message too) has `commands`: each `name`, `description`,
+  `argumentHint` (`[issue description]`, `<optional custom summarization
+  instructions>`, often "") and `builtin` (false for user and plugin
+  skills). 75 in a scratch folder: built-ins (`compact`, `context`,
+  `init`, `model`, `config`, `rename`, ...), bundled skills and the
+  user's own, plugin skills as `plugin:name`, and one internal
+  `__remote-workflow`. The list is already the headless one: interactive
+  commands (`help`, `resume`, `status`, `login`, `theme`, `vim`,
+  `permissions`, ...) aren't in it, nor `/btw` (the terminal's side
+  question while a turn runs). The `init` event's `slash_commands`
+  has names only, and only once a turn starts. Other `initialize` fields:
+  `agents`, `output_style`, `available_output_styles`, `models`,
+  `account`, `pid`, `claude_code_version`, `current_permission_mode`,
+  `fast_mode_state`, `session_state`, `capabilities` and feature flags.
+- **Sent as a user message**, a command must start the message. Local
+  ones answer in the same turn with an `assistant` message whose model
+  is `<synthetic>` and whose text is the output (Markdown for `/context`),
+  then a `result` with `num_turns: 0` and no new cost. Bare (no
+  arguments): `/config` prints its usage and keys, `/model` the current
+  model and the choices, `/effort` its usage, `/output-style` the styles,
+  `/usage` the plan's limits, `/mcp` a one-line summary, `/autocompact`
+  the window, `/color` sets a random session color, `/rename` makes up a
+  title and sends `session_title_changed`. `/agents` says its wizard was
+  removed, `/focus` "isn't available here yet", `/fast` that fast mode
+  isn't available in the Agent SDK. `/compact` with too little to compact
+  says so. Prompt-type ones (`/doctor`, skills) run a normal model turn.
+- **`/clear` changes the session id** in the same process: the next
+  `result`'s `session_id` is new (and `background_tasks_changed` comes
+  before it), so the conversation continues in a new transcript. Nimium
+  ties a tab to its session id, so the list leaves `clear` out.
+- `/model <name>` and `/effort <level>` change the session like
+  `set_model` / `apply_flag_settings`, without Nimium's pickers knowing.
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.

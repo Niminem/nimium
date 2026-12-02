@@ -143,6 +143,28 @@ a line in CLAUDE.md's "Ruled out or left for later".
   methods are not checked by hand (said 2026-12-02); the code still
   doesn't send on the Enter that ends a composition.
 
+- **Slash commands** (decided 2026-12-02): typing `/` at the very start
+  of a message opens a list of Claude Code's commands and skills over the
+  message box, filtered as the first word is typed. **Only at the start of
+  the message**, not after any space or new line: Claude Code runs a
+  command only when the message begins with it, so a `/` further in is
+  plain text and a list there would offer something that won't run (the
+  user first asked for any `/` after a space or at a line start, then
+  agreed). **No delay**: the user first suggested a second's wait, but the
+  list is already on the page, so it opens at once; Escape closes it until
+  the message stops starting with `/`, so a path like `/usr/lib` can be
+  typed. Arrow keys, Enter or Tab, or a click put `/name ` in place of the
+  first word; Enter on a fully typed name sends. Each row has the name,
+  the argument hint and the description. **The list comes from Claude
+  Code**, never hardcoded: `initialize`'s `commands`, in the short-lived
+  process that already answers the pickers (no tokens; FINDINGS.md), so
+  the workspace's own commands and skills come too. Checked 2026-12-02 on
+  2.1.330: nearly every listed command works headless; local ones answer
+  with a plain text reply at no cost. **Left out of the list** (still
+  typed by hand): `fast` (ruled out) and `clear`, which moves the process
+  to a new session id and would leave the tab tied to the old transcript
+  (open-ends.md). `@` mentions for files are to be discussed separately.
+
 - **References in the message box** (decided 2026-12-02): Mod+L (Cmd+L /
   Ctrl+L) in the editor adds `(Reference: src/foo.nim, lines: 12-30)` (or
   `line: 12`) for the selection, a reference only, never the code pasted

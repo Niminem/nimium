@@ -80,6 +80,15 @@ addExitProc(proc () =
 
 try:
   # A missing binary is covered offline by tests/tclaudestatus.nim.
+  echo "options (no tokens)"
+  let choices = claudeOptions(work)
+  check "models listed", choices["models"].len > 0
+  let commands = choices["commands"].getElems
+  let compact = commands.filterIt(it["name"].getStr == "compact")
+  check "slash commands listed", compact.len == 1 and compact[0]["description"].getStr.len > 0,
+    $commands.len & " commands"
+  check "internal commands left out", not commands.anyIt(it["name"].getStr.startsWith("__"))
+
   let id = newSessionId()
   echo "session ", id
   startSession(id, opts, collect, 42)

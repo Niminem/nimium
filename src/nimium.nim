@@ -526,7 +526,8 @@ proc claudeSet(sessionId, requestId, kind, value: string) {.expose.} =
 
 proc claudeChoices(): JsonNode {.expose.} =
   ## The models (with their effort levels) and the defaults the chat's
-  ## pickers show, from a short-lived claude in the workspace (no tokens).
+  ## pickers show, and the slash commands for the message box's `/` list,
+  ## from a short-lived claude in the workspace (no tokens).
   let root = block:
     {.cast(gcsafe).}: workspace
   claudeOptions(root)
