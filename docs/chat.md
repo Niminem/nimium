@@ -139,8 +139,15 @@ a line in CLAUDE.md's "Ruled out or left for later".
   (`selected: \`foo\``) nor columns (`columns: 9-16`) for a selection
   within one line. The text makes the message long when there are
   several references, and Claude counts columns badly (it reads text in
-  chunks), so it would often miss the exact spot. Next to discuss:
-  dragging files and folders from the tree onto the chat.
+  chunks), so it would often miss the exact spot. **Rows dragged from
+  the tree** (decided 2026-12-02) add the same reference, with the path
+  **relative to the workspace**, like Mod+L's (the chat runs there), not
+  absolute like a drop from the OS. One row per drag: the tree has no
+  multi-select. **A folder ends in a slash**, `(Reference: src/web/)`,
+  from the tree and from the OS alike (in the path's own separator, `\`
+  on Windows), so Claude can tell it from a file. While a drag the chat
+  takes (from the tree or the OS) is over it, the active chat's message
+  box wears the tree's gold drop outline, and the cursor shows a copy.
 
 - **Claude Code missing or signed out** (decided 2026-11-28): checked
   without tokens (`claude --version`, `claude auth status`) after the page

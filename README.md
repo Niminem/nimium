@@ -233,8 +233,10 @@ adds the whole file. Claude reads those lines itself: no code is pasted
 in. Unsaved changes are saved first, so the lines match the file on disk.
 It works in the viewer for files over 50 MB too (a screenful at most).
 
-Drop files or folders from File Explorer or Finder on the chat to add
-`(Reference: <path>)` to your message the same way; nothing is copied. Nimium finds
+Drag a file or folder from Nimium's tree onto the chat to add
+`(Reference: src/foo.nim)` (a folder ends in `/`) the same way. Drop files
+or folders from File Explorer or Finder on the chat to add
+`(Reference: <full path>)`; nothing is copied. Nimium finds
 the path from what's selected in the file manager (macOS asks once to let
 the terminal control Finder). On Linux, or if it can't tell, it asks you to
 copy the path in your file manager and paste it.

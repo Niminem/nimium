@@ -52,7 +52,14 @@ Then in Chrome by hand:
   the lock asks Chrome for write access, Mod+S writes the original); files
   and folders dropped on the chat from a file manager window and from the
   Desktop ("(Reference: <path>)", inline at the message box's cursor;
-  several files in a row); Reveal in the tree's menu.
+  several files in a row; a folder ends in `\`); Reveal in the tree's menu.
+- Tree rows onto the chat: a file and a nested file give
+  `(Reference: src/main.nim)`, a folder `(Reference: src/)`, inline at the
+  message box's cursor; the message box's gold outline while over the
+  chat (also for a drag from the OS), gone after the drop, after leaving
+  the chat and after Escape; no chat open makes a new one; moves
+  inside the tree and Mod+Z still work; a row dropped on the editor adds
+  nothing.
 - Open with Default App: a text file with spaces, `&` and `%` in its name
   (`notes & 100% ^x.txt`) opens in its app under its own name; a PDF from
   the tree's menu and from the "Can't open" banner (which closes); a type

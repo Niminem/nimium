@@ -800,6 +800,12 @@ button.icon svg {
   border-radius: var(--radius);
   padding: 6px 8px;
 }
+/* A file or folder dragged over the chat (app.js): the tree's drop outline. */
+.composer textarea.ref-drop {
+  border-color: rgba(227, 179, 65, .45);
+  box-shadow: inset 0 0 0 1px rgba(227, 179, 65, .45);
+  background: linear-gradient(rgba(227, 179, 65, .08), rgba(227, 179, 65, .08)), var(--bg-input);
+}
 .composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .composer-actions .act-gap { flex: 1; }
 /* The faint dots between the meter, the model and the mode. */

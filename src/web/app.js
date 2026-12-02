@@ -112,10 +112,10 @@
 // mode Claude Code changes itself (leaving plan mode) arrives in `init` /
 // `status` events and is followed. The header shows the chat's title.
 //
-// Files dropped on the chat from the OS, and Mod+L in the editor
-// (`nimiumChat.addReferences`), add "(Reference: <path>)" to the message
-// box, inline at its cursor (see "references in the message box");
-// nothing is copied.
+// Files and folders dropped on the chat from the OS or from the tree, and
+// Mod+L in the editor (`nimiumChat.addReferences`), add
+// "(Reference: <path>)" to the message box, inline at its cursor (see
+// "references in the message box"); nothing is copied.
 //
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
@@ -2317,6 +2317,13 @@ document.addEventListener("mousedown", (e) => {
 // `text/uri-list` of file:// URLs, where a browser gives one, is used as is.
 // What can't be found (Linux file managers have no way to ask; a drag from
 // another app) gets a notice: copy the path in the file manager and paste it.
+// A row dragged from Nimium's own tree (editor.js) carries its
+// workspace-relative path as TREE_TYPE and adds "(Reference: <that path>)",
+// relative like Mod+L's (decided 2026-12-02). A folder ends in a slash,
+// from the tree and from the OS alike, so Claude can tell it from a file.
+// A tree drag never has "Files", so it is never taken for one from the OS.
+// While a drag the chat takes is over it, the active chat's message box
+// wears the tree's gold drop outline (`.ref-drop`).
 
 const PLATFORM = navigator.userAgentData?.platform ?? navigator.platform;
 const COPY_PATH_HINT = /^win/i.test(PLATFORM) ? "In File Explorer, Ctrl+Shift+C copies a file's path."
@@ -2324,6 +2331,8 @@ const COPY_PATH_HINT = /^win/i.test(PLATFORM) ? "In File Explorer, Ctrl+Shift+C 
   : "In most file managers, Ctrl+C on a file and Ctrl+V here pastes its path.";
 
 const isFileDrag = (e) => e.dataTransfer?.types.includes("Files") ?? false;
+const TREE_TYPE = "application/x-nimium-path";   // editor.js's DRAG_TYPE
+const isTreeDrag = (e) => !isFileDrag(e) && (e.dataTransfer?.types.includes(TREE_TYPE) ?? false);
 
 const reference = (path, lines) => `(Reference: ${path}${lines ? `, ${lines}` : ""})`;
 
@@ -2376,7 +2385,7 @@ async function referenceDropped(dt) {
   const refs = [];
   const missing = [];
   items.forEach((item, i) => {
-    if (paths[i]) refs.push({ path: paths[i] });
+    if (paths[i]) refs.push({ path: item.isDir ? withSlash(paths[i]) : paths[i] });
     else missing.push(item.name);
   });
   insertReferences(refs);
@@ -2386,14 +2395,35 @@ async function referenceDropped(dt) {
   }
 }
 
+// A folder's absolute path from the OS ends in its own separator.
+const withSlash = (p) => /[\\/]$/.test(p) ? p : p + (p.includes("\\") && !p.includes("/") ? "\\" : "/");
+
+function dropCue(on) {
+  for (const c of chats.values()) c.input.classList.toggle("ref-drop", on && c.id === activeId);
+}
+
 $("#chat").addEventListener("dragover", (e) => {
-  if (!isFileDrag(e)) return;
+  if (!isFileDrag(e) && !isTreeDrag(e)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = "copy";
+  dropCue(true);
 });
+// Leaving the chat, Escape, or a drag from the OS leaving the window.
+$("#chat").addEventListener("dragleave", (e) => {
+  if (!$("#chat").contains(e.relatedTarget)) dropCue(false);
+});
+document.addEventListener("dragend", () => dropCue(false));
 $("#chat").addEventListener("drop", (e) => {
+  if (isTreeDrag(e)) {
+    e.preventDefault();
+    dropCue(false);
+    const path = e.dataTransfer.getData(TREE_TYPE);
+    if (path) insertReferences([{ path }]);
+    return;
+  }
   if (!isFileDrag(e)) return;
   e.preventDefault();
+  dropCue(false);
   referenceDropped(e.dataTransfer);
 });
 

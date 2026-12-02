@@ -120,7 +120,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the editor: one file opens read-only through a File System Access handle,
   the lock asks Chrome for write access, saves go to the original; nothing
   is copied. On the chat: "(Reference: <path>)" inline (files and folders; see chat.md), the path found in the
-  file manager's selection; nothing is copied. Dragging out of the browser
+  file manager's selection; nothing is copied. A row dragged from the tree
+  onto the chat adds the same reference, workspace-relative (decided
+  2026-12-02; see chat.md); moves inside the tree work as before. Dragging out of the browser
   was ruled out (Chrome-only `DownloadURL`, single files); Reveal in File
   Explorer / Finder / Open Containing Folder replaces it.
 

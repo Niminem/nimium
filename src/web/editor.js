@@ -2185,7 +2185,9 @@ $("#tree").addEventListener("keydown", (e) => {
 // folder into itself), the tree doesn't accept it and the cursor says so.
 // Holding over a closed folder opens it. No confirm: Ctrl/Cmd+Z undoes (see
 // below). Files and folders dragged in from the OS land the same way, as
-// copies (see "copies from the OS" below); they are never refused.
+// copies (see "copies from the OS" below); they are never refused. A row
+// dropped on the chat adds "(Reference: <path>)" to its message box instead
+// (app.js, "files dropped on the chat"); the tree sees no drop then.
 
 const DRAG_TYPE = "application/x-nimium-path";
 const OPEN_DELAY = 600;   // ms over a closed folder before it opens
@@ -2196,8 +2198,11 @@ let openTarget = null;    // the closed folder's li waiting to open
 function startDrag(e, entry) {
   if (editing) { e.preventDefault(); return; }
   dragged = { path: entry.path, isDir: entry.isDir };
-  e.dataTransfer.setData(DRAG_TYPE, entry.path);
-  e.dataTransfer.effectAllowed = "move";
+  // The chat (app.js) reads this on a drop for its "(Reference: <path>)":
+  // the workspace-relative path, a folder's ending in "/". copyMove: the
+  // tree moves, the chat copies.
+  e.dataTransfer.setData(DRAG_TYPE, entry.isDir ? `${entry.path}/` : entry.path);
+  e.dataTransfer.effectAllowed = "copyMove";
   hideMenu();
 }
 

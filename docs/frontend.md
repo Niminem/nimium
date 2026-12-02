@@ -13,6 +13,10 @@ and keep it up to date when you do.
   `nimium:file-changed` {path} and `nimium:turn-ended`. The other way
   round, Mod+L in the editor calls `nimiumChat.addReferences([{path,
   lines}])`, which also opens a folded chat (`nimiumLayout.showPanel`).
+  A tree row dragged onto the chat is no call: editor.js puts the row's
+  path (a folder's ending in `/`) in the drag's DataTransfer as
+  `application/x-nimium-path` (its `DRAG_TYPE`, app.js's `TREE_TYPE`), and
+  app.js reads it on the drop and calls its own `insertReferences`.
   Links in Claude's
   replies use `nimiumEditor.reveal` / `openFile`, `showFolder(rel)` (a
   folder, in the tree) and `notice`; app.js is a classic script and
