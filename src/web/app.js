@@ -106,7 +106,9 @@
 // expires, so it's worked out: each main-thread API call starts the cache's
 // lifetime again, from the call's first sighting (`message_start`, else its
 // first `assistant` event; one call is several, matched by message id) or
-// the transcript's timestamp for a reopened chat. The lifetime comes from
+// the transcript's timestamp for a reopened chat. A transcript record with
+// no time (a server from before the clock) leaves the clock grey, "not
+// known", never taken for a call made now. The lifetime comes from
 // the call's `cache_creation` (1 h or 5 min writes; Claude Code writes 1 h,
 // 5 min seen in overage), else the last one known, else 1 h. Its hover text
 // and its popover (the model picker's, kind "cache") work the time out when
@@ -724,8 +726,8 @@ function secondsText(ms) {
 // --- prompt cache (see the header) ---
 const CACHE_TTL_1H = 3_600_000;
 const CACHE_TTL_5M = 300_000;
-const CACHE_STATES = ["none", "hot", "warm", "cold"];
-const CACHE_NAMES = { none: "None", hot: "Hot", warm: "Warm", cold: "Cold" };
+const CACHE_STATES = ["none", "unknown", "hot", "warm", "cold"];
+const CACHE_NAMES = { none: "None", unknown: "Not known", hot: "Hot", warm: "Warm", cold: "Cold" };
 
 // "12 min", "1 h 5 min", "3 days"; `ms` of a minute or more.
 function spanText(ms) {
@@ -932,7 +934,7 @@ class Chat {
     // The prompt cache (see the header): the last main-thread call's time
     // (0: nothing cached), its message id, the cache's lifetime, the tokens
     // cached, and the read / total input of the last turn's first call.
-    this.cache = { at: 0, callId: "", ttl: CACHE_TTL_1H, tokens: 0, newTurn: false, turnRead: 0, turnAll: 0 };
+    this.cache = { at: 0, unknown: false, callId: "", ttl: CACHE_TTL_1H, tokens: 0, newTurn: false, turnRead: 0, turnAll: 0 };
     this.cacheTimer = 0;          // the clock's next color change
     this.cacheTick = 0;           // its popover's countdown, while open
     this.cost = null;             // the conversation's API price (`total_cost_usd`)
@@ -1684,7 +1686,10 @@ class Chat {
     if (lives?.ephemeral_1h_input_tokens > 0) c.ttl = CACHE_TTL_1H;
     else if (lives?.ephemeral_5m_input_tokens > 0) c.ttl = CACHE_TTL_5M;
     c.tokens = read + made;
-    c.at = c.tokens > 0 ? (Number.isFinite(at) ? at : Date.now()) : 0;
+    // A call with no time (a transcript record without one) is never taken
+    // for one made now: the clock says it doesn't know.
+    c.unknown = c.tokens > 0 && !Number.isFinite(at);
+    c.at = c.tokens > 0 && !c.unknown ? at : 0;
     if (c.newTurn) {
       c.newTurn = false;
       c.turnRead = read;
@@ -1693,15 +1698,16 @@ class Chat {
     this.drawCache();
   }
 
-  // The time an event happened: the transcript's, else when it arrived.
+  // The time an event happened: the transcript's, else when it arrived live
+  // (`claudeEvents` stamps it), else NaN: a replayed event is never "now".
   static eventTime(ev) {
     const t = Date.parse(ev.timestamp ?? "");
-    return Number.isFinite(t) ? t : ev.nimiumAt ?? Date.now();
+    return Number.isFinite(t) ? t : ev.nimiumAt ?? NaN;
   }
 
   cacheState(now = Date.now()) {
     const c = this.cache;
-    if (!c.at) return { state: "none", left: 0 };
+    if (!c.at) return { state: c.unknown ? "unknown" : "none", left: 0 };
     const left = c.at + c.ttl - now;
     return { state: left <= 0 ? "cold" : left <= c.ttl / 4 ? "warm" : "hot", left };
   }
@@ -1716,6 +1722,7 @@ class Chat {
     btn.classList.remove(...CACHE_STATES);
     btn.classList.add(state);
     const text = state === "none" ? "Prompt cache: nothing cached yet"
+      : state === "unknown" ? "Prompt cache: time of the last call not known"
       : `Prompt cache: ${state}, ${cacheLeftText(state, left)}`;
     btn.title = text + " · click for details";
     btn.setAttribute("aria-label", text);
@@ -1733,6 +1740,11 @@ class Chat {
     sec.querySelector(".ctx-sum").classList.add("cache-state", state);
     if (state === "none") {
       ctxMessage(sec, "Nothing cached yet: the cache starts with this chat's first message.");
+      return sec;
+    }
+    if (state === "unknown") {
+      ctxMessage(sec, "The transcript doesn't say when this chat's last API call was, so whether " +
+        "its cache is still warm isn't known. The next message tells.");
       return sec;
     }
     const kv = el("div", "ctx-kv");

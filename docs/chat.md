@@ -106,6 +106,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   each API call starts the lifetime again, and the server never says
   when it expires). The lifetime is read from each call's usage, not
   hardcoded (Claude Code writes 1 h caches; 5 min seen in overage).
+  A call whose time isn't known is never taken for one made now: the
+  clock stays grey, "not known" (2026-12-02, after a server built before
+  the clock showed yesterday's chat as hot).
   When it redraws: after each API call and turn, when the chat is shown
   or the page comes back into view or focus, on hover, plus **one
   one-shot timer for the next color change** (at most two per cache,
