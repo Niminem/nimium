@@ -189,8 +189,32 @@ a line in CLAUDE.md's "Ruled out or left for later".
   conversation was compacted here.", loading and transcript-missing notes,
   "Send a message to continue") and the "active in the <app>" warning are
   not kept, so nothing shows twice. At most 300 items per chat, the oldest
-  dropped first. Hiding, archiving and deleting chats are a separate
-  discussion; deleting a chat will have to delete its file (open-ends.md).
+  dropped first. Deleting a chat deletes its file (below).
+
+- **Hiding and deleting chats in the history list** (decided 2026-12-02).
+  **Hide, not archive**: one concept ("archive" was dropped as a second
+  name for the same thing). Each row has an eye; a click hides the chat:
+  it moves into a folded **"Hidden chats (N)"** section at the bottom of
+  the list, built like the model picker's "Older models", where its row
+  shows a crossed-out eye that makes it visible again. The hidden set is
+  Nimium's own (`.nimium/hidden-chats.json`); Claude Code and other apps
+  never see it. Hiding leaves an open tab alone. The filter box searches
+  hidden chats too, and opens the section while it has matches there.
+  **Delete**: a bin button on each row (and Del on a focused row), always
+  after a confirmation. It moves the chat's transcript to the Recycle Bin
+  / Trash, as the tree's delete does, with what else Claude Code keeps of
+  the session (its `<id>/` folder of subagent transcripts and big tool
+  results, its file history; FINDINGS.md), and forgets Nimium's own state
+  for it (`chats/<id>.json`, the hidden set, chats.json). A chat open in a
+  tab is closed first, its Claude process stopped. **Chats from other
+  apps can be deleted too**: the confirmation says the chat is gone for
+  Claude Code everywhere, in the same words on every OS ("goes to the
+  trash", then "the claude command, IDEs, the Claude desktop app and so
+  on"; the user's wording, 2026-12-02, after trying it), and warns when it
+  was active in another app in the last 10 minutes. On
+  Linux it fails with "not supported on this platform yet" until the
+  trash is built there (open-ends.md). The server only deletes a chat it
+  lists for the workspace, by its id; no path comes from the page.
 
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
   anywhere along their bar, the same way as editor tabs (tabdrag.js; see

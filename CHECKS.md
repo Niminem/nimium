@@ -310,6 +310,31 @@ Then in Chrome by hand:
   the note after the last reply, nothing twice; `.nimium/chats/<id>.json`
   holds them. A note made while the chat was hidden since the reload comes
   back in its place; one in a chat with no transcript yet stays at its top.
+- Hiding and deleting chats in the history list (have chats from Nimium,
+  the terminal and VS Code or the desktop app in the workspace):
+  - Hide: a row's eye shows on hover and focus; a click moves the chat
+    into a folded "Hidden chats (1)" at the bottom, its row with a
+    crossed-out eye; an open tab of that chat stays open, its row still
+    says "open"; after a reload and a restart it's still hidden;
+    `.nimium/hidden-chats.json` holds its id.
+  - Unhide: the crossed-out eye puts it back in the list in date order.
+  - The filter finds hidden chats too, opening the hidden section while
+    it has matches; Arrow keys skip a folded section's rows and stop on
+    its summary; Enter in the filter opens the first match.
+  - Delete (the bin, or Del on a focused row): the confirmation names the
+    chat and says it's gone for Claude Code everywhere; Cancel changes
+    nothing. OK: the transcript, its `<id>/` folder and
+    `~/.claude/file-history/<id>/` land in the Recycle Bin / Trash, a
+    notice says so, the row goes, the focus stays in the list;
+    `claude --resume` in a terminal no longer offers it.
+  - Delete a chat open in a tab with Claude running: the confirmation says
+    the tab closes first; the tab closes, its `claude` process ends, and
+    `.nimium/chats/<id>.json`, its id in `hidden-chats.json` and
+    `chats.json` are gone.
+  - Delete another app's chat used in the last 10 minutes (a terminal
+    `claude` in the workspace): the confirmation warns that it was active
+    in the terminal; after the delete, `claude --resume` there doesn't
+    list it.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -338,8 +363,7 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, answered approvals and notes surviving
-  redraws last), and the
+  built (2026-11-26 to 2026-12-02, hiding and deleting chats last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.
@@ -364,7 +388,8 @@ Nothing has run on Linux yet, only `nim check --os:linux`. After Windows,
 run every check of the full pass here, with Ctrl for Mod.
 The earlier Linux notes (D-Bus reveal, `xdg-open`, emoji fonts, touchpad
 pinch) are in this file's history, at commit f580263. Delete from the tree
-isn't built for Linux yet ([docs/open-ends.md](docs/open-ends.md)).
+and deleting chats aren't built for Linux yet (no trash; they show "not
+supported", [docs/open-ends.md](docs/open-ends.md)).
 
 ### Last verified
 

@@ -41,9 +41,33 @@ const
   idA = "11111111-1111-4111-8111-111111111111"
   idB = "22222222-2222-4222-8222-222222222222"
 
+# A fake Recycle Bin for trashChat: moves `root / rel` to `base/bin/<n>`
+# and notes where it came from (`<root's name>/<rel>`).
+var binLog: seq[string]
+
+proc fakeTrash(root, rel: string) {.nimcall, gcsafe.} =
+  {.cast(gcsafe).}:
+    let src = root / rel
+    let dst = base / "bin" / $binLog.len
+    createDir(base / "bin")
+    if dirExists(src): moveDir(src, dst)
+    elif fileExists(src): moveFile(src, dst)
+    else: raise newException(IOError, "no such file or folder: " & rel)
+    binLog.add root.lastPathPart & "/" & rel
+
+proc failingTrash(root, rel: string) {.nimcall, gcsafe.} =
+  raise newException(IOError, "moving to the trash is not supported on this platform yet")
+
+proc transcriptOnlyTrash(root, rel: string) {.nimcall, gcsafe.} =
+  if rel.endsWith(".jsonl"): fakeTrash(root, rel)
+  else: raise newException(IOError, "in use")
+
+proc binned(): seq[string] = binLog.sorted
+
 suite "history":
   setup:
     removeDir(base)
+    binLog.setLen(0)
   teardown:
     removeDir(base)
 
@@ -298,3 +322,62 @@ suite "history":
   test "ids that are not session ids are refused":
     expect HistoryError:
       discard findTranscript(projects, ws, r"..\..\secrets")
+
+  # --- deleting (trashChat), with a fake trash: `base/bin` ---
+
+  test "delete: the transcript, its folder and file history go to the trash":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [user("u1", "", "doomed")])
+    writeTranscript(dir, idB, [user("u1", "", "kept")])
+    createDir(dir / idA / "subagents")
+    writeFile(dir / idA / "subagents" / "agent-1.jsonl", "{}\n")
+    writeFile(dir / idA / "custom-title.json", "{}")
+    createDir(base / "file-history" / idA)
+    writeFile(base / "file-history" / idA / "abc@v1", "backup")
+    createDir(base / "session-env" / idA)                # empty: removed
+    let left = trashChat(projects, ws, idA, fakeTrash)
+    check left.len == 0
+    check binned() == sorted(@["file-history/" & idA, encodeCwd(ws) & "/" & idA,
+                               encodeCwd(ws) & "/" & idA & ".jsonl"])
+    check not fileExists(dir / idA & ".jsonl")
+    check not dirExists(dir / idA)
+    check not dirExists(base / "session-env" / idA)
+    check fileExists(dir / idB & ".jsonl")
+    let l = listChats(projects, ws)
+    check l.len == 1 and l[0].id == idB
+
+  test "delete: only a chat listed for the workspace, by a valid id":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [user("u1", "", "mine")])
+    writeTranscript(projects / encodeCwd(ws & "2"), idB, [user("u1", "", "other").withCwd(ws & "2")])
+    expect HistoryError: discard trashChat(projects, ws, r"..\..\secrets", fakeTrash)
+    expect HistoryError: discard trashChat(projects, ws, idA & "/../x", fakeTrash)
+    expect HistoryError: discard trashChat(projects, ws, idB, fakeTrash)   # another workspace's
+    writeTranscript(dir, "33333333-3333-4333-8333-333333333333",
+                    [assistant("a1", "", %*[{"type": "text", "text": "no prompt"}])])
+    expect HistoryError:   # not listed: no prompt
+      discard trashChat(projects, ws, "33333333-3333-4333-8333-333333333333", fakeTrash)
+    check binned().len == 0
+    check fileExists(dir / idA & ".jsonl")
+
+  test "delete: a long folder name shared by prefix keeps the other workspace's transcript":
+    let longWs = ws / repeat("deep", 60)
+    let enc = encodeCwd(longWs)
+    writeTranscript(projects / enc[0 ..< 200] & "-abc123", idA, [user("u1", "", "mine").withCwd(longWs)])
+    writeTranscript(projects / enc[0 ..< 200] & "-zzz999", idA, [user("u1", "", "theirs").withCwd(longWs & "x")])
+    discard trashChat(projects, longWs, idA, fakeTrash)
+    check not fileExists(projects / enc[0 ..< 200] & "-abc123" / idA & ".jsonl")
+    check fileExists(projects / enc[0 ..< 200] & "-zzz999" / idA & ".jsonl")
+
+  test "delete: a transcript that can't be moved raises; the rest is best effort":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [user("u1", "", "stuck")])
+    expect IOError: discard trashChat(projects, ws, idA, failingTrash)
+    check fileExists(dir / idA & ".jsonl")
+    createDir(dir / idA)
+    createDir(base / "session-env" / idA)
+    writeFile(base / "session-env" / idA / "x", "")      # not empty: kept
+    let left = trashChat(projects, ws, idA, transcriptOnlyTrash)
+    check left.len == 1 and "folder" in left[0]
+    check not fileExists(dir / idA & ".jsonl")
+    check fileExists(base / "session-env" / idA / "x")

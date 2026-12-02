@@ -29,7 +29,7 @@
 ## exits with 0, whatever `--port` says. The page then moves to the new tab,
 ## as for any second tab in serve mode.
 
-import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, sysrand]
+import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, sets, sysrand]
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
@@ -88,6 +88,21 @@ proc saveState(name: string; data: JsonNode) =
     createDir(path.parentDir)
     writeFile(path, pretty(data))
 
+proc dropFromState(name, id: string; hasId: proc (n: JsonNode; id: string): bool {.nimcall, gcsafe.}) =
+  ## Removes the entries `hasId` matches from the JSON list in `name`, read
+  ## and written under one lock (a save from the page can't fall between).
+  withLock stateLock:
+    let path = root() / ".nimium" / name
+    if not fileExists(path): return
+    var list: JsonNode
+    try: list = parseJson(readFile(path))
+    except CatchableError: return
+    if list.kind != JArray: return
+    var kept = newJArray()
+    for n in list:
+      if not hasId(n, id): kept.add n
+    if kept.len != list.len: writeFile(path, pretty(kept))
+
 proc loadChatList(): JsonNode {.expose.} =
   ## The chat tabs saved for this workspace.
   loadState("chats.json", newJArray())
@@ -110,8 +125,7 @@ proc loadChatItems(sessionId: string): JsonNode {.expose.} =
   loadState(chatItemsName(sessionId), newJArray())
 
 proc saveChatItems(sessionId: string; items: JsonNode) {.expose.} =
-  ## Replaces the chat's list (the page caps it). Deleting a chat (not built
-  ## yet) must delete this file too (docs/open-ends.md).
+  ## Replaces the chat's list (the page caps it). `deleteChat` deletes it.
   saveState(chatItemsName(sessionId), items)
 
 proc loadLayout(): JsonNode {.expose.} =
@@ -478,10 +492,60 @@ proc claudeSessionState(sessionId: string): SessionState {.expose.} =
 
 # --- earlier chats (see nimium/history) -----------------------------------------------
 
+proc hiddenChats(): HashSet[string] =
+  ## The chats hidden in the history list (`hidden-chats.json`, a list of
+  ## ids): Nimium's own, never shown to Claude Code or other apps.
+  for n in loadState("hidden-chats.json", newJArray()).getElems:
+    if n.kind == JString: result.incl n.getStr
+
 proc chatHistory(): seq[ChatSummary] {.expose.} =
   ## Every earlier Claude Code chat in this workspace, newest first,
-  ## including ones started outside nimium.
-  listChats(defaultProjectsDir(), root())
+  ## including ones started outside nimium, with `hidden` set for those
+  ## hidden in the list.
+  result = listChats(defaultProjectsDir(), root())
+  let hidden = hiddenChats()
+  for s in result.mitems: s.hidden = s.id in hidden
+
+proc sameId(n: JsonNode; id: string): bool = n.kind == JString and n.getStr == id
+proc chatOf(n: JsonNode; id: string): bool = n.kind == JObject and n{"id"}.getStr == id
+
+proc setChatHidden(sessionId: string; hidden: bool) {.expose.} =
+  ## Hides a chat in the history list or shows it again (decided
+  ## 2026-12-02). Its tab, if open, stays.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  if hidden:
+    withLock stateLock:
+      let path = root() / ".nimium" / "hidden-chats.json"
+      var list = newJArray()
+      if fileExists(path):
+        try: list = parseJson(readFile(path))
+        except CatchableError: discard
+      if list.kind != JArray: list = newJArray()
+      for n in list:
+        if sameId(n, sessionId): return
+      list.add %sessionId
+      createDir(path.parentDir)
+      writeFile(path, pretty(list))
+  else:
+    dropFromState("hidden-chats.json", sessionId, sameId)
+
+proc deleteChat(sessionId: string): seq[string] {.expose.} =
+  ## Deletes a chat for Claude Code everywhere (decided 2026-12-02; the page
+  ## asks first and closes its tab): stops its process here, moves its
+  ## transcript and the rest Claude Code keeps of it to the Recycle Bin /
+  ## Trash (`trashChat`: only a chat listed for this workspace, by id), then
+  ## deletes Nimium's own state for it (`chats/<id>.json`, the hidden list,
+  ## chats.json). Returns what couldn't be moved besides the transcript.
+  ## Raises when the transcript can't be moved (on Linux: not supported yet);
+  ## Nimium's state is then left as it was.
+  let items = chatItemsName(sessionId)   # refuses what isn't a session id
+  stopSession(sessionId)   # a running process would write the transcript again
+  result = trashChat(defaultProjectsDir(), root(), sessionId)
+  withLock stateLock:
+    let path = root() / ".nimium" / items
+    if fileExists(path): removeFile(path)
+  dropFromState("hidden-chats.json", sessionId, sameId)
+  dropFromState("chats.json", sessionId, chatOf)
 
 proc chatTranscript(sessionId, before: string; maxBytes: int): JsonNode {.expose.} =
   ## About `maxBytes` of a chat's transcript (0: all of it) as page events,

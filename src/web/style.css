@@ -564,18 +564,52 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   border-radius: var(--radius);
 }
 #history-list { list-style: none; margin: 0; padding: 0 4px 4px; overflow-y: auto; }
+/* A row: the chat (opens it), then its eye (hide / show again) and delete
+   buttons, shown while the row is hovered or has the focus. */
+.history-row { display: flex; align-items: center; border-radius: var(--radius); }
+.history-row:hover, .history-row:focus-within { background: var(--bg-input); }
 .history-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 6px 8px;
   border: none;
   background: none;
   text-align: left;
 }
-.history-item:hover, .history-item:focus-visible { background: var(--bg-input); outline: none; }
+.history-item:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.history-act {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+}
+.history-row:hover .history-act, .history-row:focus-within .history-act { opacity: 1; }
+@media (hover: none) { .history-act { opacity: 1; } }
+.history-act:hover, .history-act:focus-visible { color: var(--text); background: var(--bg-raised); outline: none; }
+.history-del:hover, .history-del:focus-visible { color: var(--error); }
+.history-icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+/* "Hidden chats (N)", folded like the model picker's "Older models". */
+.history-hidden > summary { cursor: pointer; list-style: none; margin-top: 4px; padding: 6px 8px 4px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.history-hidden > summary::-webkit-details-marker { display: none; }
+.history-hidden > summary::before { content: "▸ "; }
+.history-hidden[open] > summary::before { content: "▾ "; }
+.history-hidden > summary:hover, .history-hidden > summary:focus-visible { color: var(--text); outline: none; }
+.history-sublist { list-style: none; margin: 0; padding: 0; }
+.history-sublist .history-title { color: var(--muted); }
+.history-sublist .history-eye { opacity: 1; }   /* the crossed-out eye says why it's here */
 .history-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-meta { font-size: 12px; color: var(--muted); }
 .history-open { margin-left: 6px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 3px; color: var(--accent); font-size: 11px; }

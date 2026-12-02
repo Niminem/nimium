@@ -274,7 +274,12 @@ the model for this, so it costs no tokens. Esc or a click outside closes it.
 The clock button next to **+** lists earlier chats for the folder,
 including ones started outside Nimium (terminal, VS Code, desktop app), read
 from Claude Code's transcripts in `~/.claude/projects/`. Opening one shows
-its earlier messages, and sending a message continues it.
+its earlier messages, and sending a message continues it. The eye on a row
+hides a chat from the list (it moves into **Hidden chats** at the bottom,
+where the crossed-out eye brings it back; only Nimium knows it's hidden).
+The bin, after asking, deletes a chat for Claude Code everywhere: its
+transcript goes to the Recycle Bin or Trash (not on Linux yet), and
+`claude --resume` no longer has it.
 
 A long chat opens on its last 3 MB of transcript. **Load earlier** at the
 top brings the next 3 MB, and **Load all** the rest (it asks first above

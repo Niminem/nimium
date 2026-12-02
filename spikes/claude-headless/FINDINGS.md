@@ -261,6 +261,29 @@ Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
   `custom-title` / `ai-title`. `-p` sessions get no `ai-title`.
 - Not documented, so it can change. Read it defensively and skip anything unknown.
 
+### What Claude Code keeps per session (2.1.330, Windows, 2026-12-02)
+
+Looked at for deleting a chat (`trashChat` in `history.nim`), across this
+machine's `~/.claude`:
+
+- In the project folder: `<session>.jsonl`, and often a `<session>/`
+  folder beside it with `subagents/` (`agent-<id>.jsonl`, `.meta.json`,
+  `.prefix.json`), `tool-results/` (big tool outputs and images saved
+  instead of inlined) and `custom-title.json`. Nimium trashes both.
+- `~/.claude/file-history/<session>/`: backups of files before edits
+  (`<hash>@v1`, `@v2`, …), for rewinding; useless without the session.
+  Nimium trashes it.
+- `~/.claude/session-env/<session>/`: an empty folder for every session
+  seen. Nimium removes it when empty.
+- Shared, not per session, left alone: `~/.claude/history.jsonl` (every
+  prompt typed, with `project` and `sessionId`: the terminal's up-arrow
+  history), `~/.claude/sessions/<pid>.json` (live processes), the project
+  folder's `memory/` (auto memory, per project).
+- The desktop app's own delete removes the transcript, the `<session>/`
+  folder, `file-history/<session>` and `session-env/<session>`, and
+  leaves a `<session>.desktop-released.json` marker (`{"v": 1,
+  "releasedAt": …, "reason": "delete"}`) in the project folder.
+
 ## Caveats
 
 - `--permission-prompt-tool stdio` and the control messages are what the official

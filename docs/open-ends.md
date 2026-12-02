@@ -39,9 +39,12 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   resolve in files outside the workspace.
 - Chats are named after their first message: headless sessions make no
   AI title. Later: name them with a short Haiku call after the first turn.
-- Chat history has no way to hide or delete entries. When deleting a chat
-  is built, it must delete the chat's `.nimium/chats/<id>.json` too (its
-  answered approvals and notes, `saveChatItems` in `nimium.nim`).
+- Deleting a chat from the history list leaves its prompts in Claude
+  Code's shared `~/.claude/history.jsonl` (the terminal's up-arrow
+  history, with the session id; FINDINGS.md). Hidden ids of chats deleted
+  outside Nimium stay in `.nimium/hidden-chats.json` (harmless). A delete
+  that fails after the tab was closed leaves the tab closed (the chat is
+  still in the list).
 - A saved approval or note whose transcript entry isn't on the current
   branch (a rewind) shows at the end of the chat, and in a chat longer than
   one chunk only after Load all. A note made in a chat hidden since the
@@ -61,9 +64,10 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
 - A file dropped on the chat on Linux gets only the copy-the-path notice:
   Linux file managers have no interface to ask for their selection (unless
   Chrome there passes a `text/uri-list`, which is used; unverified).
-- Deleting from the file tree goes to the Recycle Bin (Windows) or the Trash
-  (macOS, `trashItemAtURL`). On Linux, `trashIn` in `files.nim` raises "not
-  supported on this platform yet"; it needs the freedesktop trash (`gio
+- Deleting from the file tree, and deleting a chat from the history list,
+  go to the Recycle Bin (Windows) or the Trash (macOS, `trashItemAtURL`).
+  On Linux, `trashIn` in `files.nim` raises "not supported on this
+  platform yet" (the page shows it); it needs the freedesktop trash (`gio
   trash`, or the spec's `~/.local/share/Trash` layout).
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330 and 2.1.325; what to run after a CLI upgrade is in `CHECKS.md`.

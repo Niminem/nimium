@@ -36,10 +36,20 @@
 ## whatever its length. The page (app.js) passes its own chunk size (see
 ## docs/memory.md).
 ##
+## Deleting a chat (`trashChat`, decided 2026-12-02) moves what Claude Code
+## keeps of the session to the Recycle Bin / Trash (`trashIn` in files.nim;
+## not on Linux yet): the transcript, the `<session id>/` folder beside it
+## (subagent transcripts, big tool results, `custom-title.json`) and
+## `~/.claude/file-history/<session id>/` (the file backups for rewinding),
+## and removes the empty `~/.claude/session-env/<session id>/` (FINDINGS.md,
+## "What Claude Code keeps per session"). Only a session `listChats` lists
+## for the workspace is touched, found by its id; no path comes from the page.
+##
 ## Everything here is pure: it takes the projects folder and the workspace
 ## path, so tests can point it at a temporary folder.
 
 import std/[os, strutils, json, tables, sets, times, locks, algorithm]
+import files
 
 type
   ChatSummary* = object
@@ -49,6 +59,7 @@ type
     modified*: float     ## transcript mtime, Unix seconds
     prompts*: int        ## user prompts in the transcript (not tool results)
     model*: string       ## model of the last answer, e.g. "claude-haiku-5-5"; "" if none
+    hidden*: bool        ## hidden in Nimium's history list; filled in by nimium.nim, not here
 
   HistoryError* = object of CatchableError
 
@@ -274,6 +285,53 @@ proc findTranscript*(projects, cwd, id: string): string =
       if t > best:
         best = t
         result = path
+
+# --- deleting a chat -----------------------------------------------------------------
+
+type TrashProc* = proc (root, rel: string) {.nimcall, gcsafe.}
+  ## Moves `root / rel` to the Recycle Bin / Trash (`trashIn`; tests pass a fake).
+
+proc trashChat*(projects, cwd, id: string; trash: TrashProc = trashIn): seq[string] =
+  ## Moves session `id`'s transcripts (every folder of the workspace that
+  ## has one: both drive-letter cases) to the Recycle Bin / Trash, then the
+  ## rest Claude Code keeps of it (see the header). Raises `HistoryError`
+  ## for an id `listChats` doesn't list for `cwd`, and `IOError` when a
+  ## transcript can't be moved (on Linux: not supported yet). The rest is
+  ## best effort: what couldn't be moved comes back as messages.
+  if not isSessionId(id):
+    raise newException(HistoryError, "not a session id: " & id)
+  var listed = false
+  for s in listChats(projects, cwd):
+    if s.id == id: listed = true
+  if not listed:
+    raise newException(HistoryError, "not a chat of this workspace: " & id)
+  var folders: seq[string]   # transcript folders that held it
+  for (dir, exact) in transcriptDirs(projects, cwd):
+    let path = dir / id & ".jsonl"
+    if not fileExists(path): continue
+    # A long folder name is shared by prefix: its transcript must be ours.
+    if not exact and summarize(path, cwd, checkCwd = true).id.len == 0: continue
+    trash(dir, id & ".jsonl")
+    folders.add dir
+    withLock cacheLock:
+      {.cast(gcsafe).}: cache.del path
+  for dir in folders:
+    if dirExists(dir / id):
+      try: trash(dir, id)
+      except CatchableError as e: result.add "the chat's folder " & (dir / id) & ": " & e.msg
+  let home = projects.parentDir   # ~/.claude
+  if dirExists(home / "file-history" / id):
+    try: trash(home / "file-history", id)
+    except CatchableError as e: result.add "its file history: " & e.msg
+  let env = home / "session-env" / id
+  if dirExists(env):
+    var empty = true
+    for _ in walkDir(env):
+      empty = false
+      break
+    if empty:
+      try: removeDir(env)
+      except OSError: discard   # an empty folder: nothing lost
 
 # --- transcript -> events for the page ---------------------------------------------
 

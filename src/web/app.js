@@ -35,6 +35,11 @@
 // user/assistant events are de-duplicated by `uuid` (live events and
 // transcript records share it). A chat whose transcript is gone (moved,
 // deleted, the workspace folder renamed) says so instead of staying blank.
+// The history dropdown (`pastChats`, decided 2026-12-02) hides a chat
+// (`neel.setChatHidden`, Nimium's own list; it moves into a folded "Hidden
+// chats (N)") and deletes one after a `confirm`: its tab closes first, then
+// `neel.deleteChat` moves what Claude Code keeps of it to the Recycle Bin /
+// Trash and forgets Nimium's state for it (history.nim's `trashChat`).
 //
 // Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
 // gives back what the transcript can't: whether a turn is open and the
@@ -2426,9 +2431,24 @@ function ago(seconds) {
   return `on ${new Date(seconds * 1000).toLocaleDateString()}`;
 }
 
-// The clock button's dropdown of earlier chats.
+const IS_MAC_PAGE = /mac/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+const BIN = IS_MAC_PAGE ? "Trash" : "Recycle Bin";   // as editor.js says it
+
+// Row icons (16x16, stroked): an eye, the eye crossed out, a bin.
+const EYE_D = "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Zm6.5 2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";
+const EYE_OFF_D = EYE_D + "M2.5 2.5l11 11";
+const BIN_D = "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v5M9.5 6.5v5";
+
+// The clock button's dropdown of earlier chats. Each row has an eye (hide
+// the chat: it moves into the folded "Hidden chats (N)" at the bottom,
+// with a crossed-out eye that shows it again) and a delete button (asks
+// first, then `deleteChat`). Hidden is Nimium's own state
+// (`.nimium/hidden-chats.json` through `neel.setChatHidden`); an open tab
+// stays open. The filter searches hidden chats too, and opens the hidden
+// section while it has matches there (decided 2026-12-02).
 const pastChats = {
   items: [],
+  hiddenOpen: false,   // the hidden section, as the user left it while the dropdown is open
   root: $("#history"),
   filter: $("#history-filter"),
   list: $("#history-list"),
@@ -2439,6 +2459,7 @@ const pastChats = {
     this.root.hidden = false;
     this.button.setAttribute("aria-expanded", "true");
     this.filter.value = "";
+    this.hiddenOpen = false;
     this.filter.focus();
     this.showMessage("Loading…");
     try {
@@ -2470,23 +2491,120 @@ const pastChats = {
       this.showMessage(this.items.length ? "No chats match." : "No earlier chats in this folder.");
       return;
     }
-    this.list.replaceChildren(...shown.map((c) => {
+    const visible = shown.filter((c) => !c.hidden);
+    const hidden = shown.filter((c) => c.hidden);
+    const rows = visible.map((c) => this.row(c));
+    if (!visible.length) rows.push(el("li", "history-msg", q ? "No visible chats match." : "Every chat is hidden."));
+    if (hidden.length) {
       const li = el("li");
-      const b = el("button", "history-item");
-      b.type = "button";
-      b.title = c.title;
-      const meta = el("span", "history-meta",
-        `${c.origin} · ${c.prompts} ${c.prompts === 1 ? "prompt" : "prompts"} · ${ago(c.modified)}`);
-      if (chats.has(c.id)) meta.append(el("span", "history-open", "open"));
-      b.append(el("span", "history-title", c.title), meta);
-      b.addEventListener("click", () => openPastChat(c));
-      li.append(b);
-      return li;
-    }));
+      const d = el("details", "history-hidden");
+      d.append(el("summary", "", `Hidden chats (${hidden.length})`));
+      const ul = el("ul", "history-sublist");
+      ul.append(...hidden.map((c) => this.row(c)));
+      d.append(ul);
+      d.open = this.hiddenOpen || !!q;
+      d.addEventListener("toggle", () => { if (!q) this.hiddenOpen = d.open; });
+      li.append(d);
+      rows.push(li);
+    }
+    this.list.replaceChildren(...rows);
+  },
+
+  row(c) {
+    const li = el("li", "history-row");
+    li.dataset.id = c.id;
+    const b = el("button", "history-item");
+    b.type = "button";
+    b.title = c.title;
+    const meta = el("span", "history-meta",
+      `${c.origin} · ${c.prompts} ${c.prompts === 1 ? "prompt" : "prompts"} · ${ago(c.modified)}`);
+    if (chats.has(c.id)) meta.append(el("span", "history-open", "open"));
+    b.append(el("span", "history-title", c.title), meta);
+    b.addEventListener("click", () => openPastChat(c));
+    const eye = el("button", "history-act history-eye");
+    eye.type = "button";
+    eye.title = c.hidden ? "Show this chat in the list again" : "Hide this chat (it moves to Hidden chats)";
+    eye.setAttribute("aria-label", c.hidden ? `Show ${c.title} again` : `Hide ${c.title}`);
+    eye.append(icon("history-icon", c.hidden ? EYE_OFF_D : EYE_D));
+    eye.addEventListener("click", () => this.setHidden(c, !c.hidden));
+    const del = el("button", "history-act history-del");
+    del.type = "button";
+    del.title = "Delete this chat (Del)";
+    del.setAttribute("aria-label", `Delete ${c.title}`);
+    del.append(icon("history-icon", BIN_D));
+    del.addEventListener("click", () => this.remove(c));
+    li.append(b, eye, del);
+    return li;
+  },
+
+  // The focusable rows and the hidden section's summary, as shown.
+  navigable() {
+    return [...this.list.querySelectorAll(".history-item, .history-hidden > summary")]
+      .filter((n) => n.getClientRects().length > 0);
+  },
+
+  // After a redraw: the focus back on chat `id`'s `part` ("item", "eye"),
+  // else on the row now at `index`, else the filter.
+  refocus(id, part, index) {
+    const row = this.list.querySelector(`.history-row[data-id="${CSS.escape(id)}"]`);
+    const target = row?.querySelector(`.history-${part}`);
+    if (target?.getClientRects().length) { target.focus(); return; }
+    const items = this.navigable();
+    (items[Math.min(index, items.length - 1)] ?? this.filter).focus();
+  },
+
+  async setHidden(c, hidden) {
+    const index = this.navigable().indexOf(this.list.querySelector(
+      `.history-row[data-id="${CSS.escape(c.id)}"] .history-item`));
+    c.hidden = hidden;
+    this.render();
+    this.refocus(c.id, "eye", Math.max(index, 0));
+    try {
+      await neel.setChatHidden(c.id, hidden);
+    } catch (e) {
+      c.hidden = !hidden;
+      if (this.isOpen) this.render();
+      window.nimiumEditor?.notice(`Could not ${hidden ? "hide" : "show"} the chat: ${e.message}`, true);
+    }
+  },
+
+  // Deletes a chat for Claude Code everywhere, after asking (decided
+  // 2026-12-02): its tab here closes first (stopping its process), then the
+  // server moves the transcript and the rest Claude Code keeps of it to the
+  // Recycle Bin / Trash and forgets Nimium's own state for it.
+  async remove(c) {
+    const item = this.list.querySelector(`.history-row[data-id="${CSS.escape(c.id)}"] .history-item`);
+    const index = Math.max(this.navigable().indexOf(item), 0);
+    let question = `Delete the chat "${c.title}"?\n\n` +
+      "Its transcript goes to the trash, and the chat is gone for Claude Code everywhere: " +
+      "the claude command, IDEs, the Claude desktop app and so on.";
+    if (chats.has(c.id)) {
+      question += `\n\nIt is open in a tab here${chats.get(c.id).running ? ", with Claude running" : ""}: ` +
+        "the tab closes first.";
+    }
+    if (c.origin !== "Nimium" && Date.now() / 1000 - c.modified < 600) {
+      question += `\n\nThis chat was active in the ${c.origin} ${ago(c.modified)}. ` +
+        "If it is still open there, Claude Code may write to it again after the delete.";
+    }
+    if (!confirm(question)) { item?.focus(); return; }
+    if (chats.has(c.id)) await closeChat(c.id);
+    let left;
+    try {
+      left = await neel.deleteChat(c.id);
+    } catch (e) {
+      window.nimiumEditor?.notice(`Could not delete the chat "${c.title}": ${e.message}`, true);
+      if (this.isOpen) { this.render(); this.refocus(c.id, "item", index); }
+      return;
+    }
+    this.items = this.items.filter((x) => x.id !== c.id);
+    if (this.isOpen) { this.render(); this.refocus("", "item", index); }
+    window.nimiumEditor?.notice(left?.length
+      ? `Deleted the chat "${c.title}", but could not move ${left.join("; ")}`
+      : `Moved the chat "${c.title}" to the ${BIN}`, !!left?.length);
   },
 
   onKey(e) {
-    const items = [...this.list.querySelectorAll(".history-item")];
+    const items = this.navigable();
     const i = items.indexOf(document.activeElement);
     if (e.key === "Escape") {
       e.preventDefault();
@@ -2499,7 +2617,12 @@ const pastChats = {
       if (i <= 0) this.filter.focus(); else items[i - 1].focus();
     } else if (e.key === "Enter" && document.activeElement === this.filter) {
       e.preventDefault();
-      items[0]?.click();
+      items.find((n) => n.classList.contains("history-item"))?.click();
+    } else if (e.key === "Delete" && document.activeElement?.classList.contains("history-item")) {
+      e.preventDefault();
+      const id = document.activeElement.closest(".history-row")?.dataset.id;
+      const c = this.items.find((x) => x.id === id);
+      if (c) this.remove(c);
     }
   },
 };
