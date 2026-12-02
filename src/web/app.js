@@ -1455,8 +1455,11 @@ class Chat {
       this.renderTimer = 0;
       if (!this.streamingEl) return;
       const t0 = performance.now();
+      const log = this.log;
+      // Follows the reply only from the bottom, so the reader can scroll up.
+      const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       this.renderReply(this.streamingEl, this.streamText, false);
-      this.log.scrollTop = this.log.scrollHeight;
+      if (nearBottom) log.scrollTop = log.scrollHeight;
       this.renderCost = performance.now() - t0;
     }, Math.max(STREAM_RENDER_MS, 4 * this.renderCost));
   }

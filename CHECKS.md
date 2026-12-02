@@ -140,6 +140,10 @@ Then in Chrome by hand:
   not picking up the button), the chat's find bar following a streaming
   reply and opening a closed `<details>`, the same rendering after switching
   chats, a reload and reopening from history, a clean console).
+- Scrolling while a reply streams: a long reply (a Haiku chat asked for a
+  few hundred lines) follows at the bottom; scrolled up mid-stream, the log
+  stays where it was until the reply ends; scrolled back to the bottom, it
+  follows again.
 - Paths in replies' code spans and plain text: a chat that writes
   `` `src/x.nim:3` ``, a bare `` `x.nim` `` (one file of that name),
   `src/y.nim:1` in prose and an absolute path outside the workspace it

@@ -25,7 +25,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   streaming**: the reply is drawn again
   from its whole text at most every 100 ms (longer for long replies), and
   once more when its block ends; an open code fence runs to the end; the
-  log keeps today's scrolling. **Mermaid drawn once the reply ends** (a
+  log follows the reply only while it is at its bottom, so the reader can
+  scroll up while it streams and back down to follow it again (decided
+  2026-12-02). **Mermaid drawn once the reply ends** (a
   half-written diagram is an error), as code until then, by one
   DiagramSet per chat; a drawing that arrives keeps the log at its bottom
   if it was there, else the reader's place. **No web images in the chat**
