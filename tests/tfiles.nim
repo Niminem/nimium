@@ -451,6 +451,95 @@ suite "copies from the OS (chunked uploads)":
       when defined(windows): discard execCmdEx("cmd /c rmdir \"" & ws / "escape3" & "\"")
       else: removeFile(ws / "escape3")
 
+suite "copies inside the workspace":
+  let cp = ws / "cp"
+  createDir(cp / "src" / "sub")
+  writeFile(cp / "src" / "x.nim", "x\n")
+  writeFile(cp / "src" / "sub" / "y.nim", "y\n")
+  writeFile(cp / "a.nim", "a\n")
+  createDir(cp / "other")
+
+  proc parts(dir: string): seq[string] =
+    for kind, name in walkDir(dir, relative = true):
+      if name.endsWith(PartSuffix): result.add name
+
+  proc copy(src, dst: string; mode = cmAsk): CopyResult =
+    copyEntryIn(ws, src, dst, mode, "k1")
+
+  test "duplicate: a file or a whole folder beside the original, the next free name":
+    let f = copy("cp/a.nim", "cp/a.nim", cmKeepBoth)
+    check f.clash == "" and f.entry.path == "cp/a (2).nim" and not f.entry.isDir
+    check readFile(cp / "a (2).nim") == "a\n" and readFile(cp / "a.nim") == "a\n"
+    check copy("cp/a.nim", "cp/a.nim", cmKeepBoth).entry.path == "cp/a (3).nim"
+    check copy("cp/a (2).nim", "cp/a (2).nim", cmKeepBoth).entry.path == "cp/a (4).nim"
+    let d = copy("cp/src", "cp/src", cmKeepBoth)
+    check d.entry.path == "cp/src (2)" and d.entry.isDir and d.leftOut == 0
+    check readFile(cp / "src (2)" / "x.nim") == "x\n"
+    check readFile(cp / "src (2)" / "sub" / "y.nim") == "y\n"
+    check readFile(cp / "src" / "sub" / "y.nim") == "y\n"
+    check parts(cp).len == 0
+
+  test "copy and paste elsewhere: a taken name is asked about, replaced or kept":
+    check copy("cp/a.nim", "cp/other/a.nim").entry.path == "cp/other/a.nim"
+    check copy("cp/src", "cp/other/src").entry.path == "cp/other/src"
+    check readFile(cp / "other" / "src" / "sub" / "y.nim") == "y\n"
+    check copy("cp/a.nim", "cp/new/deeper/a.nim").entry.path == "cp/new/deeper/a.nim"
+    writeFile(cp / "other" / "a.nim", "mine")
+    check copy("cp/a.nim", "cp/other/a.nim").clash == "file"
+    check readFile(cp / "other" / "a.nim") == "mine"
+    check copy("cp/src", "cp/other/src").clash == "folder"
+    check copy("cp/src", "cp/other/a.nim").clash == "file"
+    let r = copy("cp/a.nim", "cp/other/a.nim", cmReplace)
+    check r.replaced and r.entry.path == "cp/other/a.nim" and readFile(cp / "other" / "a.nim") == "a\n"
+    expect ExistsError: discard copy("cp/a.nim", "cp/other/src", cmReplace)    # a folder
+    expect ExistsError: discard copy("cp/src", "cp/other/a.nim", cmReplace)    # by a folder
+    expect ValueError: discard copy("cp/a.nim", "cp/a.nim", cmReplace)
+    check dirExists(cp / "other" / "src") and readFile(cp / "a.nim") == "a\n"
+    check copy("cp/src", "cp/other/src", cmKeepBoth).entry.path == "cp/other/src (2)"
+    check copy("cp/a.nim", "cp/other/a.nim", cmKeepBoth).entry.path == "cp/other/a (2).nim"
+    check parts(cp / "other").len == 0
+
+  test "a folder is never copied into itself; the paths stay inside":
+    expect PathError: discard copy("cp/src", "cp/src/sub/src")
+    expect PathError: discard copy("cp/src", "cp/src/src", cmKeepBoth)
+    check not dirExists(cp / "src" / "sub" / "src") and parts(cp / "src" / "sub").len == 0
+    check copy("cp/src/sub", "cp/src/sub2").entry.path == "cp/src/sub2"   # a sibling is fine
+    for (src, dst) in [("cp/a.nim", "../outside/a.nim"), ("cp/a.nim", outside / "a.nim"),
+                       ("cp/a.nim", ".git/a.nim"), ("cp/a.nim", ".nimium/a.nim"),
+                       ("cp/a.nim", ""), ("", "cp/whole"), ("../outside/secret.txt", "cp/s.txt")]:
+      expect PathError: discard copy(src, dst)
+    expect IOError: discard copy("cp/missing.nim", "cp/m.nim")
+    expect ValueError: discard copyEntryIn(ws, "cp/a.nim", "cp/t.nim", cmAsk, "../x")
+    check not fileExists(outside / "a.nim") and not fileExists(ws / "cp" / "s.txt")
+
+  test "links inside a folder are never followed":
+    createDir(cp / "withlink")
+    writeFile(cp / "withlink" / "plain.txt", "p")
+    let link = cp / "withlink" / "out"
+    if tryLink(outside, link, dir = true):
+      let c = copy("cp/withlink", "cp/withlink", cmKeepBoth)
+      check readFile(cp / "withlink (2)" / "plain.txt") == "p"
+      expect PathError: discard copy("cp/withlink/out", "cp/out2")   # points outside
+      when defined(windows):
+        check c.leftOut == 1 and not symlinkExists(cp / "withlink (2)" / "out")
+        let inLink = cp / "inlink"
+        if tryLink(cp / "src", inLink, dir = true):
+          expect IOError: discard copy("cp/inlink", "cp/inlink2")      # a link itself
+          discard execCmdEx("cmd /c rmdir \"" & inLink & "\"")
+      else:
+        check c.leftOut == 0 and symlinkExists(cp / "withlink (2)" / "out")
+        check expandSymlink(cp / "withlink (2)" / "out") == outside
+        removeFile(cp / "withlink (2)" / "out")
+      check readFile(outside / "secret.txt") == "secret"
+      when defined(windows): discard execCmdEx("cmd /c rmdir \"" & link & "\"")
+      else: removeFile(link)
+
+  when not defined(windows):
+    test "the execute bit comes along":
+      writeFile(cp / "run.sh", "#!/bin/sh\n")
+      setFilePermissions(cp / "run.sh", {fpUserRead, fpUserWrite, fpUserExec})
+      check fpUserExec in getFilePermissions(ws / copy("cp/run.sh", "cp/run.sh", cmKeepBoth).entry.path)
+
 suite "chunked saves":
   let dir = ws / "saves"
   createDir(dir)

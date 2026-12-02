@@ -37,7 +37,9 @@
 ## `finishUpload` renames it into place, so an interrupted copy never leaves
 ## a half file under the real name. `prepareFolderIn` does the same for a
 ## dropped folder, which merges into an existing one. Nothing is copied into
-## the top-level `.git` or `.nimium`.
+## the top-level `.git` or `.nimium`. Copies inside the workspace (the tree's
+## Duplicate, copy and paste) use the same temp names and clash modes but run
+## whole on the server (`copyEntryIn`, see "copies inside the workspace").
 ##
 ## Saves of big files use the same chunks (`beginSaveAt`, `finishSave`; see
 ## "chunked saves" at the end): the temp file takes the place of the file,
@@ -824,6 +826,110 @@ proc prepareFolderIn*(root, rel: string; mode: ClashMode): FolderStart =
     makeParents(path, rel)
     createDir(path)
   FolderStart(entry: newEntry(root, rel, isDir = true))
+
+# --- copies inside the workspace (Duplicate, copy and paste in the tree) ----------
+# `copyEntryIn` copies a file or a whole folder to another place in the
+# workspace, all on the server, in one call (the page shows "Copying…" until
+# it returns; there is no progress or cancel). Like a copy from the OS it is
+# made under a hidden temp name next to the target (`.<name>.<tag>.nimium-part`,
+# never listed) and renamed into place at the end, so a copy cut short never
+# shows under the real name, and what was made of it is removed. The clash
+# modes are the same: `cmAsk` reports a taken name, `cmKeepBoth` picks
+# `foo (2).nim` / `src (2)` (Duplicate always does), `cmReplace` replaces a
+# file with a file, never a folder or with one. A folder is never copied into
+# itself. Links (symlinks, junctions) are never followed: inside a copied
+# folder they are copied as links on macOS and Linux and left out on Windows
+# (making one there may need admin rights), as `std/os.copyDir` does; a link
+# named directly is refused on Windows. FIFOs, sockets and devices are left
+# out too (reading a FIFO would hang). `leftOut` counts what was left out.
+# Files keep their permissions (the execute bit).
+
+type
+  CopyResult* = object
+    clash*: string     ## "" (copied), or "file" / "folder" holding the name (`cmAsk`)
+    entry*: DirEntry   ## the copy, under its final name
+    replaced*: bool    ## an existing file was replaced (`cmReplace`)
+    leftOut*: int      ## links and special files inside a folder that weren't copied
+
+proc removePart(path: string) =
+  ## Removes a temp copy that failed. `removeDir` unlinks the links in it
+  ## (only macOS / Linux copies have any), never what they point to.
+  try:
+    if symlinkExists(path) or fileExists(path): removeFile(path)
+    elif dirExists(path): removeDir(path)
+  except OSError: discard
+
+proc copyTree(src, dst: string; leftOut: var int) =
+  ## Copies `src` (a file, folder or link) to `dst`, which must not exist.
+  if symlinkExists(src):
+    when defined(windows): inc leftOut
+    else: createSymlink(expandSymlink(src), dst)
+  elif dirExists(src):
+    createDir(dst)
+    for kind, name in walkDir(src, relative = true, checkDir = true):
+      if not name.isPart: copyTree(src / name, dst / name, leftOut)
+  else:
+    when not defined(windows):
+      var st: Stat
+      if lstat(src.cstring, st) == 0 and not S_ISREG(st.st_mode):
+        inc leftOut
+        return
+    copyFileWithPermissions(src, dst, ignorePermissionErrors = true)
+
+proc copyEntryIn*(root, src, dst: string; mode: ClashMode; tag: string): CopyResult =
+  ## Copies the file or folder `src` to `dst`, creating missing folders above
+  ## `dst`. `tag` (letters and digits) makes the temp name unique. Duplicate
+  ## is `dst` = `src` with `cmKeepBoth`. See the section comment.
+  checkUploadArgs(0, tag)
+  let a = resolveEntry(root, src, "copy")
+  if not entryExists(a): raise newException(IOError, "no such file or folder: " & src)
+  let isLink = symlinkExists(a)
+  when defined(windows):
+    if isLink: raise newException(IOError, src & " is a link; Nimium doesn't copy links on Windows")
+  let isDir = dirExists(a)
+  var rel = checkCopyTarget(root, dst)
+  var b = resolveEntry(root, rel, "copy to")
+  let clash = kindAt(b)
+  if clash.len > 0:
+    case mode
+    of cmAsk: return CopyResult(clash: clash)
+    of cmReplace:
+      if clash == "folder": raise newException(ExistsError, rel & " is a folder; Nimium doesn't replace folders")
+      if isDir: raise newException(ExistsError, rel & " is a file; it can't be replaced by a folder")
+      if samePathText(a, b): raise newException(ValueError, "cannot replace " & src & " with itself")
+      result.replaced = true
+    of cmKeepBoth:
+      b = freePath(b, isDir)
+      rel = rel.withName(b.extractFilename)
+  if isDir and not isLink and b.isInside(a):
+    raise newException(PathError, "cannot copy a folder into itself: " & rel)
+  makeParents(b, rel)
+  let part = partFor(b, tag)
+  if entryExists(part): raise newException(IOError, "a copy to " & rel & " is already running")
+  try:
+    copyTree(a, part, result.leftOut)
+    if resolveEntry(root, rel, "copy to") != b:
+      raise newException(PathError, "the folder of " & rel & " changed during the copy")
+    if result.replaced:
+      if dirExists(b): raise newException(ExistsError, rel & " is a folder; Nimium doesn't replace folders")
+      when defined(windows):
+        if moveFileExW(newWideCString(part), newWideCString(b), MOVEFILE_REPLACE_EXISTING) == 0:
+          raiseOSError(osLastError(), rel)
+      else:
+        moveFile(part, b)  # rename(2): replaces in one step
+    else:
+      while true:
+        try:
+          moveNoReplace(part, b, rel, isDir, rel)
+          break
+        except ExistsError:
+          if mode != cmKeepBoth: raise   # taken during the copy
+          b = freePath(b, isDir)
+          rel = rel.withName(b.extractFilename)
+  except CatchableError:
+    removePart(part)
+    raise
+  result.entry = newEntry(root, rel, isDir)
 
 # --- chunked saves ------------------------------------------------------------
 # Saves of big text files (the page decides: over 8 MB, editor.js "saving big

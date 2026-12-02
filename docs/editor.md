@@ -139,6 +139,27 @@ a line in CLAUDE.md's "Ruled out or left for later".
   was ruled out (Chrome-only `DownloadURL`, single files); Reveal in File
   Explorer / Finder / Open Containing Folder replaces it.
 
+- **Copy, paste and Duplicate in the tree** (decided 2026-12-02). Mod+C /
+  Mod+V on rows and in the menu, Duplicate in the menu, as in VS Code: a
+  paste lands in the focused folder or the focused file's folder; a folder
+  pasted on its own row lands beside it. A copy keeps both (`foo (2).nim`,
+  `src (2)`, the name copies from the OS already use) in the folder it
+  came from, and asks with the copy box (Replace / Skip / Keep both) where
+  the name is taken elsewhere. A folder is copied with everything in it,
+  on the server, however long it takes, with a "Copying…" box (no progress,
+  no cancel). After Duplicate the new row opens for its name. **Mod+Z
+  removes a copy** (to the Recycle Bin / Trash), like it moves a move back;
+  a Replace and a paste from the OS aren't undone. **No Cut**: the user
+  sees no point in it (drag and drop moves). **Files and folders copied
+  in Explorer / Finder paste too** (Mod+V on a row; the user wanted it):
+  Chrome hands a paste the files' contents, never their paths, so it is a
+  copy from the OS like a drop. Mod+C also puts the row's relative path
+  on the clipboard, so whichever was copied last is pasted. The menu's
+  Paste can't read the clipboard without a permission prompt, so it
+  pastes the tree's copy and names it. **Copy Path / Copy Relative Path**
+  in the menu (absolute with the OS's separators; relative with `/`, as
+  in the chat's references), keys as in VS Code.
+
 - **Open with Default App** (decided 2026-11-30): for files the editor
   can't show (PDF, audio, video, Office, archives), the tree's menu (files
   only; a folder is Reveal's job) and the "Can't open" banner (binary or

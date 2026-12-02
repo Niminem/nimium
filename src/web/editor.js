@@ -14,8 +14,11 @@
 // fit waits in a banner until tabs are closed (see "memory budget"). How it
 // all fits together, and why: docs/memory.md. The tree can
 // create, rename, move (drag and drop) and delete (to the Recycle Bin or
-// Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`.
-// Ctrl/Cmd+Z in the tree undoes moves and renames, newest first. Its menu
+// Trash) through `createFile`, `createFolder`, `renameEntry` and `trashEntry`,
+// and copy: Ctrl/Cmd+C and Ctrl/Cmd+V on rows, Duplicate, Copy Path and
+// Copy Relative Path (`copyEntry`; files copied in Explorer / Finder paste
+// too; see "copy and paste in the tree"). Ctrl/Cmd+Z in the tree undoes
+// moves, renames and copies, newest first. Its menu
 // has Reveal in File Explorer / Finder (Open Containing Folder on Linux,
 // `revealEntry`) and, for files, Open with Default App
 // (`openWithDefaultApp`): the OS opens it as a double-click would, the same
@@ -2006,7 +2009,9 @@ async function startCreate(isDir, folder = targetFolder()) {
   }
 }
 
-async function startRename(path) {
+// `copied`: naming a fresh duplicate, which Ctrl/Cmd+Z then removes in one
+// step (the copy's undo step follows the rename; no step of its own).
+async function startRename(path, { copied = false } = {}) {
   if (editing) return;
   const li = findLi(path);
   if (!li) return;
@@ -2020,7 +2025,7 @@ async function startRename(path) {
   if (!name || name === baseName(path)) { button.focus(); return; }
   const dst = parentOf(path) ? `${parentOf(path)}/${name}` : name;
   const to = await renamePath(path, dst);
-  if (to) remember(path, to);
+  if (to && !copied) remember(path, to);
   (rowOf(to ?? path) ?? button).focus();
 }
 
@@ -2047,6 +2052,9 @@ async function renamePath(src, dst, what = "rename") {
     if (isUnder(p, src)) { expanded.delete(p); expanded.add(moved(p)); }
   }
   selected = moved(selected);
+  // Copies to undo and the tree's clipboard follow too.
+  for (const step of undoSteps) if (step.copy) step.copy = moved(step.copy);
+  if (treeClip) treeClip.path = moved(treeClip.path);
   // After the tabs moved: problems.js re-marks them at their new paths.
   document.dispatchEvent(new CustomEvent("nimium:path-moved", { detail: { from: src, to, isDir: entry.isDir } }));
   await expandTo(parentOf(to));
@@ -2068,22 +2076,30 @@ async function deletePath(path, isDir) {
     question += `\n\nUnsaved changes will be lost in: ${unsaved.join(", ")}`;
   }
   if (!confirm(question)) { rowOf(path)?.focus(); return; }
+  if (!await trashPath(path, "delete")) { rowOf(path)?.focus(); return; }
+  const rows = visible();
+  if (index >= 0 && rows.length) rows[Math.min(index, rows.length - 1)].focus();
+  notice(`Moved ${path} to the ${BIN}`);
+}
+
+// Moves `path` to the Recycle Bin / Trash without asking, closes its tabs
+// and refreshes the tree. False (after a notice) if it failed.
+async function trashPath(path, what) {
   try {
     await neel.trashEntry(path);
   } catch (e) {
-    notice(`Could not delete ${path}: ${e.message}`, true);
-    rowOf(path)?.focus();
-    return;
+    notice(`Could not ${what} ${path}: ${e.message}`, true);
+    return false;
   }
   document.dispatchEvent(new CustomEvent("nimium:path-deleted", { detail: { path } }));
   // Listed again: a click opens the file and Del may follow before it has.
   for (const doc of [...docs.values()].filter((d) => isUnder(d.path, path))) closeDoc(doc, true, false);
   for (const p of [...expanded]) if (isUnder(p, path)) expanded.delete(p);
   if (isUnder(selected, path)) selected = parentOf(path);
+  if (treeClip && isUnder(treeClip.path, path)) treeClip = null;
+  for (let i = undoSteps.length; i--;) if (undoSteps[i].copy && isUnder(undoSteps[i].copy, path)) undoSteps.splice(i, 1);
   await refreshTree();
-  const rows = visible();
-  if (index >= 0 && rows.length) rows[Math.min(index, rows.length - 1)].focus();
-  notice(`Moved ${path} to the ${BIN}`);
+  return true;
 }
 
 // Opens Explorer / Finder / the Linux file manager with the entry selected
@@ -2121,16 +2137,25 @@ function showMenu(x, y, entry) {
   const items = [
     ["New File…", () => startCreate(false, folder)],
     ["New Folder…", () => startCreate(true, folder)],
+    null,
   ];
+  if (entry) items.push(["Copy", () => copyToTree(entry), KEYS.copy]);
+  if (treeClip) items.push([`Paste ${baseName(treeClip.path)}`, () => pasteInto(folder), KEYS.paste]);
   if (entry) {
-    items.push(null,
+    items.push(["Duplicate", () => duplicate(entry)],
+      null,
+      ["Copy Path", () => copyPath(entry.path, false), KEYS.copyPath],
+      ["Copy Relative Path", () => copyPath(entry.path, true), KEYS.copyRel],
+      null,
       ["Rename…", () => startRename(entry.path), IS_MAC ? "↩" : "F2"],
       ["Delete", () => deletePath(entry.path, entry.isDir), IS_MAC ? "⌘⌫" : "Del"],
       null);
     if (!entry.isDir) items.push(["Open with Default App", () => openWithDefaultApp(entry.path)]);
     items.push([REVEAL, () => revealPath(entry.path)]);
   }
-  menu.replaceChildren(...items.map((item) => {
+  // No separator at the end or twice in a row (the empty tree's menu).
+  const shown = items.filter((item, i) => item || (i < items.length - 1 && items[i + 1]));
+  menu.replaceChildren(...shown.map((item) => {
     if (!item) return el("hr");
     const [label, run, key] = item;
     const b = el("button", "menu-item");
@@ -2174,16 +2199,40 @@ $("#tree").addEventListener("contextmenu", (e) => {
 // without fn. These keys only reach rows, so in the editor Del deletes text
 // as usual.
 $("#tree").addEventListener("keydown", (e) => {
-  if (e.key.toLowerCase() === "z" && (IS_MAC ? e.metaKey : e.ctrlKey) &&
-      !e.shiftKey && !e.altKey && !(IS_MAC ? e.ctrlKey : e.metaKey)) {
+  const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  const modOnly = mod && !e.shiftKey && !e.altKey;
+  if (modOnly && e.key.toLowerCase() === "z") {
     e.preventDefault();
-    undoMove();
+    undoTree();
     return;
   }
   const li = e.target.closest?.("li[data-path]");
   if (!li || !e.target.matches(".row")) return;
   const entry = { path: li.dataset.path, isDir: "dir" in li.dataset };
   const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  // Copy and paste (see "copy and paste in the tree"). Alt+C types "ç" on
+  // macOS, so the path keys also go by the key's place (`code`).
+  if (modOnly && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    copyToTree(entry);
+    return;
+  }
+  if (modOnly && e.key.toLowerCase() === "v") {
+    pasteKey(entry.isDir ? entry.path : parentOf(entry.path));   // no preventDefault: the paste event follows
+    return;
+  }
+  const isC = e.code === "KeyC" || e.key.toLowerCase() === "c";
+  if (isC && e.altKey &&
+      (IS_MAC ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.shiftKey && !e.ctrlKey && !e.metaKey)) {
+    e.preventDefault();
+    copyPath(entry.path, false);
+    return;
+  }
+  if (isC && e.altKey && e.shiftKey && mod) {
+    e.preventDefault();
+    copyPath(entry.path, true);
+    return;
+  }
   const openKey = IS_MAC
     ? e.key === "ArrowDown" && e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey
     : e.key === "Enter" && plain;
@@ -2350,7 +2399,7 @@ function droppedEntries(dt) {
     const entry = item.webkitGetAsEntry?.();
     if (entry) { out.push(entry); continue; }
     const file = item.getAsFile();
-    if (file) out.push({ isFile: true, isDirectory: false, name: file.name, file: (ok) => ok(file) });
+    if (file) out.push({ isFile: true, isDirectory: false, name: file.name, blob: file, file: (ok) => ok(file) });
   }
   return out;
 }
@@ -2547,24 +2596,228 @@ async function copyIn(entries, folder) {
   }
 }
 
-// --- undo ---
-// Ctrl/Cmd+Z with the focus in the tree undoes the last move or rename (drag
-// and drop, F2 / the menu), and pressed again the one before, up to
-// UNDO_LIMIT. It is the same rename backwards, so it never overwrites: if
-// something took the old name meanwhile, it fails with a notice and that step
-// is dropped. Deletes are not undone here (the Recycle Bin / Trash has them).
+// --- copy and paste in the tree ---
+// Ctrl/Cmd+C on a row (or Copy in its menu) remembers it as the tree's
+// clipboard (`treeClip`) and puts its workspace-relative path on the system
+// clipboard as text, so the last copy wins: Ctrl/Cmd+V on a row then pastes
+// files and folders copied in Explorer / Finder if the clipboard holds those
+// (through the copies from the OS above; Chrome hands a paste its files, but
+// never their paths), the tree's clipboard if the clipboard still holds its
+// text, else nothing. The paste goes where a new file would: into the
+// focused folder, or the focused file's folder; a folder pasted on its own
+// row goes beside it, as in VS Code. Paste in the menu, which
+// can't read the clipboard without Chrome asking for permission, always
+// pastes the tree's clipboard, and names it.
+//
+// A copy inside the workspace runs whole on the server (`copyEntry`,
+// src/nimium/files.nim, "copies inside the workspace"): a folder with
+// everything in it, links never followed. A paste into the folder it was
+// copied from, and Duplicate, keep both (`foo (2).nim`, `src (2)`); a name
+// taken anywhere else asks in the copy box (Replace for a file over a file
+// only, Skip, Keep both). The box shows "Copying…" only when it takes a
+// while. After Duplicate the copy's row opens for its name (Escape keeps
+// `(2)`). Copy Path / Copy Relative Path put the absolute path (the OS's
+// separators) or the workspace-relative one (`/`, as in the chat's
+// references) on the clipboard.
+//
+// Ctrl/Cmd+Z removes a copy made here (to the Recycle Bin / Trash, asking
+// only if it has unsaved changes), newest first with moves (see "undo"). A
+// Replace isn't undone (the file it replaced is gone), nor is a paste from
+// Explorer / Finder, like a drop from there.
 
-const UNDO_LIMIT = 50;
-const undoMoves = [];   // {from, to}, newest last
+let treeClip = null;     // {path, isDir, text}: the row copied last in the tree (text: what went on the clipboard, null if nothing could)
+let pasteWaiting = null; // the folder a Ctrl/Cmd+V pastes into, until its paste event
+const COPY_BOX_DELAY = 400;   // ms before a copy shows "Copying…"
 
-function remember(from, to) {
-  undoMoves.push({ from, to });
-  if (undoMoves.length > UNDO_LIMIT) undoMoves.shift();
+const KEYS = IS_MAC
+  ? { copy: "⌘C", paste: "⌘V", copyPath: "⌥⌘C", copyRel: "⇧⌥⌘C" }
+  : { copy: "Ctrl+C", paste: "Ctrl+V", copyPath: "Shift+Alt+C", copyRel: "Ctrl+Shift+Alt+C" };
+
+// The Clipboard API needs a permission some hosts deny (the Claude desktop
+// app's browser pane does); execCommand("copy") fires a copy event we fill
+// instead, without touching the selection or the focus (as app.js's copyText).
+async function writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const fill = (ev) => {
+      ev.clipboardData.setData("text/plain", text);
+      ev.preventDefault();
+      ev.stopImmediatePropagation();   // richcopy.js
+    };
+    document.addEventListener("copy", fill, true);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { /* reported below */ }
+    document.removeEventListener("copy", fill, true);
+    if (!ok) notice(`Could not copy to the clipboard: ${e.message}`, true);
+    return ok;
+  }
 }
 
-async function undoMove() {
-  const last = undoMoves.pop();
+async function copyToTree(entry) {
+  treeClip = { path: entry.path, isDir: entry.isDir, text: entry.path };
+  if (await writeClipboard(entry.path)) {
+    notice(`Copied ${baseName(entry.path)}. ${MOD}+V on a folder or file pastes it there.`);
+  } else {
+    treeClip.text = null;   // not on the clipboard: a paste with no files takes it anyway
+  }
+}
+
+async function copyPath(path, relative) {
+  const sep = winPaths() ? "\\" : "/";
+  const text = relative ? path : workspaceRoot.replace(/[\\/]+$/, "") + sep + path.replaceAll("/", sep);
+  if (await writeClipboard(text)) notice(`Copied ${text}`);
+}
+
+// Ctrl/Cmd+V on a row: Chrome follows the key with a paste event (below),
+// which may carry files from the OS. If none comes (some browsers fire no
+// paste where nothing is editable), the tree's clipboard is pasted.
+function pasteKey(folder) {
+  pasteWaiting = folder;
+  setTimeout(() => {
+    if (pasteWaiting === null) return;
+    pasteWaiting = null;
+    pasteInto(folder);
+  }, 0);
+}
+
+$("#tree").addEventListener("paste", (e) => {
+  const li = e.target.matches?.(".row") && e.target.closest("li[data-path]");
+  if (!li) return;
+  e.preventDefault();
+  pasteWaiting = null;
+  const folder = "dir" in li.dataset ? li.dataset.path : parentOf(li.dataset.path);
+  const dt = e.clipboardData;
+  if ([...dt.items].some((item) => item.kind === "file")) {
+    pasteFromOs(droppedEntries(dt), folder);   // read before any await
+  } else if (treeClip && (treeClip.text === null || dt.getData("text/plain") === treeClip.text)) {
+    pasteInto(folder);
+  } else {
+    notice("Nothing to paste: copy a file or folder in the tree, or in " +
+           (IS_WIN ? "File Explorer" : IS_MAC ? "Finder" : "the file manager"), true);
+  }
+});
+
+// Files and folders copied in the OS's file manager. A folder may come as
+// a File that can't be read (Chrome hands over files only): refused with a
+// notice instead of copied as an empty file.
+async function pasteFromOs(entries, folder) {
+  const ok = [];
+  for (const entry of entries) {
+    if (entry.blob && entry.blob.size === 0) {
+      try {
+        await entry.blob.arrayBuffer();
+      } catch {
+        notice(`Could not paste ${entry.name}: Chrome doesn't hand over folders copied in ` +
+               `${IS_WIN ? "File Explorer" : IS_MAC ? "Finder" : "the file manager"}. Drag the folder onto the tree instead.`, true);
+        continue;
+      }
+    }
+    ok.push(entry);
+  }
+  await copyIn(ok, folder);
+}
+
+function pasteInto(folder) {
+  if (!treeClip) { notice(`Nothing to paste: ${MOD}+C on a row in the tree copies it`, true); return; }
+  // A folder pasted on its own row lands beside it, as in VS Code.
+  if (treeClip.isDir && folder === treeClip.path) folder = parentOf(folder);
+  const name = baseName(treeClip.path);
+  const same = parentOf(treeClip.path) === folder;
+  copyInside(treeClip, folder ? `${folder}/${name}` : name, same ? "keepBoth" : "");
+}
+
+async function duplicate(entry) {
+  const to = await copyInside(entry, entry.path, "keepBoth", { quiet: true });
+  if (to) await startRename(to, { copied: true });
+}
+
+// Copies `src` ({path, isDir}) to `dst` inside the workspace; `mode` as
+// `copyEntry` takes it ("" asks about a taken name). Resolves to the copy's
+// path, or null.
+async function copyInside(src, dst, mode, { quiet = false } = {}) {
+  if (copying) { notice("A copy is still running. Wait for it, or cancel it first.", true); return null; }
+  const job = copying = { cancelled: false, abort: new AbortController(), answer: null, rest: null };
+  const label = `Copying ${baseName(src.path)}…`;
+  const slow = setTimeout(() => showCopyBox(label, []), COPY_BOX_DELAY);
+  let r = null;
+  try {
+    r = await neel.copyEntry(src.path, dst, mode);
+    if (r.clash) {
+      clearTimeout(slow);
+      const kind = r.clash === "folder" ? "folder" : src.isDir ? "fileForFolder" : "file";
+      const choice = await askClash(job, dst, kind, 0);
+      if (choice === "skip" || choice === "cancel") { rowOf(src.path)?.focus(); return null; }
+      showCopyBox(label, []);
+      r = await neel.copyEntry(src.path, dst, choice);
+    }
+  } catch (e) {
+    notice(`Could not copy ${src.path}: ${e.message}`, true);
+    return null;
+  } finally {
+    clearTimeout(slow);
+    copying = null;
+    hideCopyBox();
+  }
+  const to = r.entry.path;
+  if (r.replaced) {
+    // Its open tab reloads (syncWithDisk) and nim check runs again.
+    document.dispatchEvent(new CustomEvent("nimium:file-saved", { detail: { path: to } }));
+    await syncWithDisk();
+  } else {
+    rememberCopy(to);
+  }
+  await expandTo(parentOf(to));
+  select(to);
+  rowOf(to)?.focus();
+  rowOf(to)?.scrollIntoView({ block: "nearest" });
+  const left = r.leftOut
+    ? ` (${r.leftOut} link${r.leftOut === 1 ? "" : "s"} or special file${r.leftOut === 1 ? "" : "s"} left out)` : "";
+  if (!quiet || left) {
+    const undo = r.replaced ? "" : ` (${MOD}+Z removes it)`;
+    notice(`${r.replaced ? "Replaced" : "Copied"} ${to}${left}${undo}`);
+  }
+  return to;
+}
+
+// --- undo ---
+// Ctrl/Cmd+Z with the focus in the tree undoes the last move, rename or copy
+// (drag and drop, F2 / the menu, Duplicate / paste), and pressed again the
+// one before, up to UNDO_LIMIT. A move is the same rename backwards, so it
+// never overwrites: if something took the old name meanwhile, it fails with a
+// notice and that step is dropped. A copy goes to the Recycle Bin / Trash.
+// Deletes are not undone here (the Recycle Bin / Trash has them). Steps
+// follow later renames and moves (`renamePath`); a copy deleted meanwhile
+// drops its step.
+
+const UNDO_LIMIT = 50;
+const undoSteps = [];   // {from, to} for a move or rename, {copy: path} for a copy; newest last
+
+function pushStep(step) {
+  undoSteps.push(step);
+  if (undoSteps.length > UNDO_LIMIT) undoSteps.shift();
+}
+
+const remember = (from, to) => pushStep({ from, to });
+const rememberCopy = (path) => pushStep({ copy: path });
+
+async function undoTree() {
+  const last = undoSteps.pop();
   if (!last) { notice("Nothing to undo in the file tree"); return; }
+  if (last.copy) {
+    const unsaved = [...docs.values()].filter((d) => isUnder(d.path, last.copy) && d.isDirty()).map((d) => d.path);
+    if (unsaved.length &&
+        !confirm(`Undo the copy: move ${last.copy} to the ${BIN}?\n\nUnsaved changes will be lost in: ${unsaved.join(", ")}`)) {
+      undoSteps.push(last);
+      return;
+    }
+    if (await trashPath(last.copy, "remove the copy")) {
+      rowOf(selected)?.focus();
+      notice(`Removed the copy ${last.copy} (moved to the ${BIN})`);
+    }
+    return;
+  }
   const back = await renamePath(last.to, last.from, "move back");
   if (!back) return;
   select(back);

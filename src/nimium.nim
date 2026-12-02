@@ -314,6 +314,12 @@ proc copyFolder(relPath: string; mode = ""): UploadReply {.expose.} =
   let f = prepareFolderIn(root(), relPath, clashMode(mode))
   UploadReply(clash: f.clash, path: f.entry.path)
 
+proc copyEntry(src, dst: string; mode = ""): CopyResult {.expose.} =
+  ## Copies a file or folder inside the workspace, all on the server (the
+  ## tree's Duplicate and paste; see nimium/files, "copies inside the
+  ## workspace"). `mode` as for `uploadBegin`.
+  copyEntryIn(root(), src, dst, clashMode(mode), newUploadId())
+
 proc uploadChunk(req: HttpRequest): HttpResponse {.nimcall, gcsafe.} =
   ## `PUT /upload/<id>?offset=N`: the body is the next slice of the file.
   ## 200 with the bytes received so far; 404 for an unknown id, 409 for a

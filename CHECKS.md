@@ -44,6 +44,26 @@ Then in Chrome by hand:
   Enter on a file opens it with the focus in the editor (on macOS Enter
   renames and Cmd+Down opens), Delete (Cmd+Backspace on macOS) deletes,
   Shift+F10 or the menu key opens the menu, the focus stays on the row.
+- Copy and paste in the tree: Mod+C on a file and on a folder, Mod+V on a
+  folder (into it), on a file (into its folder), on the copied folder's own
+  row (beside it, `src (2)`) and in the same folder (`foo (2).nim`, no
+  question); a taken name elsewhere asks (Replace for a file over a file
+  only, Skip, Keep both); Replace reloads the file's open tab; a folder
+  into its own subfolder is refused; Paste in the row's menu and the empty
+  tree's menu names what it pastes. Duplicate on a file and on a folder
+  with subfolders: the copy's name opens with `foo (2)` selected, a name
+  typed there sticks, Escape keeps `(2)`. A folder of thousands of files
+  shows "Copying…" until it's done. Mod+Z removes a copy (to the Recycle
+  Bin / Trash; asks only with unsaved changes in it), a duplicate named
+  right away in one step, newest first with moves. Files and folders copied
+  in the file manager, then Mod+V on a row: they're copied in (as a drop
+  is), and a copy in the tree made after them wins, and the other way
+  round; text copied elsewhere pastes nothing (a notice). Copy Path
+  (Shift+Alt+C, Cmd+Alt+C on macOS) gives the absolute path with the OS's
+  separators, Copy Relative Path (Ctrl+Shift+Alt+C, Cmd+Shift+Alt+C) the
+  workspace-relative one with `/`; both paste into another app. (If a key
+  does nothing, look in `chrome://extensions/shortcuts`: an extension
+  had taken Alt+Shift+C on 2026-12-02.)
 - Files from the OS: files and folders dragged in from the file manager (a
   folder with subfolders merging into an existing one, each kind of clash
   with Replace / Skip / Keep both and "Do this for the rest", a file over
@@ -369,7 +389,7 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, problems kept across a reload last), and the
+  built (2026-11-26 to 2026-12-02, copy and paste in the tree last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.
