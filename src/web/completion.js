@@ -1,6 +1,6 @@
 // completion.js - Ctrl+Space completion, backed by nimsuggest `sug`.
 //
-// Manual only (CLAUDE.md, product decisions): the list opens on Ctrl+Space
+// Manual only (docs/code-intelligence.md): the list opens on Ctrl+Space
 // and never by itself, neither while typing nor after a `.`. Ctrl+Space is
 // the same on every platform, because macOS takes Cmd+Space for Spotlight.
 // Enter or Tab accepts, Esc closes.

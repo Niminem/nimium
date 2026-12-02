@@ -1,8 +1,8 @@
 ## nimium/suggest.nim - nimsuggest on demand: definitions and completion.
 ##
-## The product rule (CLAUDE.md): nimsuggest runs only for an explicit
-## question (Cmd/Ctrl+click and Mod+I for `def`, Ctrl+Space for `sug`),
-## never in the background. Measured on 2026-11-26 (macOS 13, Intel i7, Nim
+## The product rule (docs/code-intelligence.md): nimsuggest runs only for
+## an explicit question (Cmd/Ctrl+click and Mod+I for `def`, Ctrl+Space for
+## `sug`), never in the background. Measured on 2026-11-26 (macOS 13, Intel i7, Nim
 ## 2.2.12): the first answer takes 1.8 s for a small stdlib-only file and
 ## 3.2-4.5 s for Nimium's own sources (180 MB), then about 0.25 s per question.
 ## Memory grows about 1 MB per question while editing.

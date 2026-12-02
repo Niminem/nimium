@@ -5,6 +5,25 @@ text tabs, the viewer for files over 50 MB, images and chats, the size
 limits, and why. Each module's header comment has the details; this file
 says where to look.
 
+## The decision
+
+- **Big files and memory** (decided 2026-11-30; how it works, limits and
+  measurements in this file). Files up to 50 MB open
+  in a normal editable tab; saves over 8 MB go in 8 MiB chunks and replace
+  the file (keeping its permissions; written into it where replacing can't
+  be done); Neel's message limit is 128 MiB. `nim check` skips files over
+  5 MB, the Markdown preview is off over 1 MB. A memory budget estimated at
+  3 bytes per character of the open text tabs: the status bar shows it from
+  100 MB, amber from 400 MB; a file that would pass 500 MB waits behind a
+  banner listing the biggest tabs to close (files under 1 MB always open;
+  nothing closes by itself). Files over 50 MB open in a read-only viewer
+  (no editing of files that big, ever): lines read from the server as they
+  scroll into view, find on the server, find in files over them too.
+  Files over 50 MB dropped on the editor from the OS stay refused (a
+  page-side viewer may come later). Only the active chat keeps its messages
+  on the page; long chats open on their last 3 MB of transcript, with Load
+  earlier and Load all (asking above 50 MB).
+
 ## The page
 
 ### Text tabs (files up to 50 MB)

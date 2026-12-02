@@ -1,0 +1,125 @@
+# Chat: decisions
+
+What the user decided for the chat sidebar (`app.js`, `claude.nim`,
+`history.nim`), with dates and reasons. The Markdown renderer it shares
+with the preview, and copying from replies, are in
+[markdown.md](markdown.md).
+Read this before you change or plan anything here, so a choice the user
+already made isn't undone or proposed again. How the code does it is in
+each module's header comment. The rules for every session in CLAUDE.md's
+Product decisions (nothing in the background, changes on disk, `nim
+check`, shortcuts) apply here too.
+
+Add new decisions here, dated. Anything that rules something out also gets
+a line in CLAUDE.md's "Ruled out or left for later".
+
+## Decisions
+
+- **Chat replies as Markdown** (decided 2026-11-30): Claude's text replies
+  in the chat go through `markdown.js`, like the preview (raw HTML through
+  the same allowlist, emoji, code colored by fence language); user messages, tool cards, tool
+  output, thinking and notes stay plain text (tool cards, tool output and
+  thinking to be discussed later; to do as well: a subagent's output (the
+  Task tool) is skipped entirely, only its card shows; approval cards show
+  the command or new text raw, with no colors or diff). **Live while
+  streaming**: the reply is drawn again
+  from its whole text at most every 100 ms (longer for long replies), and
+  once more when its block ends; an open code fence runs to the end; the
+  log keeps today's scrolling. **Mermaid drawn once the reply ends** (a
+  half-written diagram is an error), as code until then, by one
+  DiagramSet per chat; a drawing that arrives keeps the log at its bottom
+  if it was there, else the reader's place. **No web images in the chat**
+  (an injected prompt could make Claude write an image URL that carries
+  data out, and showing it would send it): http(s) images, Markdown or
+  `<img>`, show as a link with their alt text, nothing is requested;
+  workspace images (relative to the workspace root, or absolute inside
+  it) load through `GET /workspace/<path>`, `data:image/` too. The
+  preview keeps loading web images. **File links open in the editor**:
+  relative to the workspace root or absolute inside it, in the preview
+  tab, at the line for `:12`, `:12:3`, `:12-30` and `#L12`; a folder shows
+  in the tree; web links open in a new tab; other schemes stay inert.
+  **Files outside the workspace too** (decided 2026-12-01: scratch notes,
+  plans, references): absolute and `~/` paths in links and the file paths
+  on tool cards open read-only with the lock, like the stdlib's, if a chat
+  in this run named them (a tool call's file path, or the path anywhere in
+  a reply; replayed chats count). A link's `C:\...` keeps its backslashes
+  (`\.claude` is no escaped dot). **Edit cards open at the edit**
+  (decided 2026-12-01): the changed lines selected, from the first hunk
+  of the result's `structuredPatch` (live `tool_use_result`, a trimmed
+  copy in replays); until the result comes, or without one, the first
+  match of `new_string`; not found, the top. Write and NotebookEdit cards
+  open at the top. The lines are those right after the edit (later edits
+  above shift them). **Paths in code spans and plain text**
+  (decided 2026-12-01; Claude Code writes `` `src/app.js:42` `` far more
+  than Markdown links) **link only once the server says they exist**
+  (`chatPaths`, one stat each), so `std/os` or and/or never become dead
+  links: code spans take absolute, `~/` and relative paths and bare file
+  names (`app.js`, linked when one workspace file has that name, from quick
+  open's list, walked at most once per turn); prose only takes clear ones
+  (absolute, `~/`, relative with an extension, or a bare name with a
+  line). Asked when a reply's block is finished, cached per page, the "no"
+  answers dropped after each turn. Measured 2026-12-01 (Windows 11): the
+  scan adds about a tenth of a 45 KB prose reply's render time, about as
+  much as the render in a reply with 1,200 path-like spans (~5 ms); 20
+  paths ask in ~12 ms; the walk took 17 ms for this repo and ~0.5 s for
+  20,000 files.
+  **A copy button on code blocks** (not on Mermaid blocks), icon-only
+  with an `aria-label`, so neither the find bar nor a selection of the
+  message picks it up; it shows on hover. Measured 2026-11-30 (Windows
+  11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
+  stay; no tail-only rendering.
+
+- **Context and usage** (decided 2026-11-30): a context meter left of
+  Send (where the session's cost used to be) shows how full the chat's
+  context window is (`32k / 1M · 3%`), live from each API call's usage
+  (and from the transcript for a reopened chat), amber from 80% of the
+  compaction point (guessed as the window minus 33k until the details
+  have told it, since they're never asked by themselves); the window and
+  compaction point are kept in chats.json, so a reload shows the whole
+  meter at once. A click opens a popover upward over the log, not the
+  header or the status bar: Context (the `/context` breakdown by category;
+  dotted leaders from name to number, and the row under the pointer is
+  bold with its piece of the bar marked, so the eye can follow a row;
+  lists folding open: skills, MCP, messages with each tool's calls and
+  results; system tools by name only, loaded and deferred in one list,
+  since Claude Code gives a headless session no per-tool counts, nor its
+  memory files, nor which tools are deferred), This session (the conversation's cost at API list prices, shown
+  on purpose although the user is on a subscription, for comparing costs
+  later; model, lines, API time, last turn), Account (the plan's limits
+  with reset times, as `/usage` shows them). Its data comes from the
+  `get_context_usage` and `get_usage` control requests (FINDINGS.md):
+  asked when the popover opens, never by themselves, no tokens. A reopened
+  chat's process is started to answer; a new chat's isn't (it would fix
+  the model). **Unhandled events stay unlogged** (the user's choice: the
+  CLI has over 100 event subtypes; no console logging or alerts for them).
+
+- **Model, effort and permission mode** (decided 2026-12-01): under the
+  message box, after the context meter, split by faint dots: the model
+  and its effort (`Opus 5.5 · High`), then the mode (`Auto`), then Send;
+  each opens a popover like the meter's. The list comes from Claude Code
+  itself (`list_models`, `get_settings` in a short-lived process at page
+  load, no tokens), never hardcoded: aliases first, pinned older versions
+  folded under "Older models", effort levels per model. **Changeable
+  mid-chat** (control requests, from the next turn). **New chats follow
+  Claude Code's settings** (model, effort, `defaultMode`), and start in
+  Auto when no mode is set. **Every mode**, Bypass included (processes
+  start with `--allow-dangerously-skip-permissions`, which only allows it).
+  **No fast mode** (the user's choice; it's off headless anyway). The
+  header shows the chat's title in the middle ("New chat", then the first
+  message; headless sessions make no AI title).
+
+- **The chat's message box** (decided 2026-11-30): it grows with its
+  text, from 2 lines up to 16 or half the chat pane (whichever is less),
+  then scrolls; no corner grip. A drag bar on its top edge makes it taller
+  (up to 70% of the pane) for the message being written: each chat tab
+  keeps the dragged height until Send, a double-click on the bar goes back
+  to auto, and it isn't saved across reloads.
+
+- **Claude Code missing or signed out** (decided 2026-11-28): checked
+  without tokens (`claude --version`, `claude auth status`) after the page
+  loads, without holding it up, and again when a chat fails to start. A
+  banner above the chats gives the fix (install guide, or `claude auth
+  login` in a terminal) and Check again. A turn that fails with
+  `authentication_failed` shows the banner too and stops its process, so
+  the next message starts fresh after the sign-in. The editor never
+  depends on Claude.
