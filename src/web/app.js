@@ -2,6 +2,8 @@
 //
 // Each tab is one Claude Code session. Its id is a UUID made here and passed to
 // `neel.claudeStart`, so a tab and its session share one id from the start.
+// Tabs are dragged along the bar to move them (tabdrag.js), and their order
+// is kept in chats.json.
 // The process starts on the tab's first message (so the model picker still
 // applies) and is resumed with `--resume` after a restart or a crash.
 //
@@ -2413,6 +2415,22 @@ function newChat(opts) {
   activate(chat.id);
   return chat;
 }
+
+// Chat tabs are dragged along the bar (tabdrag.js, decided 2026-12-02); the
+// new order goes into `chats` and so into chats.json, which keeps it across
+// reloads and restarts.
+import("./tabdrag.js").then(({ setupTabDrag }) => setupTabDrag($("#tab-list"), {
+  selector: ".tab",
+  onMove(tab) {
+    const place = new Map([...$("#tab-list").children].map((t, i) => [t, i]));
+    const order = [...chats.values()].sort((a, b) => (place.get(a.tab) ?? 1e9) - (place.get(b.tab) ?? 1e9));
+    chats.clear();
+    for (const c of order) chats.set(c.id, c);
+    saveChats();
+    const moved = order.find((c) => c.tab === tab);
+    if (moved) activate(moved.id);
+  },
+})).catch((e) => console.warn("Chat tabs can't be moved: tabdrag.js not loaded:", e));
 
 async function closeChat(id) {
   const chat = chats.get(id);

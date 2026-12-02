@@ -170,6 +170,11 @@ a line in CLAUDE.md's "Ruled out or left for later".
   takes (from the tree or the OS) is over it, the active chat's message
   box wears the tree's gold drop outline, and the cursor shows a copy.
 
+- **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
+  anywhere along their bar, the same way as editor tabs (tabdrag.js; see
+  "Moving tabs" in docs/editor.md, which has no fixed last tab here). The
+  order is saved in chats.json, so it survives reloads and restarts.
+
 - **Claude Code missing or signed out** (decided 2026-11-28): checked
   without tokens (`claude --version`, `claude auth status`) after the page
   loads, without holding it up, and again when a chat fails to start. A

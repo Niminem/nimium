@@ -47,6 +47,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
+| `src/web/tabdrag.js` | Dragging a tab along its bar to move it, for the editor's and the chat's tab bars (pointer events, a fixed last tab for the preview tab) |
 | `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |

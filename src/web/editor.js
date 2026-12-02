@@ -40,7 +40,8 @@
 // edit, Mod+S, a double-click on it, or a double-click / Enter on its file
 // in the tree turns into a normal tab. `openFile(path, {preview})`,
 // `reveal(..., {preview})` and `openExternal(..., {preview})` default to
-// `preview: true` (see "the preview tab").
+// `preview: true` (see "the preview tab"). Tabs are dragged along the bar
+// to move them (tabdrag.js); the preview tab stays last (see "moving tabs").
 //
 // Keyboard focus, as in VS Code: a click on a file in the tree opens it but
 // leaves the focus on the row, so the tree keys (F2 rename, Del or
@@ -146,6 +147,7 @@ import {
   setupImageView, isRasterImage, isSvg, MAX_IMAGE_SIZE, workspaceImageUrl, formatSize,
 } from "./imageview.js";
 import { setupBigView } from "./bigview.js";
+import { setupTabDrag } from "./tabdrag.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -877,24 +879,53 @@ function pinDoc(doc) {
 }
 
 // Puts a newly made doc into `docs`: as the preview tab (`preview`),
-// replacing the file there if there is one, else as a normal tab at the end.
+// replacing the file there if there is one, else as a normal tab, last but
+// for the preview tab (see "moving tabs").
 function addDoc(doc, preview) {
   if (preview && previewTab?.isDirty()) pinDoc(previewTab);
   const old = preview ? previewTab : null;
   if (old) {
     old.tab.replaceWith(doc.tab);
-    const order = [...docs.values()].map((d) => (d === old ? doc : d));
-    docs.clear();
-    for (const d of order) docs.set(d.path, d);
+    docs.delete(old.path);
     if (old.image?.url) URL.revokeObjectURL(old.image.url);
-  } else {
-    docs.set(doc.path, doc);
+  } else if (!preview && previewTab) {
+    previewTab.tab.before(doc.tab);
   }
+  docs.set(doc.path, doc);
+  syncDocOrder();
   if (preview) {
     previewTab = doc;
     doc.tab.classList.add("preview-tab");
   }
 }
+
+// --- moving tabs ---
+// Tabs are dragged along the bar (tabdrag.js). The preview tab always stays
+// last: new tabs open before it and tabs dropped past it land before it
+// (decided 2026-12-02). Dragging the preview tab itself pins it where it's
+// dropped. `docs` keeps the bar's order, which closing a tab relies on (the
+// next tab to the right becomes active). Tabs aren't kept across reloads, so
+// neither is their order.
+
+// Puts `docs` in the order of the tabs in the bar.
+function syncDocOrder() {
+  const place = new Map([...$("#doc-tabs").children].map((t, i) => [t, i]));
+  const order = [...docs.values()].sort((a, b) => (place.get(a.tab) ?? 1e9) - (place.get(b.tab) ?? 1e9));
+  docs.clear();
+  for (const d of order) docs.set(d.path, d);
+}
+
+setupTabDrag($("#doc-tabs"), {
+  selector: ".doc-tab",
+  fixedEnd: () => previewTab?.tab ?? null,
+  onMove(tab) {
+    const doc = [...docs.values()].find((d) => d.tab === tab);
+    if (!doc) return;
+    pinDoc(doc);
+    syncDocOrder();
+    activateDoc(doc);
+  },
+});
 
 // Shows a file that is already open; `preview: false` pins its tab.
 function showOpen(doc, focus, preview) {
@@ -1646,7 +1677,7 @@ function openDropped(dt) {
       const doc = new Doc(key, { text: "", bom: false, mtime: file.lastModified / 1000 },
         { display: file.name, dropped: true, handle, file },
         { size: file.size, url: URL.createObjectURL(file) });
-      docs.set(key, doc);
+      addDoc(doc, false);
       activateDoc(doc);
       return;
     }
@@ -1659,7 +1690,7 @@ function openDropped(dt) {
         return;
       }
       const doc = new Doc(key, text, { display: file.name, dropped: true, handle, file });
-      docs.set(key, doc);
+      addDoc(doc, false);
       activateDoc(doc);
     };
     if (await haveRoom(file.name, false, file.size, openText)) await openText();

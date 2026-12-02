@@ -255,7 +255,7 @@ Then in Chrome by hand:
   edits, live updates from disk, and the last good drawing kept under a
   message for broken XML).
 - The preview tab (clicking through files in the tree reuses one italic
-  tab in place, also when it isn't the last tab; typing, Mod+S, a
+  tab in place, always the last tab; typing, Mod+S, a
   double-click on the file in the tree, Enter / Mod+Down on its row and a
   double-click on the tab each make it a normal tab; scrolling, a click in
   the text, Mod+F, an empty paste, Alt+Z and the Markdown preview switch
@@ -264,6 +264,15 @@ Then in Chrome by hand:
   image in it; an open file just shows its tab; a file reloaded from disk
   stays a preview; F2 and Mod+Z in the tree keep it, a delete closes it; a
   file dropped on the editor opens a normal tab).
+- Moving tabs: drag editor tabs along the bar (the gold line, the dropped
+  tab active, a click without moving still switches, Escape mid-drag puts
+  it back, the bar scrolls near its ends when it overflows); a tab dropped
+  past the preview tab lands before it; new tabs open before the preview
+  tab; the preview tab dragged leftwards becomes a normal tab there, and
+  the next preview opens last; closing the active tab after a move
+  activates its new right-hand neighbor. Chat tabs move anywhere, and
+  their order survives a reload and a restart. Neither the tree nor the
+  chat's message box reacts to a tab being dragged over it.
 - Big files and long chats (docs/memory.md): 10, 20 and 50 MB files open,
   type and save (chunked over 8 MB); the memory figure, amber, and the "not
   enough room" banner with copies of a 50 MB file; `nim check` skipped over
@@ -320,7 +329,7 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, the prompt cache clock last), and the
+  built (2026-11-26 to 2026-12-02, moving tabs last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.

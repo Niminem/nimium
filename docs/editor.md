@@ -33,6 +33,19 @@ a line in CLAUDE.md's "Ruled out or left for later".
   aren't saved across reloads, so neither is the flag. External tabs lost
   their italics (the lock marks them); italics now mean the preview tab.
 
+- **Moving tabs** (decided 2026-12-02): editor tabs are dragged along their
+  bar. **The preview tab always stays last**: new tabs open just before it,
+  and a tab dropped past it lands just before it. **Dragging the preview
+  tab pins it where it's dropped** (the user's choice over not letting it
+  move). A thin gold line shows where the tab will land; Escape cancels; a
+  plain click still just switches tabs (the drag starts after a few
+  pixels); the dropped tab becomes active; the bar scrolls near its ends.
+  Tabs move only within their own bar, never between the editor and the
+  chat. Pointer events, not HTML drag and drop, so the tree and the chat's
+  drop targets don't react. No keyboard shortcut for now: VS Code's
+  Ctrl+Shift+PageUp/PageDown moves Chrome's own tabs. Open tabs aren't
+  kept across reloads, so neither is their order.
+
 - **The tree follows the active tab** (decided 2026-11-30, VS Code's auto
   reveal): whenever a tab becomes active, however it got there, its file
   becomes the tree's selection (the gold bar, which New File / New Folder

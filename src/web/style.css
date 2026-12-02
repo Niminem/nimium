@@ -280,6 +280,22 @@ button.icon svg {
   stroke-linejoin: round;
 }
 
+/* --- moving tabs in their bar (tabdrag.js), editor and chat --- */
+.tabdrag-moving { opacity: 0.55; }
+.tabdrag-before, .tabdrag-after { position: relative; }
+.tabdrag-before::after, .tabdrag-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.tabdrag-before::after { left: -1px; }
+.tabdrag-after::after { right: -1px; }
+body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
+
 #doc-refusal, #doc-room {
   display: flex;
   align-items: flex-start;
