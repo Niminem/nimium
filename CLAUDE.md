@@ -32,7 +32,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
+| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
 | `src/web/editor.js` | File tree (drag and drop, rows dragged onto the chat as references, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -182,7 +182,7 @@ into this file.
 
 | Before you touch... | Read |
 |---|---|
-| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the model / effort / mode pickers, the message box, the Claude-missing banner | [docs/chat.md](docs/chat.md) |
+| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the prompt cache clock, the model / effort / mode pickers, the message box, the Claude-missing banner | [docs/chat.md](docs/chat.md) |
 | The Markdown preview, raw HTML, emoji, Mermaid, copying into Google Docs / Gmail | [docs/markdown.md](docs/markdown.md) |
 | Editor tabs and the preview tab, the tree, changes on disk, select all, folding the panels, word wrap, the image viewer, languages and colors, find in files, files from the OS, Open with Default App | [docs/editor.md](docs/editor.md) |
 | `nim check`, nimsuggest, definitions, completion | [docs/code-intelligence.md](docs/code-intelligence.md) |

@@ -11,6 +11,8 @@
   --ok: #6cc788;
   --error: #e5727a;
   --warning: #d9a943;      /* editor.js repeats --error and --warning in its squiggles */
+  --cache-hot: #f0703c;    /* the cache clock: orange-red, not --error's red */
+  --cache-cold: #6aa6f0;
   --tool: #8fb3e8;
   --radius: 6px;
   /* editor */
@@ -841,6 +843,24 @@ button.icon svg {
   border-color: var(--border); color: var(--text); background: var(--bg-raised);
 }
 .composer-actions .pick.danger { color: var(--error); }
+/* The prompt cache's clock between the meter and the model (app.js, "prompt
+   cache"): hot, warm (its last quarter), cold (expired), none (grey). */
+.composer-actions .cache-clock {
+  flex: none; display: flex; align-items: center;
+  padding: 3px 4px;
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  color: var(--muted); cursor: pointer;
+}
+.composer-actions .cache-clock:hover, .composer-actions .cache-clock[aria-expanded="true"] {
+  border-color: var(--border); background: var(--bg-raised);
+}
+.cache-clock svg {
+  display: block; width: 14px; height: 14px;
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.cache-clock.hot, .ctx-sec-head .cache-state.hot { color: var(--cache-hot); }
+.cache-clock.warm, .ctx-sec-head .cache-state.warm { color: var(--warning); }
+.cache-clock.cold, .ctx-sec-head .cache-state.cold { color: var(--cache-cold); }
 .ctx-bar {
   position: relative; display: block;
   width: 64px; height: 6px; border-radius: 3px;

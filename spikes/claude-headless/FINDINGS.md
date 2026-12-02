@@ -155,6 +155,15 @@ The context meter itself needs none of this: `message_start` (stream) and
 each `assistant` event carry the call's `usage`, and transcript `assistant`
 records keep it too.
 
+The prompt cache's lifetime is in each call's `usage.cache_creation`:
+`{"ephemeral_1h_input_tokens": N, "ephemeral_5m_input_tokens": 0}`.
+Claude Code writes 1 h caches; in this machine's transcripts 5 min writes
+were almost all subagents', plus two desktop-app chats on 2026-11-25
+(likely usage overage). Nothing reports when a cache expires. One API call
+is several transcript records (one per content block), each with the same
+`message.id` and `usage` and its own `timestamp` (verified 2026-12-02 on
+2.1.330, Windows 11).
+
 Outcomes that were observed:
 
 | Case | What came back |

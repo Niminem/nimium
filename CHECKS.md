@@ -186,6 +186,20 @@ Then in Chrome by hand:
     still fold open (names kept in chats.json).
   - Amber at 80% of the compaction point, also before the details were
     ever opened (window minus 33k).
+- The prompt cache clock, between the meter and the model, with a Haiku
+  chat:
+  - Grey in a new chat ("nothing cached yet"); orange-red after the first
+    reply, its hover text "hot, about 1 h left".
+  - Its popover (click; Esc, a click outside and a click on the clock
+    close it): time left, last API call, lifetime 1 hour, tokens cached,
+    the last turn's start "N% from cache", the note.
+  - Left alone, it turns amber 45 min after the last call and blue at
+    60 min, with the page open the whole time and without touching it;
+    the cold popover says the next message writes the conversation again.
+  - After a reload, and for a chat reopened from history, the clock
+    comes back from the transcript's times (cold for an old chat).
+  - A page in the background, or a computer that slept, shows the right
+    color as soon as the page is back or focused.
 - The chat's message box: 2 lines when empty; Shift+Enter, a long wrapping
   line and a paste make it taller, up to 16 lines or half the chat pane (a
   short window), then it scrolls with the caret in view; it shrinks as
@@ -306,7 +320,8 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-01), and the leftovers on 2026-12-02. The
+  built (2026-11-26 to 2026-12-02, the prompt cache clock last), and the
+  leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.
 

@@ -189,16 +189,23 @@ suite "history":
     a["message"]["usage"] = %*{"input_tokens": 2, "cache_creation_input_tokens": 10985,
                                "cache_read_input_tokens": 17425, "output_tokens": 4,
                                "service_tier": "standard",
-                               "cache_creation": {"ephemeral_1h_input_tokens": 10985}}
-    writeTranscript(dir, idA, [user("u1", "", "hello"), a,
-                               user("u2", "a1", "again"),
-                               assistant("a2", "u2", %*[{"type": "text", "text": "no usage"}])])
+                               "cache_creation": {"ephemeral_1h_input_tokens": 10985,
+                                                  "ephemeral_5m_input_tokens": 0, "other": 3}}
+    a["message"]["id"] = %"msg_01"
+    a["timestamp"] = %"2026-12-02T17:14:14.217Z"
+    var b = assistant("a2", "u2", %*[{"type": "text", "text": "no usage"}])
+    b["timestamp"] = %"2026-12-02T17:15:00.000Z"
+    writeTranscript(dir, idA, [user("u1", "", "hello"), a, user("u2", "a1", "again"), b])
     let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
     check evs[1]["message"]["usage"] == %*{"input_tokens": 2,
-      "cache_creation_input_tokens": 10985, "cache_read_input_tokens": 17425}
+      "cache_creation_input_tokens": 10985, "cache_read_input_tokens": 17425,
+      "cache_creation": {"ephemeral_1h_input_tokens": 10985, "ephemeral_5m_input_tokens": 0}}
     check evs[1]["message"]["model"].getStr == "claude-haiku-5-5"
+    check evs[1]["message"]["id"].getStr == "msg_01"
+    check evs[1]["timestamp"].getStr == "2026-12-02T17:14:14.217Z"
     check not evs[3]["message"].hasKey("usage")
     check not evs[3]["message"].hasKey("model")
+    check not evs[3].hasKey("timestamp")
 
   test "transcript: a usage with only some token counts, or odd values, keeps what's there":
     let dir = projects / encodeCwd(ws)

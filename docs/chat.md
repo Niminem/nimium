@@ -93,6 +93,27 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the model). **Unhandled events stay unlogged** (the user's choice: the
   CLI has over 100 event subtypes; no console logging or alerts for them).
 
+- **Prompt cache clock** (decided 2026-12-02): a clock icon after its own
+  faint dot, between the context meter and the model, colored by the
+  chat's prompt cache: hot (orange-red, not the error red, which would
+  read as something wrong), warm in the last quarter of its lifetime
+  (amber, 15 min of the 1 h cache: send something soon to keep it), cold
+  once expired (blue: the next message writes the whole context to the
+  cache again, which costs more), grey before anything is cached. Hover
+  text with the time left; a click opens a popover like the model's:
+  time left, last API call, lifetime, tokens cached, and the hit rate of
+  the last turn's first call (measured, where the rest is worked out:
+  each API call starts the lifetime again, and the server never says
+  when it expires). The lifetime is read from each call's usage, not
+  hardcoded (Claude Code writes 1 h caches; 5 min seen in overage).
+  When it redraws: after each API call and turn, when the chat is shown
+  or the page comes back into view or focus, on hover, plus **one
+  one-shot timer for the next color change** (at most two per cache,
+  only for the active chat while the page is visible). The user first
+  suggested a once-a-minute tick, then only turns and focus; the timer
+  was kept so a cache going warm or cold shows while they work in the
+  editor without touching the chat. No server calls.
+
 - **Model, effort and permission mode** (decided 2026-12-01): under the
   message box, after the context meter, split by faint dots: the model
   and its effort (`Opus 5.5 · High`), then the mode (`Auto`), then Send;

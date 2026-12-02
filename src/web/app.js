@@ -96,7 +96,27 @@
 // again sends no `init` before its first turn. The popover closes when its
 // chat stops being the active one.
 //
-// Model, effort and permission mode. Right of the meter, split by faint
+// Prompt cache (decided 2026-12-02). A clock right of the meter shows
+// whether the chat's prompt cache is still warm: hot (orange-red), warm in
+// its last quarter (amber: send something soon to keep it), cold once
+// expired (blue: the next message writes the whole context to the cache
+// again), grey before anything is cached. The server never says when it
+// expires, so it's worked out: each main-thread API call starts the cache's
+// lifetime again, from the call's first sighting (`message_start`, else its
+// first `assistant` event; one call is several, matched by message id) or
+// the transcript's timestamp for a reopened chat. The lifetime comes from
+// the call's `cache_creation` (1 h or 5 min writes; Claude Code writes 1 h,
+// 5 min seen in overage), else the last one known, else 1 h. Its hover text
+// and its popover (the model picker's, kind "cache") work the time out when
+// shown; the popover also has the hit rate of the last turn's first call,
+// which says whether that turn really found the cache warm. The color
+// changes by itself through one `setTimeout` to the next change (hot to
+// warm, warm to cold), only for the active chat and while the page is
+// visible; an API call, a turn's end, the chat being shown, the page coming
+// back into view or focus, and pointing at the clock draw it again (so a
+// timer late after the computer slept is put right then). Nothing else runs.
+//
+// Model, effort and permission mode. Right of the clock, split by faint
 // dots: a model button ("Opus 5.5 · High") and a mode button ("Auto"),
 // each opening a popover like the meter's. What they offer comes from
 // `neel.claudeChoices` (a short-lived claude asked `list_models` and
@@ -699,6 +719,27 @@ function secondsText(ms) {
   return s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
+// --- prompt cache (see the header) ---
+const CACHE_TTL_1H = 3_600_000;
+const CACHE_TTL_5M = 300_000;
+const CACHE_STATES = ["none", "hot", "warm", "cold"];
+const CACHE_NAMES = { none: "None", hot: "Hot", warm: "Warm", cold: "Cold" };
+
+// "12 min", "1 h 5 min", "3 days"; `ms` of a minute or more.
+function spanText(ms) {
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h >= 48) return `${Math.round(h / 24)} days`;
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+// "about 42 min left", "expired 5 min ago", ...
+function cacheLeftText(state, left) {
+  if (state === "cold") return -left < 60_000 ? "expired just now" : `expired ${spanText(-left)} ago`;
+  return left < 60_000 ? "under a minute left" : `about ${spanText(left)} left`;
+}
+
 function resetText(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
@@ -886,6 +927,12 @@ class Chat {
       if (this.meter.compactAt && !compactPoints.has(context.model)) compactPoints.set(context.model, this.meter.compactAt);
     }
     this.savedContext = this.contextKey();   // what chats.json has, so a change is saved
+    // The prompt cache (see the header): the last main-thread call's time
+    // (0: nothing cached), its message id, the cache's lifetime, the tokens
+    // cached, and the read / total input of the last turn's first call.
+    this.cache = { at: 0, callId: "", ttl: CACHE_TTL_1H, tokens: 0, newTurn: false, turnRead: 0, turnAll: 0 };
+    this.cacheTimer = 0;          // the clock's next color change
+    this.cacheTick = 0;           // its popover's countdown, while open
     this.cost = null;             // the conversation's API price (`total_cost_usd`)
     this.lastTurnMs = 0;          // the last turn's `duration_ms`
     // The tools the last `init` listed (names only), saved by saveChats: a
@@ -936,11 +983,15 @@ class Chat {
     this.nameEl = $(".chat-name", this.pane);
     this.modelBtn = $(".pick-model", this.pane);
     this.modeBtn = $(".pick-mode", this.pane);
+    this.cacheBtn = $(".cache-clock", this.pane);
     this.pickPop = $(".pick-pop", this.pane);
     this.pickKind = "";
     this.modelBtn.addEventListener("click", () => this.togglePicker("model"));
     this.modeBtn.addEventListener("click", () => this.togglePicker("mode"));
+    this.cacheBtn.addEventListener("click", () => this.togglePicker("cache"));
+    this.cacheBtn.addEventListener("mouseenter", () => this.drawCache());   // fresh hover text
     this.drawPickers();
+    this.drawCache();
     $(".composer", this.pane).addEventListener("submit", (e) => { e.preventDefault(); this.submit(); });
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
@@ -1075,6 +1126,14 @@ class Chat {
     this.pickPop.hidden = false;
     this.modelBtn.setAttribute("aria-expanded", String(kind === "model"));
     this.modeBtn.setAttribute("aria-expanded", String(kind === "mode"));
+    this.cacheBtn.setAttribute("aria-expanded", String(kind === "cache"));
+    clearInterval(this.cacheTick);
+    this.cacheTick = 0;
+    if (kind === "cache") {
+      this.drawCache();   // draws the popover too
+      this.cacheTick = setInterval(() => this.drawCache(), 10_000);   // its countdown
+      return;
+    }
     if (!choices && choicesError) loadChoices();   // try again
     this.drawPicker();
   }
@@ -1082,9 +1141,10 @@ class Chat {
   closePicker(focusButton = false) {
     if (this.pickPop.hidden) return;
     this.pickPop.hidden = true;
-    this.modelBtn.setAttribute("aria-expanded", "false");
-    this.modeBtn.setAttribute("aria-expanded", "false");
-    if (focusButton) (this.pickKind === "mode" ? this.modeBtn : this.modelBtn).focus();
+    clearInterval(this.cacheTick);
+    this.cacheTick = 0;
+    for (const b of [this.modelBtn, this.modeBtn, this.cacheBtn]) b.setAttribute("aria-expanded", "false");
+    if (focusButton) ({ mode: this.modeBtn, cache: this.cacheBtn }[this.pickKind] ?? this.modelBtn).focus();
   }
 
   pickRow(label, note, checked, pick, danger = false) {
@@ -1101,6 +1161,11 @@ class Chat {
     const pop = this.pickPop;
     const focused = pop.contains(document.activeElement);
     pop.replaceChildren();
+    if (this.pickKind === "cache") {
+      pop.setAttribute("aria-label", "Prompt cache");
+      pop.append(this.cacheSection());
+      return;
+    }
     if (this.pickKind === "mode") {
       pop.setAttribute("aria-label", "Permission mode");
       const sec = ctxSection("Permission mode");
@@ -1512,6 +1577,7 @@ class Chat {
     await this.ready;
     if (this.title === "New chat") this.setTitle(text.length > 28 ? text.slice(0, 28) + "…" : text, text);
     this.append(el("div", "msg user", text));
+    this.cache.newTurn = true;   // its next call starts the turn (see "prompt cache")
     this.pending++;
     this.refresh();
     this.setStatus("starting…");
@@ -1599,6 +1665,94 @@ class Chat {
       : `Context window: ${tokens.toLocaleString()}` + (max ? ` of ${max.toLocaleString()} tokens` : " tokens");
     if (compactAt) title += `, compacts at ${compactAt.toLocaleString()}`;
     this.meterBtn.title = title + " · click for details";
+  }
+
+  // --- prompt cache (see the header) -------------------------------------------
+
+  // A main-thread API call's usage; `id`: its message id, `at`: when (ms).
+  noteCache(usage, id, at) {
+    if (!usage || this.target) return;   // Load earlier: older calls
+    const read = usage.cache_read_input_tokens ?? 0, made = usage.cache_creation_input_tokens ?? 0;
+    const all = (usage.input_tokens ?? 0) + read + made;
+    if (!all) return;   // a synthetic message (not signed in)
+    const c = this.cache;
+    if (id && id === c.callId) return;   // the same call again: its first sighting counts
+    c.callId = id || "";
+    const lives = usage.cache_creation;
+    if (lives?.ephemeral_1h_input_tokens > 0) c.ttl = CACHE_TTL_1H;
+    else if (lives?.ephemeral_5m_input_tokens > 0) c.ttl = CACHE_TTL_5M;
+    c.tokens = read + made;
+    c.at = c.tokens > 0 ? (Number.isFinite(at) ? at : Date.now()) : 0;
+    if (c.newTurn) {
+      c.newTurn = false;
+      c.turnRead = read;
+      c.turnAll = all;
+    }
+    this.drawCache();
+  }
+
+  // The time an event happened: the transcript's, else when it arrived.
+  static eventTime(ev) {
+    const t = Date.parse(ev.timestamp ?? "");
+    return Number.isFinite(t) ? t : ev.nimiumAt ?? Date.now();
+  }
+
+  cacheState(now = Date.now()) {
+    const c = this.cache;
+    if (!c.at) return { state: "none", left: 0 };
+    const left = c.at + c.ttl - now;
+    return { state: left <= 0 ? "cold" : left <= c.ttl / 4 ? "warm" : "hot", left };
+  }
+
+  // The clock's color and hover text (and its popover, if open); sets the
+  // timer for the next change, for the active chat while the page is visible.
+  drawCache() {
+    clearTimeout(this.cacheTimer);
+    this.cacheTimer = 0;
+    const { state, left } = this.cacheState();
+    const btn = this.cacheBtn;
+    btn.classList.remove(...CACHE_STATES);
+    btn.classList.add(state);
+    const text = state === "none" ? "Prompt cache: nothing cached yet"
+      : `Prompt cache: ${state}, ${cacheLeftText(state, left)}`;
+    btn.title = text + " · click for details";
+    btn.setAttribute("aria-label", text);
+    if (!this.pickPop.hidden && this.pickKind === "cache") this.drawPicker();
+    if ((state === "hot" || state === "warm") && activeId === this.id && document.visibilityState === "visible") {
+      const next = state === "hot" ? left - this.cache.ttl / 4 : left;
+      this.cacheTimer = setTimeout(() => this.drawCache(), Math.max(0, next) + 250);
+    }
+  }
+
+  cacheSection() {
+    const { state, left } = this.cacheState();
+    const c = this.cache;
+    const sec = ctxSection("Prompt cache", CACHE_NAMES[state]);
+    sec.querySelector(".ctx-sum").classList.add("cache-state", state);
+    if (state === "none") {
+      ctxMessage(sec, "Nothing cached yet: the cache starts with this chat's first message.");
+      return sec;
+    }
+    const kv = el("div", "ctx-kv");
+    const add = (k, v) => kv.append(el("span", "", k), el("span", "", v));
+    add(state === "cold" ? "Expired" : "Time left", state === "cold"
+      ? (-left < 60_000 ? "just now" : `${spanText(-left)} ago`)
+      : (left < 60_000 ? "under a minute" : `about ${spanText(left)}`));
+    const when = new Date(c.at);
+    add("Last API call", when.toDateString() === new Date().toDateString()
+      ? when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+    add("Lifetime", c.ttl >= CACHE_TTL_1H ? "1 hour" : `${Math.round(c.ttl / 60_000)} min`);
+    add("Cached", `${tokensText(c.tokens)} tokens`);
+    if (c.turnAll) add("Last turn's start", `${percentText(c.turnRead, c.turnAll)} from cache`);
+    sec.append(kv);
+    const note = state === "cold"
+      ? `The next message writes the whole conversation (about ${tokensText(c.tokens)} tokens) to the cache again, which costs more than reading it.`
+      : state === "warm" ? "Send something soon to keep it: each API call starts its lifetime again."
+      : "Each API call starts its lifetime again.";
+    sec.append(el("div", "ctx-note", note + " Nimium works the time out from the last call: " +
+      "Anthropic doesn't report it, and a change of model or tools starts a new cache."));
+    return sec;
   }
 
   // Asks this chat's running claude for `subtype` (see the header).
@@ -1898,7 +2052,10 @@ class Chat {
   onStream(ev) {
     if (ev.parent_tool_use_id) return;  // a subagent's stream
     const e = ev.event;
-    if (e.type === "message_start") this.setContext(e.message?.usage, e.message?.model);
+    if (e.type === "message_start") {
+      this.setContext(e.message?.usage, e.message?.model);
+      this.noteCache(e.message?.usage, e.message?.id, Chat.eventTime(ev));
+    }
     if (e.type === "content_block_start" && e.content_block?.type === "text") {
       this.endStreaming();
       this.streamOpen = true;
@@ -1947,7 +2104,10 @@ class Chat {
       this.note(`${textOf(ev.message?.content) || ev.error}`, true, false);
       return;
     }
-    if (!ev.parent_tool_use_id) this.setContext(ev.message?.usage, ev.message?.model);
+    if (!ev.parent_tool_use_id) {
+      this.setContext(ev.message?.usage, ev.message?.model);
+      this.noteCache(ev.message?.usage, ev.message?.id, Chat.eventTime(ev));
+    }
     for (const block of ev.message?.content ?? []) {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
@@ -1982,6 +2142,7 @@ class Chat {
       if (block.type === "prompt") {
         // Only in transcripts: live prompts are shown when they are sent.
         if (this.shown) this.append(el("div", "msg user", block.text));
+        if (!this.target) this.cache.newTurn = true;   // its next call starts the turn
       } else if (block.type === "tool_result") {
         const path = this.edits.get(block.tool_use_id);
         this.edits.delete(block.tool_use_id);
@@ -2041,6 +2202,7 @@ class Chat {
     }
     const size = contextWindows.get(this.meter.model);
     if (size) this.learnedContext(size, this.meter.compactAt);
+    this.drawCache();
     if (ev.is_error && ev.terminal_reason !== "aborted_streaming" && ev.terminal_reason !== "api_error") {
       this.note(`Turn failed: ${ev.result || ev.terminal_reason || ev.subtype}`, true);
     }
@@ -2236,6 +2398,7 @@ function activate(id) {
       c.hide();
     }
   }
+  for (const c of chats.values()) c.drawCache();   // only the active chat's clock keeps a timer
   chats.get(id)?.rebuild();
   chats.get(id)?.tab.scrollIntoView({ block: "nearest", inline: "nearest" });   // a bar that scrolls
   $("#empty").hidden = chats.size > 0;
@@ -2276,6 +2439,7 @@ neel.expose("claudeEvents", (sessionId, lines) => {
   for (const line of lines) {
     let ev;
     try { ev = JSON.parse(line); } catch (_) { continue; }
+    ev.nimiumAt = Date.now();   // when it arrived, for the cache clock (it may be handled later)
     if (chat.loading) chat.queue.push([ev, line.length]);
     else chat.handle(ev, line.length);
   }
@@ -2435,9 +2599,15 @@ document.addEventListener("pointerdown", (e) => {
   for (const c of chats.values()) {
     if (!c.pop.hidden && !c.pop.contains(e.target) && !c.meterBtn.contains(e.target)) c.closeDetails();
     if (!c.pickPop.hidden && !c.pickPop.contains(e.target) && !c.modelBtn.contains(e.target)
-        && !c.modeBtn.contains(e.target)) c.closePicker();
+        && !c.modeBtn.contains(e.target) && !c.cacheBtn.contains(e.target)) c.closePicker();
   }
 });
+
+// The cache clock is drawn again when the page comes back into view or
+// focus (see "prompt cache"): its timer is the active chat's, while visible.
+const redrawCacheClock = () => chats.get(activeId)?.drawCache();
+document.addEventListener("visibilitychange", redrawCacheClock);
+window.addEventListener("focus", redrawCacheClock);
 
 window.nimiumChat = {
   busyCount: () => [...chats.values()].filter((c) => c.pending > 0).length,

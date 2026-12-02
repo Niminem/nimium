@@ -316,7 +316,8 @@ proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
   ## (thinking, tool-result payloads beyond `MaxToolOutput`, most of the
-  ## usage, ...). Assistant events keep their input token counts and model.
+  ## usage, ...). Assistant events keep their input token counts and model,
+  ## and for the cache clock their cache lifetimes, message id and timestamp.
   let kind = n{"type"}.getStr
   let uuid = n{"uuid"}.getStr
   case kind
@@ -333,7 +334,9 @@ proc pageEvent(n: JsonNode): JsonNode =
     result = %*{"type": "assistant", "uuid": uuid, "message": {"content": blocks}}
     if n{"isApiErrorMessage"}.getBool: result["error"] = %"api_error"
     # The input side of the call's usage: how full the context was (the
-    # chat's context meter), and the model it was measured for.
+    # chat's context meter), and the model it was measured for. For the
+    # cache clock: the cache writes' lifetimes (`cache_creation`), the call's
+    # message id (one call is several records) and when it was written.
     let usage = n{"message", "usage"}
     if not usage.isNil and usage.kind == JObject:
       var u = newJObject()
@@ -341,9 +344,18 @@ proc pageEvent(n: JsonNode): JsonNode =
         let v = usage{k}   # nil when the key is missing
         if not v.isNil and v.kind == JInt: u[k] = v
       if u.len > 0:
+        var lives = newJObject()
+        for k in ["ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"]:
+          let v = usage{"cache_creation", k}
+          if not v.isNil and v.kind == JInt: lives[k] = v
+        if lives.len > 0: u["cache_creation"] = lives
         result["message"]["usage"] = u
         let model = n{"message", "model"}.getStr
         if model.len > 0: result["message"]["model"] = %model
+        let id = n{"message", "id"}.getStr
+        if id.len > 0: result["message"]["id"] = %id
+        let at = n{"timestamp"}.getStr
+        if at.len > 0: result["timestamp"] = %at
   of "user":
     if n{"isMeta"}.getBool: return nil
     if n{"isCompactSummary"}.getBool:
