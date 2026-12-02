@@ -44,6 +44,12 @@ Then in Chrome by hand:
   Enter on a file opens it with the focus in the editor (on macOS Enter
   renames and Cmd+Down opens), Delete (Cmd+Backspace on macOS) deletes,
   Shift+F10 or the menu key opens the menu, the focus stays on the row.
+- Collapse All, with folders open three levels deep: from a file's menu, a
+  folder's and the empty tree's, and Ctrl+Shift+click (Cmd+Shift+click on
+  macOS) on a file, a folder and below the rows (no file opens, no folder
+  toggles); reopening a top folder shows its subfolders closed; the
+  selection and the focus land on the top-level row; the active tab's
+  folders reopen on the next tab switch.
 - Copy and paste in the tree: Mod+C on a file and on a folder, Mod+V on a
   folder (into it), on a file (into its folder), on the copied folder's own
   row (beside it, `src (2)`) and in the same folder (`foo (2).nim`, no
@@ -408,7 +414,7 @@ model, effort and mode of a running chat (`set_model`,
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, copy and paste in the tree last), and the
+  built (2026-11-26 to 2026-12-02, Collapse All in the tree last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.

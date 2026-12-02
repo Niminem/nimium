@@ -160,6 +160,15 @@ a line in CLAUDE.md's "Ruled out or left for later".
   in the menu (absolute with the OS's separators; relative with `/`, as
   in the chat's references), keys as in VS Code.
 
+- **Collapse All in the tree** (decided 2026-12-02): for a big repo with
+  many folders opened along the way. In every menu of the tree (on a file,
+  on a folder, below the rows), and Ctrl+Shift+click anywhere in the tree
+  (Cmd+Shift+click on macOS, where Ctrl+click is a right click), which
+  neither opens nor toggles the row under it. It closes every level, not
+  only the top folders: opening a folder afterwards opens only that one.
+  No header button (the user chose the menu and the click). A plain click
+  that closes one folder still keeps what was open inside it.
+
 - **Open with Default App** (decided 2026-11-30): for files the editor
   can't show (PDF, audio, video, Office, archives), the tree's menu (files
   only; a folder is Reveal's job) and the "Can't open" banner (binary or

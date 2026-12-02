@@ -18,7 +18,8 @@
 // and copy: Ctrl/Cmd+C and Ctrl/Cmd+V on rows, Duplicate, Copy Path and
 // Copy Relative Path (`copyEntry`; files copied in Explorer / Finder paste
 // too; see "copy and paste in the tree"). Ctrl/Cmd+Z in the tree undoes
-// moves, renames and copies, newest first. Its menu
+// moves, renames and copies, newest first. Collapse All (every menu of the
+// tree, Ctrl/Cmd+Shift+click in it) closes every folder. Its menu
 // has Reveal in File Explorer / Finder (Open Containing Folder on Linux,
 // `revealEntry`) and, for files, Open with Default App
 // (`openWithDefaultApp`): the OS opens it as a double-click would, the same
@@ -1849,6 +1850,30 @@ async function toggleDir(li) {
   }
 }
 
+// Collapse All (the tree's menu, Ctrl/Cmd+Shift+click in the tree): every
+// folder closes and none is remembered as open, so opening one later opens
+// only that one (a click that closes a folder keeps what was open inside it).
+// The selection and a focused row move up to their top-level row, the only
+// one still shown. A refresh already running was listed with the folders
+// open and would put them back, so one more is queued behind it.
+function collapseAll() {
+  if (editing) return;
+  const focusedLi = $("#tree").contains(document.activeElement)
+    ? document.activeElement.closest("li[data-path]") : null;
+  expanded.clear();
+  expanded.add("");
+  for (const li of document.querySelectorAll('#tree li[data-dir][aria-expanded="true"]')) {
+    li.setAttribute("aria-expanded", "false");
+    $(":scope > ul", li).replaceChildren();
+  }
+  const top = (p) => { while (parentOf(p)) p = parentOf(p); return p; };
+  selected = top(selected);
+  markActiveInTree();
+  if (focusedLi && !focusedLi.isConnected) rowOf(top(focusedLi.dataset.path))?.focus({ preventScroll: true });
+  rowOf(selected)?.scrollIntoView({ block: "nearest" });
+  if (treeRun) refreshTree();
+}
+
 const rowOf = (path) => (path ? findLi(path)?.querySelector(":scope > .row") : null);
 
 function select(path) {
@@ -2153,6 +2178,10 @@ function showMenu(x, y, entry) {
     if (!entry.isDir) items.push(["Open with Default App", () => openWithDefaultApp(entry.path)]);
     items.push([REVEAL, () => revealPath(entry.path)]);
   }
+  items.push(null, ["Collapse All", () => {
+    collapseAll();
+    rowOf(selected)?.focus({ preventScroll: true });   // as Escape does
+  }, KEYS.collapseAll]);
   // No separator at the end or twice in a row (the empty tree's menu).
   const shown = items.filter((item, i) => item || (i < items.length - 1 && items[i + 1]));
   menu.replaceChildren(...shown.map((item) => {
@@ -2190,6 +2219,17 @@ $("#tree").addEventListener("contextmenu", (e) => {
   select("");
   showMenu(e.clientX, e.clientY, null);
 });
+
+// Ctrl+Shift+click (Cmd+Shift+click on macOS, where Ctrl+click is a right
+// click) anywhere in the tree, on a row or below them: Collapse All. Caught
+// on the way down, so the row under the pointer neither opens nor toggles.
+$("#tree").addEventListener("click", (e) => {
+  const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || !e.shiftKey || e.altKey || e.button !== 0 || editing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  collapseAll();
+}, { capture: true });
 
 // F2 renames, Delete (or Cmd+Backspace on macOS, as in Finder) deletes the
 // focused row; the menu key opens the menu. Enter on a file opens it in the
@@ -2630,8 +2670,9 @@ let pasteWaiting = null; // the folder a Ctrl/Cmd+V pastes into, until its paste
 const COPY_BOX_DELAY = 400;   // ms before a copy shows "Copying…"
 
 const KEYS = IS_MAC
-  ? { copy: "⌘C", paste: "⌘V", copyPath: "⌥⌘C", copyRel: "⇧⌥⌘C" }
-  : { copy: "Ctrl+C", paste: "Ctrl+V", copyPath: "Shift+Alt+C", copyRel: "Ctrl+Shift+Alt+C" };
+  ? { copy: "⌘C", paste: "⌘V", copyPath: "⌥⌘C", copyRel: "⇧⌥⌘C", collapseAll: "⇧⌘Click" }
+  : { copy: "Ctrl+C", paste: "Ctrl+V", copyPath: "Shift+Alt+C", copyRel: "Ctrl+Shift+Alt+C",
+      collapseAll: "Ctrl+Shift+Click" };
 
 // The Clipboard API needs a permission some hosts deny (the Claude desktop
 // app's browser pane does); execCommand("copy") fires a copy event we fill
