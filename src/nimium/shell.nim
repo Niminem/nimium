@@ -9,7 +9,7 @@
 ## the file manager to init, so no zombie is left behind.
 ##
 ## Chrome gives a page the name, size and date of a dropped file, never its
-## path. The chat wants the path ("Reference: <path>"), so
+## path. The chat wants the path ("(Reference: <path>)"), so
 ## `managerSelection` asks the file manager what is selected (the item being
 ## dragged always is): Explorer through the Shell.Application COM object
 ## (PowerShell, every open window and tab) plus the Desktop folders, Finder

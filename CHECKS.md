@@ -51,7 +51,8 @@ Then in Chrome by hand:
   doesn't replace Nimium; one file dropped on the editor (read-only tab,
   the lock asks Chrome for write access, Mod+S writes the original); files
   and folders dropped on the chat from a file manager window and from the
-  Desktop ("Reference: <path>"); Reveal in the tree's menu.
+  Desktop ("(Reference: <path>)", inline at the message box's cursor;
+  several files in a row); Reveal in the tree's menu.
 - Open with Default App: a text file with spaces, `&` and `%` in its name
   (`notes & 100% ^x.txt`) opens in its app under its own name; a PDF from
   the tree's menu and from the "Can't open" banner (which closes); a type
@@ -188,6 +189,18 @@ Then in Chrome by hand:
   stopping at 70% of the chat pane, typing not shrinking it below the
   dragged height, each chat tab keeping its own while switching, a
   double-click on the bar and Send going back to auto.
+- References from the editor (Mod+L): in a text tab, lines 12-30 selected
+  with the cursor ending at the start of line 31 give
+  `(Reference: <path>, lines: 12-30)`, part of one line `line: 12`,
+  nothing selected the whole file; two selections (Mod+D) two references;
+  in the middle of a message's text it goes in at the cursor with one
+  space on each side; an unsaved tab is saved first (the dot goes away);
+  a read-only stdlib tab gives its absolute path; the viewer for a file
+  over 50 MB gives the rows selected, nothing selected the whole file;
+  a folded chat opens, no chat open makes a new one; the focus lands in
+  the message box; Chrome's address bar doesn't take the key; the
+  Markdown preview and a file dropped on the editor (a notice) add
+  nothing.
 - Copy into Google Docs and Gmail with Mod+C: select across a Markdown
   preview (headings, a nested list, task boxes, a quote, a code block, a
   table, a workspace image, a Mermaid diagram) and across a chat reply with

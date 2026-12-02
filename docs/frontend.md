@@ -10,7 +10,10 @@ and keep it up to date when you do.
   `window.nimiumEditor.openFile(rel, {focus, preview})` and `refreshTree()`
   (`openFile`, `reveal` and `openExternal` open in the preview tab unless
   passed `preview: false`), plus DOM events
-  `nimium:file-changed` {path} and `nimium:turn-ended`. Links in Claude's
+  `nimium:file-changed` {path} and `nimium:turn-ended`. The other way
+  round, Mod+L in the editor calls `nimiumChat.addReferences([{path,
+  lines}])`, which also opens a folded chat (`nimiumLayout.showPanel`).
+  Links in Claude's
   replies use `nimiumEditor.reveal` / `openFile`, `showFolder(rel)` (a
   folder, in the tree) and `notice`; app.js is a classic script and
   imports `markdown.js` and `diagrams.js` itself (`import()`), never

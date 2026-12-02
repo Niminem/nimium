@@ -62,7 +62,9 @@
 //                                 and the tree refreshed.
 // The same check runs when the window gets focus, and a cheaper one every
 // 2 s while the page is visible (see "changes on disk"). There is no refresh
-// button.
+// button. The other way round, Mod+L in a text tab or the viewer hands the
+// chat "(Reference: <path>, lines: 12-30)" for the selection, or the whole
+// file (`nimiumChat.addReferences`; see "references to the chat").
 //
 // Problems from `nim check` (problems.js) come in through
 // `nimiumEditor.setProblems(path, problems)` and are drawn with CodeMirror's
@@ -649,6 +651,54 @@ function setWrap(on) {
   }
 }
 
+// --- references to the chat ---
+// Mod+L (Cmd+L / Ctrl+L) in a text tab or the viewer adds
+// "(Reference: <path>, lines: 12-30)" to the chat's message box
+// (`nimiumChat.addReferences`, app.js), one per selection, so Claude reads
+// those lines itself; with nothing selected, the whole file (decided
+// 2026-12-02). A selection that ends at the very start of a line leaves
+// that line out. Workspace files go by their relative path (the chat runs
+// in the workspace), files outside it by their absolute one. Unsaved
+// changes are saved first, so the lines are those on disk; if the save
+// doesn't happen (read-only, a declined overwrite, an error) nothing is
+// added. A file dropped on the editor has no path Nimium knows. CodeMirror
+// leaves Mod+L free (its select line is Alt+L, Ctrl+L on macOS); the key
+// is taken from Chrome (the address bar) only with the focus in the editor.
+
+function lineSpan(from, to) {
+  return from === to ? `line: ${from}` : `lines: ${from}-${to}`;
+}
+
+async function referenceToChat() {
+  const doc = active;
+  if (!doc || doc.image || doc.preview) return;
+  if (doc.dropped) {
+    notice(`Nimium doesn't know where ${doc.label} is on disk. Drop it on the chat to reference it.`, true);
+    return;
+  }
+  if (!doc.big && doc.isDirty()) {
+    await doc.save();
+    if (doc.isDirty() || doc !== active) return;
+  }
+  const spans = [];
+  if (doc.big) {
+    const lines = bigView.selectedLines();
+    if (lines) spans.push(lineSpan(...lines));
+  } else {
+    const state = view.state;
+    for (const r of state.selection.ranges) {
+      if (r.empty) continue;
+      const first = state.doc.lineAt(r.from);
+      const end = state.doc.lineAt(r.to);
+      const last = end.number > first.number && r.to === end.from ? end.number - 1 : end.number;
+      const span = lineSpan(first.number, last);
+      if (spans.at(-1) !== span) spans.push(span);
+    }
+  }
+  const refs = spans.length ? spans.map((lines) => ({ path: doc.path, lines })) : [{ path: doc.path }];
+  window.nimiumChat?.addReferences(refs);
+}
+
 // For the definition popup and completion: the active doc's path and whether it has unsaved
 // text; null for files nimsuggest can't read.
 const definitionOptions = {
@@ -695,6 +745,7 @@ function extensionsFor(path, locked = false) {
       // the find bar; Mod+Alt+G too, in place of CodeMirror's own.
       { key: "Ctrl-g", run: gotoLine, preventDefault: true },
       { key: "Mod-Alt-g", run: gotoLine, preventDefault: true },
+      { key: "Mod-l", run: () => { referenceToChat(); return true; }, preventDefault: true },
       ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap,
       indentWithTab,
     ]),
@@ -1468,6 +1519,7 @@ function setSvgPreview(doc, on) {
 const bigView = setupBigView({
   pane: $("#big-view"),
   onChange: () => { if (active?.big) updateStatus(); },
+  onReference: () => { if (active?.big) referenceToChat(); },
 });
 
 // What the viewer reads for `doc`: the path follows renames.

@@ -117,6 +117,31 @@ a line in CLAUDE.md's "Ruled out or left for later".
   methods are not checked by hand (said 2026-12-02); the code still
   doesn't send on the Enter that ends a composition.
 
+- **References in the message box** (decided 2026-12-02): Mod+L (Cmd+L /
+  Ctrl+L) in the editor adds `(Reference: src/foo.nim, lines: 12-30)` (or
+  `line: 12`) for the selection, a reference only, never the code pasted
+  in: Claude reads the lines itself. In parentheses and inline, at the
+  message box's cursor with a space on each side, so a reference can sit
+  in the middle of a sentence; files and folders dropped on the chat use
+  the same form, `(Reference: <absolute path>)`, no longer a line each.
+  **Nothing selected: the whole file**, `(Reference: src/foo.nim)` (the
+  user's choice over the cursor's line). One reference per selection.
+  **Unsaved changes are saved first**, so the lines match the file on
+  disk; no save, no reference. Text tabs (read-only ones too, by their
+  absolute path outside the workspace) and **the viewer for files over
+  50 MB** (the rows selected, a screenful at most: the viewer's own
+  selection); not the Markdown preview or images, nor a file dropped on
+  the editor (no path known; a notice says to drop it on the chat). A
+  folded chat opens, no chat open gets a new one. CodeMirror leaves Mod+L
+  free (its select line is Alt+L, Ctrl+L on macOS); Chrome's address bar
+  loses the key only with the focus in the editor. **Lines only, no part
+  of a line** (decided 2026-12-02): neither the selected text
+  (`selected: \`foo\``) nor columns (`columns: 9-16`) for a selection
+  within one line. The text makes the message long when there are
+  several references, and Claude counts columns badly (it reads text in
+  chunks), so it would often miss the exact spot. Next to discuss:
+  dragging files and folders from the tree onto the chat.
+
 - **Claude Code missing or signed out** (decided 2026-11-28): checked
   without tokens (`claude --version`, `claude auth status`) after the page
   loads, without holding it up, and again when a chat fails to start. A

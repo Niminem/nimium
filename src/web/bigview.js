@@ -28,6 +28,8 @@
 // Select and copy: the browser's own selection over the rows on screen, so
 // a copy holds at most a screenful (the line numbers and the "line cut"
 // markers are not selectable). Scrolling redraws the rows and loses it.
+// Mod+L hands editor.js the selection's lines (`selectedLines`) for a
+// reference in the chat, so that is a screenful at most too.
 //
 // Long lines arrive cut at the server's MaxLineBytes with a marker saying
 // how long the line is. Invalid UTF-8 arrives as U+FFFD.
@@ -111,9 +113,10 @@ function indexOfByte(text, col) {
 const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
 
 // Options:
-//   pane        the #big-view element, over the editor
-//   onChange()  the top line or the line count changed (the status bar)
-export function setupBigView({ pane, onChange }) {
+//   pane           the #big-view element, over the editor
+//   onChange()     the top line or the line count changed (the status bar)
+//   onReference()  Mod+L: the selection's lines to the chat (editor.js)
+export function setupBigView({ pane, onChange, onReference }) {
   const body = el("div", "bigview-body");
   body.tabIndex = 0;
   body.setAttribute("role", "document");
@@ -214,6 +217,7 @@ export function setupBigView({ pane, onChange }) {
     const key = e.key.toLowerCase();
     const page = Math.max(1, rowsOnScreen() - 1);
     if (mod && !e.shiftKey && !e.altKey && key === "f") openFind();
+    else if (mod && !e.shiftKey && !e.altKey && key === "l") onReference?.();
     else if ((e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === "g") || (mod && e.altKey && key === "g")) askLine();
     else if (search && (e.key === "F3" || (mod && key === "g"))) step(e.shiftKey ? -1 : 1);
     else if (e.key === "Escape" && !bar.hidden) closeFind();
@@ -529,6 +533,28 @@ export function setupBigView({ pane, onChange }) {
       if (!sel?.rangeCount || !rowsBox.contains(sel.getRangeAt(0).commonAncestorContainer)) return "";
       const t = sel.toString().trim();
       return t.includes("\n") ? "" : t;
+    },
+    // The lines the selection covers, [from, to] (1-based), or null when
+    // nothing in the viewer is selected (Mod+L). A selection that ends at
+    // the very start of a row leaves that row out, as in text tabs.
+    selectedLines() {
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || sel.isCollapsed) return null;
+      const range = sel.getRangeAt(0);
+      if (!body.contains(range.commonAncestorContainer)) return null;
+      const hit = [];
+      textRows.forEach((r, i) => {
+        const n = Number(numRows[i].textContent);
+        if (n && range.intersectsNode(r)) hit.push({ r, n });
+      });
+      if (!hit.length) return null;
+      if (hit.length > 1) {
+        const part = document.createRange();   // what is selected of the last row
+        part.setStart(hit[hit.length - 1].r, 0);
+        part.setEnd(range.endContainer, range.endOffset);
+        if (part.toString() === "") hit.pop();
+      }
+      return [hit[0].n, hit[hit.length - 1].n];
     },
   };
 }

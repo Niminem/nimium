@@ -226,8 +226,15 @@ where the model has it. A new chat starts with your Claude Code settings
 Ask, Accept edits, Plan, Auto, Don't ask and Bypass (runs everything
 without asking, shown in red).
 
+Ctrl+L (Cmd+L on macOS) in the editor adds what you selected to your
+message as `(Reference: src/foo.nim, lines: 12-30)`, at the message's
+cursor, so it can go in the middle of a sentence; with nothing selected it
+adds the whole file. Claude reads those lines itself: no code is pasted
+in. Unsaved changes are saved first, so the lines match the file on disk.
+It works in the viewer for files over 50 MB too (a screenful at most).
+
 Drop files or folders from File Explorer or Finder on the chat to add
-`Reference: <path>` lines to your message; nothing is copied. Nimium finds
+`(Reference: <path>)` to your message the same way; nothing is copied. Nimium finds
 the path from what's selected in the file manager (macOS asks once to let
 the terminal control Finder). On Linux, or if it can't tell, it asks you to
 copy the path in your file manager and paste it.
@@ -310,6 +317,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Up / Down, Left / Right | find in files results | Move between rows / collapse, expand a file |
 | Esc | find in files | Focus back where it was |
 | Ctrl+S | editor | Save |
+| Ctrl+L | editor, big-file viewer | Add the selection (or the whole file) to the chat as a reference |
 | Ctrl+A | editor (text, tab bar) | Select the whole file, not the page (not in files over 50 MB) |
 | Ctrl+F | editor, big-file viewer | Find in the file (bar at the top of the editor) |
 | Ctrl+G, Ctrl+Alt+G | editor, big-file viewer | Go to line |

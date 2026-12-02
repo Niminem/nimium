@@ -32,8 +32,8 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, files and folders dropped on it ("Reference: <path>"), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
-| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; the memory budget, chunked saves |
+| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover |
+| `src/web/editor.js` | File tree (drag and drop, Mod+Z undoes moves, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
@@ -227,6 +227,7 @@ Each area's doc has the reasons.
 - Regex in find in files: not planned (editor.md).
 - Web images in the chat: shown as links, never requested (chat.md).
 - Fast mode; logging or alerts for unhandled CLI events (chat.md).
+- The selected text or columns in a Mod+L reference: lines only (chat.md).
 - A vendored Markdown renderer: `markdown.js` is ours (markdown.md).
 - The Markdown source as the plain-text copy: it's the words as shown
   (markdown.md).
@@ -245,8 +246,9 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Send the selection or the current file to the chat. Small; to decide:
-     a `path:12-30` reference only, or the code pasted in.
+   - Drag files and folders from the tree onto the chat, as references
+     like Mod+L's and drops from the OS (the user's next step, 2026-12-02;
+     to discuss first).
    - Diff of each file Claude edits, with Accept / Revert. To discuss with
      the user before building: inline in the editor or side by side; one
      edit or everything a turn changed in the file; Revert needs the file

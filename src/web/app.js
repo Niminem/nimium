@@ -112,8 +112,10 @@
 // mode Claude Code changes itself (leaving plan mode) arrives in `init` /
 // `status` events and is followed. The header shows the chat's title.
 //
-// Files dropped on the chat from the OS add "Reference: <path>" lines to
-// the message box (see "files dropped on the chat"); nothing is copied.
+// Files dropped on the chat from the OS, and Mod+L in the editor
+// (`nimiumChat.addReferences`), add "(Reference: <path>)" to the message
+// box, inline at its cursor (see "references in the message box");
+// nothing is copied.
 //
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
@@ -2299,9 +2301,16 @@ document.addEventListener("mousedown", (e) => {
   }
 });
 
+// --- references in the message box ---
+// "(Reference: <path>)", or "(Reference: <path>, lines: 12-30)" from the
+// editor, goes in at the message box's cursor, inline, so it can sit in the
+// middle of a sentence (decided 2026-12-02): a space on each side where the
+// text has none, the cursor after it. Nothing is copied: Claude reads the
+// file itself. With no chat open, a new one takes it.
+//
 // --- files dropped on the chat ---
-// A file or folder dragged from Explorer / Finder onto the chat adds a line
-// "Reference: <absolute path>" (file or folder alike) to the active
+// A file or folder dragged from Explorer / Finder onto the chat adds
+// "(Reference: <absolute path>)" (file or folder alike) to the active
 // chat's message box; nothing is copied. Chrome never gives the page a path,
 // so `neel.locateDropped` asks the file manager what is selected (the dragged
 // item is) and matches name, size and date (src/nimium/shell.nim). A
@@ -2316,20 +2325,25 @@ const COPY_PATH_HINT = /^win/i.test(PLATFORM) ? "In File Explorer, Ctrl+Shift+C 
 
 const isFileDrag = (e) => e.dataTransfer?.types.includes("Files") ?? false;
 
-function insertReferences(chat, lines) {
+const reference = (path, lines) => `(Reference: ${path}${lines ? `, ${lines}` : ""})`;
+
+// `refs` are {path, lines?} ("lines: 12-30" / "line: 12"). Text the box
+// has selected stays: the references go in after it.
+function insertReferences(refs) {
+  if (!refs.length) return;
+  const chat = chats.get(activeId) ?? newChat();
+  window.nimiumLayout?.showPanel("chat");
   const ta = chat.input;
-  const start = ta.selectionStart, end = ta.selectionEnd;
-  let text = lines.join("\n") + "\n";
-  if (start > 0 && ta.value[start - 1] !== "\n") text = "\n" + text;
-  ta.setRangeText(text, start, end, "end");
+  const at = ta.selectionEnd, v = ta.value;
+  const before = at > 0 && !/\s/.test(v[at - 1]) ? " " : "";
+  const after = at < v.length && /\s/.test(v[at]) ? "" : " ";
+  ta.setRangeText(before + refs.map((r) => reference(r.path, r.lines)).join(" ") + after, at, at, "end");
   chat.fitInput();
   ta.focus();
 }
 
 async function referenceDropped(dt) {
-  const chat = chats.get(activeId);
   const notice = (text, isError) => window.nimiumEditor?.notice(text, isError);
-  if (!chat) { notice("Open a chat first, then drop the file on it.", true); return; }
   // Read the DataTransfer before the first await: Chrome empties it after the drop.
   const items = [];
   for (const item of dt.items) {
@@ -2359,13 +2373,13 @@ async function referenceDropped(dt) {
       return;
     }
   }
-  const lines = [];
+  const refs = [];
   const missing = [];
   items.forEach((item, i) => {
-    if (paths[i]) lines.push(`Reference: ${paths[i]}`);
+    if (paths[i]) refs.push({ path: paths[i] });
     else missing.push(item.name);
   });
-  if (lines.length) insertReferences(chat, lines);
+  insertReferences(refs);
   if (missing.length) {
     notice(`Couldn't tell where ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} on disk. ` +
            `Copy the path in your file manager and paste it into the message. ${COPY_PATH_HINT}`, true);
@@ -2401,6 +2415,8 @@ window.nimiumChat = {
     const c = chats.get(activeId);
     return c ? { id: c.id, tab: c.tab, pane: c.pane, log: c.log } : null;
   },
+  // Mod+L in the editor (editor.js): [{path, lines?}] into the message box.
+  addReferences: insertReferences,
 };
 
 // Mod+A with the focus in the active chat (its tab, its messages, the
