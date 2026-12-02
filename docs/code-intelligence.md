@@ -13,6 +13,12 @@ a line in CLAUDE.md's "Ruled out or left for later".
 
 ## Decisions
 
+- **Problems survive a page reload, not a restart** (decided 2026-12-02).
+  The server keeps the page's list in memory, so a reload or a second tab
+  shows the same errors and marks at once. Not saved to disk: files can
+  change while Nimium is stopped, and checking the files again on start
+  would run something by itself.
+
 - **nimsuggest only on demand** (decided 2026-11-26; the user finds a
   resident nimsuggest heavy, as in VS Code). Only for explicit questions:
   Cmd/Ctrl+click or Mod+I (definition popup) and Ctrl+Space. At most one

@@ -365,6 +365,30 @@ proc nimCheck(relPath: string): CheckResult {.expose.} =
   ## file started.
   checkIn(root(), relPath)
 
+var
+  problemsLock: Lock
+  pageProblems = "null"
+    ## The page's list of problems as JSON text, from `saveProblems`.
+initLock(problemsLock)
+
+proc saveProblems(list: JsonNode) {.expose.} =
+  ## Keeps the page's list of `nim check` problems (web/problems.js sends
+  ## it after every change) so a reloaded page, or a tab that takes the
+  ## window over, shows them again at once. In memory only, for this run:
+  ## files may change while Nimium is stopped, and a restart starts empty.
+  let text = $list
+  withLock problemsLock:
+    {.cast(gcsafe).}:
+      pageProblems = text
+
+proc loadProblems(): JsonNode {.expose.} =
+  ## What `saveProblems` last kept; null before the first save of this run.
+  var text: string
+  withLock problemsLock:
+    {.cast(gcsafe).}:
+      text = pageProblems
+  parseJson(text)
+
 # --- nimsuggest (see nimium/suggest) ------------------------------------------------
 # `path` is workspace-relative, or the absolute path of a file outside the
 # workspace that an earlier answer pointed to or a chat named (the read-only

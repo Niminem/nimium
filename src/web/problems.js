@@ -23,6 +23,12 @@
 // file they are in, warnings only in the checked file, stdlib errors pinned
 // to the workspace line that led to them, no hints.
 //
+// The list survives a page reload and a tab that takes the window over: after
+// every change the whole list goes to the server (`neel.saveProblems`, kept in
+// memory only, so a restart of Nimium starts empty), and a new page asks for it
+// first thing (`restore`). A check that finishes before that answer wins over
+// what the server kept for the same file.
+//
 // Marks in the editor go through `nimiumEditor.setProblems`; clicking an
 // entry in the panel calls `nimiumEditor.reveal`. The panel's height and
 // whether it is open belong to layout.js (`nimiumLayout`). It never opens by
@@ -49,6 +55,8 @@ const changedThisTurn = new Set();
 const toldSkipped = new Set();  // paths whose "Not checked" notice was shown
 let checksStarted = 0;
 let everChecked = false;
+let restored = false;           // the server's copy was asked for (`restore`)
+const checkedHere = new Set();  // files checked by this page before `restore` answered
 
 async function check(path) {
   if (!isCheckable(path)) return;
@@ -79,6 +87,7 @@ async function check(path) {
 const byPosition = (a, b) => a.line - b.line || a.col - b.col;
 
 function replace(checked, found) {
+  if (!restored) checkedHere.add(checked);
   const touched = new Set([checked]);
   for (const [path, list] of problems) {
     const keep = path === checked ? [] : list.filter((p) => p.source !== checked);
@@ -97,6 +106,45 @@ function replace(checked, found) {
     list.sort(byPosition);
     nimiumEditor.setProblems(path, list);
   }
+  save();
+}
+
+// --- kept on the server across reloads ---------------------------------------------
+
+// Sends the whole list (it is small: a few lines per problem). Not before
+// `restore` has answered, which would replace the server's copy with a part.
+function save() {
+  if (!restored) return;
+  const all = [...problems.values()].flat();
+  neel.saveProblems.send({ checked: everChecked, problems: all });
+}
+
+const isProblem = (p) => typeof p?.path === "string" && typeof p.source === "string" &&
+  typeof p.message === "string" && Number.isInteger(p.line) && Number.isInteger(p.col) &&
+  (p.severity === "error" || p.severity === "warning");
+
+async function restore() {
+  let saved = null;
+  try {
+    saved = await neel.loadProblems();
+  } catch (_) { /* start empty */ }
+  const touched = new Set();
+  for (const p of Array.isArray(saved?.problems) ? saved.problems : []) {
+    if (!isProblem(p) || checkedHere.has(p.source)) continue;
+    touched.add(p.path);
+    if (!problems.has(p.path)) problems.set(p.path, []);
+    problems.get(p.path).push(p);
+  }
+  for (const path of touched) {
+    const list = problems.get(path);
+    list.sort(byPosition);
+    nimiumEditor.setProblems(path, list);
+  }
+  if (saved?.checked === true) everChecked = true;
+  restored = true;
+  checkedHere.clear();
+  render();
+  save();
 }
 
 // --- panel and status bar ----------------------------------------------------------
@@ -285,7 +333,9 @@ function pathChanged(from, to, alsoCheck = []) {
     nimiumEditor.setProblems(path, list);
   }
   render();
+  save();
   for (const path of again) check(path);
 }
 
 render();
+restore();

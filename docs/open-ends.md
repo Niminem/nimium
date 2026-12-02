@@ -12,8 +12,9 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   `src/pkg/*.nim`). Worth a minimal repro for Nim's issue tracker.
   Parameter hints (`con`) are not built yet.
 
-- `nim check` problems live only in the page: a reload empties the list
-  until the next save. Files Claude changes through Bash are not checked
+- `nim check` problems are kept for one run of Nimium (they survive a page
+  reload): a restart empties the list until the next save. Files Claude
+  changes through Bash are not checked
   (only Edit/Write/MultiEdit/NotebookEdit report paths).
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved

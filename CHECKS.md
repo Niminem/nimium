@@ -69,7 +69,9 @@ Then in Chrome by hand:
   (from the console). Windows may put up its own "Pick an app" first for
   any launch of a `.pdf`: that's Windows asking, not a failure.
 - `nim check` on save and after a Claude turn, the problems panel; a click
-  on a problem opens the file at its line.
+  on a problem opens the file at its line. After a page reload the counts,
+  the panel and the marks in the editor are back at once; after a restart
+  of Nimium the list is empty.
 - Definition popup, read-only stdlib tab, unlock and save; Ctrl+Space with
   filtering and Enter, the crash retry on a file that imports Neel;
   Alt+click for a second cursor.
@@ -363,7 +365,7 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, hiding and deleting chats last), and the
+  built (2026-11-26 to 2026-12-02, problems kept across a reload last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.
