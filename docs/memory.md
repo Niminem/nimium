@@ -128,7 +128,9 @@ the busy state, the reply being streamed) without drawing it, and are
 drawn again from the transcript when shown, the same way a page reload
 does. Approvals still waiting come back from `claudeSessionState`; the
 reply being streamed from the page's own copy (the transcript gets a text
-block only once it is complete).
+block only once it is complete); answered approvals and Nimium's own notes
+from `.nimium/chats/<id>.json` (at most 300 per chat; an approval's text
+cut to 4,000 characters, like its card).
 
 A chat opens on the last 3 MB of its transcript. **Load earlier** brings
 the next 3 MB, **Load all** the rest, asking first above 50 MB. A live chat

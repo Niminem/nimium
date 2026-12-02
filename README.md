@@ -256,7 +256,10 @@ Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
 Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left
 off after a restart. If the page reloads while Claude is working or waiting
-for an approval, the chat and the Allow / Deny card come back.
+for an approval, the chat and the Allow / Deny card come back. Answered
+cards and Nimium's own notes (Claude exiting, a failed turn) are kept in
+`<folder>/.nimium/chats/<chat id>.json`, so they show again after a reload,
+a restart or reopening the chat from history.
 
 The meter left of **Send** shows how full the chat's context window is
 (`32k / 1M · 3%`, amber as it nears the point where Claude Code compacts

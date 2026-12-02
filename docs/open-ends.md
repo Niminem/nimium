@@ -39,9 +39,15 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   resolve in files outside the workspace.
 - Chats are named after their first message: headless sessions make no
   AI title. Later: name them with a short Haiku call after the first turn.
-- Chat history has no way to hide or delete entries. After switching chats,
-  answered approvals lose their "Allowed." mark and notes from before the
-  switch are gone (the transcript has neither).
+- Chat history has no way to hide or delete entries. When deleting a chat
+  is built, it must delete the chat's `.nimium/chats/<id>.json` too (its
+  answered approvals and notes, `saveChatItems` in `nimium.nim`).
+- A saved approval or note whose transcript entry isn't on the current
+  branch (a rewind) shows at the end of the chat, and in a chat longer than
+  one chunk only after Load all. A note made in a chat hidden since the
+  page loaded is placed after the transcript's newest entry, read when the
+  note is made; a live event arriving in that moment can put it one entry
+  late.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.

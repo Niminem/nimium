@@ -95,6 +95,25 @@ proc loadChatList(): JsonNode {.expose.} =
 proc saveChatList(list: JsonNode) {.expose.} =
   saveState("chats.json", list)
 
+proc chatItemsName(sessionId: string): string =
+  ## `chats/<id>.json`; a session id is a UUID, so anything else is refused
+  ## (it becomes part of a path).
+  if sessionId.len == 0 or sessionId.len > 64 or
+      not sessionId.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-'}):
+    raise newException(ValueError, "not a chat id: " & sessionId)
+  "chats" / sessionId & ".json"
+
+proc loadChatItems(sessionId: string): JsonNode {.expose.} =
+  ## What a chat showed that its transcript doesn't have: answered approval
+  ## cards and Nimium's own notes, in order (see "page-only items" in
+  ## web/app.js). An empty list for a chat that has none.
+  loadState(chatItemsName(sessionId), newJArray())
+
+proc saveChatItems(sessionId: string; items: JsonNode) {.expose.} =
+  ## Replaces the chat's list (the page caps it). Deleting a chat (not built
+  ## yet) must delete this file too (docs/open-ends.md).
+  saveState(chatItemsName(sessionId), items)
+
 proc loadLayout(): JsonNode {.expose.} =
   ## Panel widths and the like (see web/layout.js).
   loadState("layout.json", newJObject())

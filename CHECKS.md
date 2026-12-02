@@ -301,6 +301,15 @@ Then in Chrome by hand:
 - Dark scrollbars.
 - A Haiku chat with approve and deny, reload mid-turn, history; takeover by
   a second tab, second launch, power button.
+- Answered approvals and Nimium's own notes survive redraws: in a Haiku
+  chat in Ask mode, allow one tool and deny another, then end its `claude`
+  process from the OS (a "Claude exited" note). Switch to another chat and
+  back, reload the page, close the chat and reopen it from history, and
+  restart Nimium: each time both approval cards are back whole (question,
+  body, "Allowed." / "Denied.", no buttons) right after their tool cards,
+  the note after the last reply, nothing twice; `.nimium/chats/<id>.json`
+  holds them. A note made while the chat was hidden since the reload comes
+  back in its place; one in a chat with no transcript yet stays at its top.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -329,7 +338,8 @@ Nothing.
 
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, moving tabs last), and the
+  built (2026-11-26 to 2026-12-02, answered approvals and notes surviving
+  redraws last), and the
   leftovers on 2026-12-02. The
   whole pass in one sitting last ran on 2026-11-27, with Claude Code
   2.1.325.

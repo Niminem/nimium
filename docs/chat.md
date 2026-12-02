@@ -173,6 +173,25 @@ a line in CLAUDE.md's "Ruled out or left for later".
   takes (from the tree or the OS) is over it, the active chat's message
   box wears the tree's gold drop outline, and the cursor shows a copy.
 
+- **Answered approvals and Nimium's notes survive redraws** (decided
+  2026-12-02): a chat is drawn again from its transcript when shown,
+  reloaded, reopened from history or after a restart, and the transcript
+  has neither the approval cards' answers nor the notes only Nimium makes
+  ("Claude exited (code N)", "Turn failed: …", "Could not send/stop/answer:
+  …", "Couldn't change the …"). They are kept in **one JSON file per chat**,
+  `.nimium/chats/<chat id>.json`, saved whenever one is added, so an
+  accidental reload keeps them too, not only a tab switch. An answered
+  approval comes back as **the whole card** (the question, what was asked,
+  its body) with its "Allowed." / "Denied." and no buttons, right after the
+  tool card of the same `tool_use_id`. A note goes back **right after the
+  transcript entry before it**, also above "Load earlier" (it shows when
+  that part loads). Notes a redraw makes again by itself ("Stopped.", "The
+  conversation was compacted here.", loading and transcript-missing notes,
+  "Send a message to continue") and the "active in the <app>" warning are
+  not kept, so nothing shows twice. At most 300 items per chat, the oldest
+  dropped first. Hiding, archiving and deleting chats are a separate
+  discussion; deleting a chat will have to delete its file (open-ends.md).
+
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
   anywhere along their bar, the same way as editor tabs (tabdrag.js; see
   "Moving tabs" in docs/editor.md, which has no fixed last tab here). The

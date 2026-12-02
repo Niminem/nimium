@@ -128,7 +128,8 @@ nim r tests/tfiles.nim                    # one file
   Pushes sent while it is reconnecting are lost.
 - The port, and so the origin, can change between runs, so don't rely on
   `localStorage`. Keep per-workspace state in `<workspace>/.nimium/<name>.json`
-  with `loadState`/`saveState` (`chats.json`, `layout.json`).
+  with `loadState`/`saveState` (`chats.json`, `layout.json`,
+  `chats/<chat id>.json`).
 - In serve mode a second tab or device takes the window over, and the first
   gets close code 4000 (power.js shows an overlay).
 

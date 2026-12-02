@@ -45,15 +45,39 @@
 // event (edits reported to the editor, approvals, busy state, the text being
 // streamed) without drawing it, and `rebuild` draws the log again from the
 // transcript when the chat is shown, the same way a reload does. What the
-// transcript lacks comes from elsewhere: approvals from
-// `claudeSessionState`, the reply being streamed from `streamText`, notes
-// made while hidden from `lateNotes`, and the last few live events from
-// `recent` (in case the transcript lags behind the stream).
+// transcript lacks comes from elsewhere: approvals still waiting from
+// `claudeSessionState`, the reply being streamed from `streamText`, answered
+// approvals and Nimium's own notes from the chat's file (see "page-only
+// items"), and the last few live events from `recent` (in case the
+// transcript lags behind the stream).
 // Long chats load by size: the last `CHUNK_BYTES` of the transcript, then
 // "Load earlier" / "Load all" at the top (asking first above
 // `CONFIRM_ALL_BYTES`). A live chat drops its oldest messages as new ones
 // pass `dropAbove`; Load earlier brings them back. Sizes are transcript
 // bytes: live events count their stream-json line.
+//
+// Page-only items (decided 2026-12-02). Answered approval cards and the
+// notes only Nimium knows ("Claude exited (code N)", "Turn failed: …",
+// "Could not send/stop/answer: …", "Couldn't change the …", a start error)
+// are kept in `<workspace>/.nimium/chats/<id>.json` (`neel.loadChatItems`,
+// `saveChatItems`: the whole list, at most ITEMS_MAX, oldest dropped,
+// saved one at a time), so every redraw (a tab switch, a reload, a chat
+// reopened from history, a restart) shows them again. Notes a redraw makes
+// itself (`note(…, "none")`: "Stopped." and "compacted" come from
+// transcript records, the loading and transcript-missing notes from
+// `loadTranscript`) aren't kept, nor the "active in the <app>" warning
+// (`"late"`, shown once; kept in `lateNotes` only while the chat is
+// hidden). Each item is anchored to the newest transcript entry when it was
+// made (`lastUuid`; "" before the first one; a chat hidden since the page
+// loaded asks the transcript's newest): a redraw puts it right after that
+// entry (`handle`), so items above "Load earlier" show when those entries
+// load, and items in entries `dropOldest` removed come back with them. An
+// answered approval is the whole card again, marked and without buttons,
+// right after the tool card of its `tool_use_id` (else at its anchor: a
+// subagent's tool has no card in the transcript). Items whose entry isn't
+// in the transcript (a rewound branch) go at the end once all of it is
+// drawn. `placed` maps each item to its node in the current drawing, so
+// none is drawn twice.
 //
 // Claude Code not usable. `claudeBanner` shows, above the chats, what's
 // wrong and the fix: not installed (install guide) or not signed in
@@ -558,6 +582,29 @@ const CHUNK_BYTES = 3_000_000;         // transcript bytes per load
 const CONFIRM_ALL_BYTES = 50_000_000;  // Load all asks first above this
 const RECENT_EVENTS = 20;              // live events kept for a rebuild
 
+// Page-only items (see "page-only items"): at most this many per chat, the
+// oldest dropped first; an approval's strings are cut like its card's body.
+const ITEMS_MAX = 300;
+const ITEM_TEXT_MAX = 4000;
+
+// A copy of a tool's input small enough to keep: long strings cut, deep or
+// long lists and objects shortened (the card shows only a few fields).
+function clipValue(v, depth = 0) {
+  if (typeof v === "string") return v.length > ITEM_TEXT_MAX ? v.slice(0, ITEM_TEXT_MAX) : v;
+  if (v === null || typeof v !== "object") return v;
+  if (depth > 3) return null;
+  if (Array.isArray(v)) return v.slice(0, 50).map((x) => clipValue(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k, clipValue(x, depth + 1)]));
+}
+
+// The items a chat's file holds, without anything malformed.
+function validItems(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((it) => it && typeof it === "object" && typeof it.anchor === "string" &&
+    (it.kind === "note" ? typeof it.text === "string"
+      : it.kind === "approval" && typeof it.request === "object" && it.request !== null));
+}
+
 function sizeText(n) {
   return n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
 }
@@ -921,7 +968,17 @@ class Chat {
     this.renderCost = 0;          // ms the last one took
     this.diagrams = null;         // DiagramSet, made for the first Mermaid block
     this.recent = [];             // the last live user/assistant events
-    this.lateNotes = [];          // notes made while hidden
+    this.lateNotes = [];          // unsaved notes made while hidden ("late")
+    // Page-only items (see the header): the chat's saved list, its loading
+    // and saving, which item each node on the page shows, the newest uuid.
+    this.items = [];              // {kind: "note" | "approval", anchor, ...}, oldest first
+    this.itemsChain = null;       // loads the list once; keeps run after it, in order
+    this.itemsBroken = false;     // the list didn't load: never saved over
+    this.itemsSaving = false;
+    this.itemsDirty = false;
+    this.itemIndex = null;        // {byAnchor, byTool}, made again after a change
+    this.placed = new Map();      // item -> its node in this drawing of the log
+    this.lastUuid = null;         // the conversation's newest entry (null: not known yet)
     this.meter = { tokens: null, max: 0, compactAt: 0, model: "" };  // the context meter
     if (typeof context?.model === "string" && context.max > 0) {   // saved by saveChats
       this.meter.model = context.model;
@@ -1080,12 +1137,95 @@ class Chat {
     return node;
   }
 
-  // `late`: a note the transcript won't have, kept while the chat is hidden.
-  note(text, isError = false, late = true) {
+  // `keep` (see "page-only items"): "save", a note only the page knows,
+  // kept in the chat's file so every redraw shows it again; "late", one shown
+  // once, kept only while the chat is hidden (`lateNotes`); "none", a note
+  // a redraw makes again (from the transcript, or loadTranscript's own).
+  note(text, isError = false, keep = "save") {
     const node = el("div", isError ? "note error" : "note", text);
+    if (keep === "save" && !this.replaying) {
+      const item = { kind: "note", text, error: isError, anchor: this.lastUuid };
+      if (this.shown) this.placed.set(item, node);
+      this.keepItem(item);
+    }
     if (this.shown) return this.append(node);
-    if (late) this.lateNotes = [...this.lateNotes.slice(-19), node];
+    if (keep === "late") this.lateNotes = [...this.lateNotes.slice(-19), node];
     return node;
+  }
+
+  // --- page-only items (see the header) ------------------------------------------
+
+  // Runs `fn` once the chat's list has loaded, after every earlier call.
+  withItems(fn) {
+    this.itemsChain ??= neel.loadChatItems(this.id).then(
+      (list) => { this.items = validItems(list); },
+      (e) => { this.itemsBroken = true; console.warn("Chat items not loaded:", e); });
+    this.itemsChain = this.itemsChain.then(fn).catch((e) => console.warn("Chat items:", e));
+    return this.itemsChain;
+  }
+
+  // Adds an item to the list and saves it. An anchor not known yet (a
+  // chat hidden since the page loaded) is the transcript's newest entry.
+  keepItem(item) {
+    this.withItems(async () => {
+      if (item.anchor === null) item.anchor = this.lastUuid ?? await this.newestInTranscript();
+      this.items.push(item);
+      if (this.items.length > ITEMS_MAX) this.items.splice(0, this.items.length - ITEMS_MAX);
+      this.itemIndex = null;
+      this.saveItems();
+    });
+  }
+
+  async newestInTranscript() {
+    if (!this.resumable) return "";
+    try { return (await neel.chatTranscript(this.id, "", 1)).events.at(-1)?.uuid ?? ""; }
+    catch (_) { return ""; }
+  }
+
+  // One save at a time, so an older list never lands after a newer one.
+  saveItems() {
+    if (this.itemsBroken) return;
+    if (this.itemsSaving) { this.itemsDirty = true; return; }
+    this.itemsSaving = true;
+    neel.saveChatItems(this.id, this.items)
+      .catch((e) => console.warn("Chat items not saved:", e))
+      .finally(() => {
+        this.itemsSaving = false;
+        if (this.itemsDirty) { this.itemsDirty = false; this.saveItems(); }
+      });
+  }
+
+  // The items by anchor ("" = before the first entry) and by tool_use_id.
+  itemsBy() {
+    if (!this.itemIndex) {
+      const byAnchor = new Map(), byTool = new Map();
+      const add = (map, key, it) => { if (!map.has(key)) map.set(key, []); map.get(key).push(it); };
+      for (const it of this.items) {
+        add(byAnchor, it.anchor, it);
+        if (it.kind === "approval" && it.tool_use_id) add(byTool, it.tool_use_id, it);
+      }
+      this.itemIndex = { byAnchor, byTool };
+    }
+    return this.itemIndex;
+  }
+
+  // Draws items that aren't on the page in this drawing of the log yet.
+  placeItems(list) {
+    if (!this.shown || !list) return;
+    for (const item of list) {
+      const old = this.placed.get(item);
+      if (old && (old.isConnected || this.target?.contains(old))) continue;
+      let node;
+      if (item.kind === "note") {
+        node = el("div", item.error ? "note error" : "note", item.text);
+      } else {
+        node = this.approvalCard(item.request);
+        this.markAnswered(node, item.allow);
+        this.seen.add(item.request_id);   // not drawn again as a waiting request
+      }
+      this.placed.set(item, node);
+      this.append(node);
+    }
   }
 
   setStatus(text) { this.statusEl.textContent = text; }
@@ -1381,15 +1521,22 @@ class Chat {
         this.pending = state?.openTurns ?? 0;
         this.refresh();
       }
-      if (drawing && this.resumable) await this.loadTranscript();
+      if (drawing) await this.withItems(() => {});   // the transcript places them
+      if (drawing && this.resumable && this.shown) await this.loadTranscript();
       if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
-                  "If it is still open there, continuing here makes both write to the same conversation.", true);
+                  "If it is still open there, continuing here makes both write to the same conversation.", true, "late");
       }
       if (drawing && this.shown) {
-        // Live events the transcript may not have yet, then notes made while hidden.
+        // Items from before the first entry when there's no transcript (else
+        // placed already); live events the transcript may not have yet; the
+        // items whose entry wasn't found once the whole transcript is drawn;
+        // unsaved notes made while hidden.
+        const { byAnchor } = this.itemsBy();
+        if (this.rest === 0) this.placeItems(byAnchor.get(""));
         this.replaying = true;
         try { for (const ev of this.recent) this.handle(ev); } finally { this.replaying = false; }
+        if (this.rest === 0) this.placeItems(this.items);
         for (const node of this.lateNotes) this.append(node);
         this.lateNotes = [];
         if (this.streamOpen) this.streamingEl = this.append(this.replyNode(this.streamText, false));
@@ -1437,17 +1584,18 @@ class Chat {
     this.dropAbove = 2 * CHUNK_BYTES;
     this.rest = 0;
     this.earlierBar = null;
+    this.placed.clear();
   }
 
   async loadTranscript() {
     const gen = this.gen;
-    const loading = this.note("Loading earlier messages…");
+    const loading = this.note("Loading earlier messages…", false, "none");
     let data;
     try {
       data = await neel.chatTranscript(this.id, "", CHUNK_BYTES);
     } catch (e) {
       loading.remove();
-      if (gen === this.gen) this.note(`Could not load earlier messages: ${e.message}`, true, false);
+      if (gen === this.gen) this.note(`Could not load earlier messages: ${e.message}`, true, "none");
       return;
     }
     loading.remove();
@@ -1457,19 +1605,22 @@ class Chat {
     // files transcripts under the folder's path).
     if (data.missing && !this.running) {
       this.note("This chat's transcript wasn't found in ~/.claude/projects: it was moved or deleted, " +
-                "or the workspace folder was renamed.", false, false);
+                "or the workspace folder was renamed.", false, "none");
       return;
     }
     this.replay(data, data.total);
     this.rest = data.rest;
     this.showEarlierBar();
-    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.", false, false);
+    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.", false, "none");
   }
 
-  // Handles transcript events; `end`: where the last one's bytes end.
+  // Handles transcript events; `end`: where the last one's bytes end. The
+  // transcript's start (`rest` 0) begins with the items from before its
+  // first entry; each entry is followed by those anchored to it (`handle`).
   replay(data, end) {
     this.replaying = true;
     try {
+      if (data.rest === 0) this.placeItems(this.itemsBy().byAnchor.get(""));
       data.events.forEach((ev, i) => {
         const at = data.at[i];
         this.handle(ev, (data.at[i + 1] ?? end) - at, at);
@@ -1541,6 +1692,7 @@ class Chat {
     this.rest = data.rest;
     this.dropAbove = Math.max(this.dropAbove, this.loadedBytes + CHUNK_BYTES);
     this.showEarlierBar();
+    if (this.rest === 0) this.placeItems(this.items);   // entries not found: at the end
   }
 
   // A live chat past `dropAbove`: drops its oldest entries down to
@@ -1607,11 +1759,22 @@ class Chat {
     catch (e) { this.note(`Could not stop: ${e.message}`, true); }
   }
 
-  async answer(card, requestId, allow) {
-    card.classList.add("answered");
-    $(".question", card).append(el("strong", "", allow ? "  Allowed." : "  Denied."));
+  // The answer is kept with the request (see "page-only items"), so the
+  // card comes back answered after a redraw.
+  async answer(card, ev, allow) {
+    if (card.classList.contains("answered")) return;
+    this.markAnswered(card, allow);
+    const req = ev.request;
+    const item = {
+      kind: "approval", request_id: ev.request_id, tool_use_id: req.tool_use_id ?? "",
+      allow, anchor: card.anchor ?? this.lastUuid,
+      request: clipValue({ tool_name: req.tool_name, display_name: req.display_name,
+                           description: req.description, input: req.input }),   // what approvalCard shows
+    };
+    this.placed.set(item, card);
+    this.keepItem(item);
     try {
-      await neel.claudeRespond(this.id, requestId, allow, allow ? "" : "The user declined this in Nimium.");
+      await neel.claudeRespond(this.id, ev.request_id, allow, allow ? "" : "The user declined this in Nimium.");
     } catch (e) {
       this.note(`Could not answer: ${e.message}`, true);
     }
@@ -1988,6 +2151,13 @@ class Chat {
       this.seen.add(ev.uuid);
       if (!this.replaying) this.recent = [...this.recent.slice(1 - RECENT_EVENTS), ev];
     }
+    // The newest entry, which a page-only item is anchored to: live
+    // messages and transcript records share uuids; a subagent's are in
+    // their own transcript, and Load earlier's are older.
+    if (ev.uuid && !this.target && !ev.parent_tool_use_id &&
+        (ev.type === "user" || ev.type === "assistant" || (this.replaying && ev.type === "system"))) {
+      this.lastUuid = ev.uuid;
+    }
     // Every transcript event and live message is an entry (Load earlier
     // starts from the first one); other live events (system, results) are
     // not in the transcript.
@@ -2009,6 +2179,7 @@ class Chat {
         default: return;  // rate_limit_event, ...
       }
     } finally {
+      if (this.replaying && ev.uuid) this.placeItems(this.itemsBy().byAnchor.get(ev.uuid));
       this.current = null;
       if (!this.replaying && !this.loading && this.shown && this.loadedBytes > this.dropAbove) this.dropOldest();
     }
@@ -2036,7 +2207,7 @@ class Chat {
   }
 
   onSystem(ev) {
-    if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, false);
+    if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, "none");
     else if (ev.subtype === "session_title_changed" && typeof ev.title === "string" && ev.title.trim()) {
       this.setTitle(ev.title.trim());
       saveChats();
@@ -2107,7 +2278,7 @@ class Chat {
   onAssistant(ev) {
     if (ev.error === "authentication_failed") {
       // Claude's own text says "Please run /login", which Nimium has no use for.
-      this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true, false);
+      this.note("Not signed in to Claude Code. Run “claude auth login” in a terminal, then send again.", true, "none");
       if (!this.replaying) {
         this.authFailed = true;
         claudeBanner.show("signedOut");
@@ -2115,7 +2286,7 @@ class Chat {
       return;
     }
     if (ev.error) {
-      this.note(`${textOf(ev.message?.content) || ev.error}`, true, false);
+      this.note(`${textOf(ev.message?.content) || ev.error}`, true, "none");
       return;
     }
     if (!ev.parent_tool_use_id) {
@@ -2142,6 +2313,7 @@ class Chat {
         card.append(el("span", "name", block.name), detailNode("span", "detail", block.input, "", place));
         this.tools.set(block.id, card);
         this.append(card);
+        if (this.replaying) this.placeItems(this.itemsBy().byTool.get(block.id));   // its approval
       }
     }
     schedulePathCheck();   // the server has noted this event's paths (see "paths in replies' text")
@@ -2170,7 +2342,7 @@ class Chat {
         else if (single) card.editPlace = patchPlace(ev.tool_use_result?.structuredPatch);
       } else if (block.type === "text" && block.text.startsWith("[Request interrupted")) {
         this.endStreaming();
-        this.note("Stopped.", false, false);
+        this.note("Stopped.", false, "none");
       }
     }
   }
@@ -2184,24 +2356,36 @@ class Chat {
     this.setStatus("waiting for approval");
     document.dispatchEvent(new CustomEvent("nimium:approval-waiting", { detail: { sessionId: this.id } }));
     if (!this.shown) return;   // drawn by `rebuild`, from claudeSessionState
+    const card = this.approvalCard(req);
+    card.anchor = this.lastUuid;   // where it goes back after a redraw, once answered
+    const actions = el("div", "actions");
+    const allow = el("button", "primary", "Allow");
+    const deny = el("button", "", "Deny");
+    allow.addEventListener("click", () => this.answer(card, ev, true));
+    deny.addEventListener("click", () => this.answer(card, ev, false));
+    actions.append(allow, deny);
+    card.append(actions);
+    this.append(card);
+    if (chats.get(activeId) === this) allow.focus();
+  }
+
+  // An approval card without its buttons: the question and what's asked.
+  approvalCard(req) {
     const card = el("div", "approval");
     const q = el("p", "question");
-    q.append("Claude wants to use ", el("strong", "", req.display_name || req.tool_name));
+    q.append("Claude wants to use ", el("strong", "", String(req.display_name || req.tool_name || "a tool")));
     if (toolDetail(req.input) || req.description) {
       q.append(": ", detailNode("code", "", req.input, req.description));
     }
     card.append(q);
     const body = req.input?.command ?? req.input?.content ?? req.input?.new_string;
-    if (typeof body === "string" && body.length) card.append(el("pre", "", body.slice(0, 4000)));
-    const actions = el("div", "actions");
-    const allow = el("button", "primary", "Allow");
-    const deny = el("button", "", "Deny");
-    allow.addEventListener("click", () => this.answer(card, ev.request_id, true));
-    deny.addEventListener("click", () => this.answer(card, ev.request_id, false));
-    actions.append(allow, deny);
-    card.append(actions);
-    this.append(card);
-    if (chats.get(activeId) === this) allow.focus();
+    if (typeof body === "string" && body.length) card.append(el("pre", "", body.slice(0, ITEM_TEXT_MAX)));
+    return card;
+  }
+
+  markAnswered(card, allow) {
+    card.classList.add("answered");
+    $(".question", card).append(el("strong", "", allow ? "  Allowed." : "  Denied."));
   }
 
   onResult(ev) {
