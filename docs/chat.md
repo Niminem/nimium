@@ -218,6 +218,24 @@ a line in CLAUDE.md's "Ruled out or left for later".
   trash is built there (open-ends.md). The server only deletes a chat it
   lists for the workspace, by its id; no path comes from the page.
 
+- **Forking a chat** (decided 2026-12-02): to try another direction from
+  a point in a chat and come back to the original later, like Cursor's
+  Fork Chat. **The conversation only, never the files**: the fork sees
+  the files as they are now, and the user tells the other chat what
+  changed when they go back (Claude reads files again before editing
+  them). Cursor keeps forking and restoring files apart too; a "throw
+  away this fork's file changes" (`--rewind-files`) is left for the diff
+  with Accept / Revert. **A fork icon on each of Claude's replies**,
+  icon-only and on hover like the copy button; the last reply's covers
+  forking from the end (no separate button on the tab). The fork opens
+  in a tab **right after the original's**, titled **"↳ <title>"** (also
+  its name in Claude Code's own lists, through `--name`), with the same
+  model, effort and mode. It's a session of its own (`--fork-session`,
+  `--resume-session-at`): **the original is never touched**, and going
+  back is switching tabs. Nothing runs until its first message. Forks
+  are expected to be short-lived: deleting one is the history list's
+  delete.
+
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
   anywhere along their bar, the same way as editor tabs (tabdrag.js; see
   "Moving tabs" in docs/editor.md, which has no fixed last tab here). The

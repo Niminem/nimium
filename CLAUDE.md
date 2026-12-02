@@ -19,7 +19,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | Path | What it is |
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
-| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state, info requests for `/context` and `/usage` data), the chats' environment, `claudeStatus` (installed, signed in) |
+| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state, info requests for `/context` and `/usage` data, a fork's first start), the chats' environment, `claudeStatus` (installed, signed in) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier); deleting a chat (`trashChat`: the transcript and what else Claude Code keeps of the session, to the Recycle Bin / Trash) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
@@ -32,7 +32,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
 | `src/web/editor.js` | File tree (drag and drop, rows dragged onto the chat as references, copy and paste of rows and files copied in the OS, Duplicate, Copy Path, Mod+Z undoes moves and copies, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
@@ -229,6 +229,9 @@ Each area's doc has the reasons.
 - Regex in find in files: not planned (editor.md).
 - Web images in the chat: shown as links, never requested (chat.md).
 - Fast mode; logging or alerts for unhandled CLI events (chat.md).
+- Restoring files when forking a chat: forks copy the conversation only;
+  undoing a fork's file changes waits for the diff with Accept / Revert
+  (chat.md).
 - The selected text or columns in a Mod+L reference: lines only (chat.md).
 - A vendored Markdown renderer: `markdown.js` is ours (markdown.md).
 - The Markdown source as the plain-text copy: it's the words as shown

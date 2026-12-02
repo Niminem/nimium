@@ -307,6 +307,37 @@ suite "history":
     check uuids == @["u2", "a1", "u1"]
     check answer.len == "answer ".len + big.len
 
+  test "transcript: a fork's view, through an entry on an abandoned branch too":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [
+      user("u1", "", "first"),
+      assistant("a1", "u1", %*[{"type": "text", "text": "answer one"}]),
+      user("old", "a1", "rewound"),
+      assistant("oldA", "old", %*[{"type": "text", "text": "rewound answer"}]),
+      user("u2", "a1", "second " & repeat("x", 300)),
+      assistant("a2", "u2", %*[{"type": "text", "text": "answer two"}]),
+      user("u3", "a2", "third"),
+      assistant("a3", "u3", %*[{"type": "text", "text": "answer three"}]),
+    ])
+    let path = findTranscript(projects, ws, idA)
+    proc uuidsOf(tr: JsonNode): seq[string] =
+      for e in tr["events"]: result.add e["uuid"].getStr
+    let tr = loadTranscript(path, through = "a2")
+    check uuidsOf(tr) == @["u1", "a1", "u2", "a2"]
+    check tr["rest"].getInt == 0
+    # `total` ends with a2's line, so its size is its own.
+    let a2Line = rec(assistant("a2", "u2", %*[{"type": "text", "text": "answer two"}])) & "\n"
+    check tr["total"].getInt == tr["at"][3].getInt + a2Line.len
+    check uuidsOf(loadTranscript(path, through = "oldA")) == @["u1", "a1", "old", "oldA"]
+    # By size: the newest part, then earlier from the first event as usual.
+    let part = loadTranscript(path, through = "a2", maxBytes = 100)   # a2's line is longer
+    check uuidsOf(part) == @["a2"]
+    check part["rest"].getInt > 0
+    check uuidsOf(loadTranscript(path, before = "a2", maxBytes = 0)) == @["u1", "a1", "u2"]
+    check uuidsOf(loadTranscript(path, before = "u2", through = "a3")) == @["u1", "a1"]   # before wins
+    expect HistoryError:
+      discard loadTranscript(path, through = "nope")
+
   test "transcript: a link to a missing record shows what's before it":
     writeTranscript(projects / encodeCwd(ws), idA, [
       user("u1", "", "first"),

@@ -41,6 +41,18 @@
 // `neel.deleteChat` moves what Claude Code keeps of it to the Recycle Bin /
 // Trash and forgets Nimium's state for it (history.nim's `trashChat`).
 //
+// Forks (decided 2026-12-02, docs/chat.md). Each main-chain reply text
+// carries its transcript entry's uuid (`data-uuid`; a streamed one gets it
+// when its `assistant` event arrives, through `streamed`) and an icon-only
+// fork button shown on hover. `forkChat` opens a tab right after the
+// chat's, titled "↳ <title>", with `fork` = {from, at} (kept in chats.json).
+// Until its first message nothing runs and the log is the parent's
+// transcript up to `at` (`chatTranscript`'s `through`; Load earlier reads
+// the parent too, `transcriptId`). The first message starts claude with
+// the fork's arguments (`startArgs`): `--fork-session` copies the parent's
+// conversation into the fork's own session, `--name` titles it in the
+// history list. The parent is never touched, nor are files on disk.
+//
 // Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
 // gives back what the transcript can't: whether a turn is open and the
 // approval requests still waiting, which are replayed as fresh events.
@@ -300,6 +312,17 @@ function icon(className, d) {
   path.setAttribute("d", d);
   svg.append(path);
   return svg;
+}
+
+// The fork button on a reply (see "forks"): icon-only, like the copy button,
+// so neither the find bar nor a copy picks it up.
+function forkButton() {
+  const b = el("button", "chat-fork");
+  b.type = "button";
+  b.title = "Fork from here: a new chat with the conversation up to this reply";
+  b.setAttribute("aria-label", "Fork from here");
+  b.append(icon("icon-fork", "M5 2.5v11M5 10.5C5 7 11 8 11 3.5M9 5.5l2-2 2 2"));
+  return b;
 }
 
 function copyButton() {
@@ -927,6 +950,7 @@ function saveChats() {
   // and its details are whole again after a reload or a restart.
   const list = [...chats.values()].map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
+    ...(c.fork ? { fork: c.fork } : {}),
     ...(c.effort ? { effort: c.effort } : {}), ...(c.mode ? { mode: c.mode } : {}),
     ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
     ...(c.toolNames.length ? { tools: c.toolNames } : {}),
@@ -936,9 +960,12 @@ function saveChats() {
 
 class Chat {
   constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
-                resumable = false, context = null, tools = null } = {}) {
+                resumable = false, context = null, tools = null, fork = null } = {}) {
     this.id = id;
     this.title = title;
+    // A fork (see "forks"): the chat it copies and the entry it stops at.
+    // Until its first message it shows that chat's transcript up to there.
+    this.fork = typeof fork?.from === "string" && typeof fork.at === "string" ? { from: fork.from, at: fork.at } : null;
     this.model = model;           // "" = Claude Code's default (see "model, effort and mode")
     this.effort = effort;         // "" = the settings' effort for the model
     this.mode = mode;             // "" = the settings' default mode, else Auto
@@ -946,6 +973,7 @@ class Chat {
     this.running = false;         // the claude process is up
     this.pending = 0;             // turns sent and not yet answered by a `result`
     this.openTextBlocks = 0;      // text blocks shown from the stream, not yet confirmed
+    this.streamed = [];           // their nodes (null while hidden), oldest first: tagged with the uuid
     this.streamingEl = null;
     this.tools = new Map();       // tool_use_id -> card element
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
@@ -1071,6 +1099,8 @@ class Chat {
     this.log.addEventListener("click", (e) => {
       const copy = e.target.closest?.(".chat-copy");
       if (copy) { copyCode(copy); return; }
+      const fork = e.target.closest?.(".chat-fork");
+      if (fork) { forkChat(this, fork.closest(".msg")?.dataset.uuid); return; }
       const link = e.target.closest?.("a.md-link");
       if (!link || link.hasAttribute("href")) return;
       e.preventDefault();
@@ -1182,7 +1212,7 @@ class Chat {
   }
 
   async newestInTranscript() {
-    if (!this.resumable) return "";
+    if (!this.resumable) return this.fork?.at ?? "";
     try { return (await neel.chatTranscript(this.id, "", 1)).events.at(-1)?.uuid ?? ""; }
     catch (_) { return ""; }
   }
@@ -1258,7 +1288,16 @@ class Chat {
     return choices.modelEfforts[entry?.resolvedModel ?? this.model] || choices.effortLevel || "";
   }
 
-  startArgs() { return [this.model, this.effort, this.currentMode()]; }
+  startArgs() {
+    const args = [this.model, this.effort, this.currentMode()];
+    // A fork is started as one until its own transcript exists (the server
+    // checks), so a first message that failed can simply be sent again.
+    if (this.fork) args.push(this.fork.from, this.fork.at, this.title);
+    return args;
+  }
+
+  // Whose transcript the log shows: a fork's parent until its first message.
+  transcriptId() { return this.fork && !this.resumable ? this.fork.from : this.id; }
 
   drawPickers() {
     const effort = this.currentEffort();
@@ -1404,12 +1443,21 @@ class Chat {
 
   // --- replies as Markdown -----------------------------------------------------
 
-  // A reply's text block; `final`: complete (not streaming).
-  replyNode(text, final) {
+  // A reply's text block; `final`: complete (not streaming); `uuid`: its
+  // transcript entry, where a fork from it stops (see "forks").
+  replyNode(text, final, uuid = "") {
     const node = el("div", final ? "msg assistant" : "msg assistant streaming");
     if (!final) node.setAttribute("aria-busy", "true");   // screen readers wait for the end
+    if (uuid) node.dataset.uuid = uuid;
     this.renderReply(node, text, final);
     return node;
+  }
+
+  // A streamed reply's entry arrived: it can be forked from once drawn whole.
+  markForkable(node, uuid) {
+    if (!node || !uuid || node.dataset.uuid) return;
+    node.dataset.uuid = uuid;
+    if (!node.classList.contains("streaming") && node.classList.contains("md-body")) node.append(forkButton());
   }
 
   // Draws `text` into `node`. While streaming, Mermaid blocks are plain code.
@@ -1446,6 +1494,7 @@ class Chat {
     }
     node.replaceChildren(frag);
     linkPaths(node, final);
+    if (final && node.dataset.uuid) node.append(forkButton());
   }
 
   // Draws the streaming block again, soon (see "replies as Markdown").
@@ -1530,7 +1579,7 @@ class Chat {
         this.refresh();
       }
       if (drawing) await this.withItems(() => {});   // the transcript places them
-      if (drawing && this.resumable && this.shown) await this.loadTranscript();
+      if (drawing && (this.resumable || this.fork) && this.shown) await this.loadTranscript();
       if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
                   "If it is still open there, continuing here makes both write to the same conversation.", true, "late");
@@ -1549,6 +1598,7 @@ class Chat {
         this.lateNotes = [];
         if (this.streamOpen) this.streamingEl = this.append(this.replyNode(this.streamText, false));
         this.openTextBlocks = this.streamOpen ? 1 : 0;
+        this.streamed = this.streamOpen ? [this.streamingEl] : [];
       }
       for (const line of state?.pending ?? []) {
         try { this.handle(JSON.parse(line)); } catch (_) { /* not JSON */ }
@@ -1599,8 +1649,10 @@ class Chat {
     const gen = this.gen;
     const loading = this.note("Loading earlier messages…", false, "none");
     let data;
+    const forkView = this.fork && !this.resumable;   // the parent, up to the fork point
     try {
-      data = await neel.chatTranscript(this.id, "", CHUNK_BYTES);
+      data = forkView ? await neel.chatTranscript(this.fork.from, "", CHUNK_BYTES, this.fork.at)
+                      : await neel.chatTranscript(this.id, "", CHUNK_BYTES);
     } catch (e) {
       loading.remove();
       if (gen === this.gen) this.note(`Could not load earlier messages: ${e.message}`, true, "none");
@@ -1612,14 +1664,22 @@ class Chat {
     // moved or deleted (or the workspace folder was renamed: Claude Code
     // files transcripts under the folder's path).
     if (data.missing && !this.running) {
-      this.note("This chat's transcript wasn't found in ~/.claude/projects: it was moved or deleted, " +
-                "or the workspace folder was renamed.", false, "none");
+      this.note(forkView
+        ? "The transcript of the chat this one forks wasn't found in ~/.claude/projects: it was moved or deleted, " +
+          "or the workspace folder was renamed."
+        : "This chat's transcript wasn't found in ~/.claude/projects: it was moved or deleted, " +
+          "or the workspace folder was renamed.", false, "none");
       return;
     }
     this.replay(data, data.total);
     this.rest = data.rest;
     this.showEarlierBar();
-    if (data.events.length && !this.running) this.note("Send a message to continue this conversation.", false, "none");
+    if (forkView) {
+      this.note("A fork of the conversation up to here. Send a message to go on from this point; " +
+                "the chat it came from stays as it is. Files on disk are shared, not forked.", false, "none");
+    } else if (data.events.length && !this.running) {
+      this.note("Send a message to continue this conversation.", false, "none");
+    }
   }
 
   // Handles transcript events; `end`: where the last one's bytes end. The
@@ -1674,7 +1734,7 @@ class Chat {
     for (const b of buttons) b.disabled = true;
     let data;
     try {
-      data = await neel.chatTranscript(this.id, first.uuid, all ? 0 : CHUNK_BYTES);
+      data = await neel.chatTranscript(this.transcriptId(), first.uuid, all ? 0 : CHUNK_BYTES);
     } catch (e) {
       if (gen === this.gen) window.nimiumEditor?.notice(`Could not load earlier messages: ${e.message}`, true);
       return;
@@ -2254,6 +2314,7 @@ class Chat {
       this.streamOpen = true;
       this.streamText = e.content_block.text || "";
       if (this.shown) this.streamingEl = this.append(this.replyNode(this.streamText, false));
+      this.streamed.push(this.streamingEl);
       this.openTextBlocks++;
       this.setStatus("writing…");
     } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && this.streamOpen) {
@@ -2304,9 +2365,14 @@ class Chat {
     for (const block of ev.message?.content ?? []) {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
-        if (this.openTextBlocks > 0 && !this.replaying) this.openTextBlocks--;
-        else if (block.text && this.shown) {
-          this.append(this.replyNode(block.text, true));
+        // A main-chain reply can be forked from (subagents' entries are in
+        // their own transcripts).
+        const uuid = ev.parent_tool_use_id ? "" : ev.uuid ?? "";
+        if (this.openTextBlocks > 0 && !this.replaying) {
+          this.openTextBlocks--;
+          this.markForkable(this.streamed.shift(), uuid);
+        } else if (block.text && this.shown) {
+          this.append(this.replyNode(block.text, true, uuid));
           if (!this.replaying) this.drawDiagrams();
         }
       } else if (block.type === "tool_use") {
@@ -2400,6 +2466,7 @@ class Chat {
     document.dispatchEvent(new CustomEvent("nimium:turn-ended", { detail: { sessionId: this.id } }));
     this.endStreaming();
     this.openTextBlocks = 0;
+    this.streamed = [];
     this.pending = Math.max(0, this.pending - 1);
     if (typeof ev.total_cost_usd === "number") this.cost = ev.total_cost_usd;
     if (typeof ev.duration_ms === "number") this.lastTurnMs = ev.duration_ms;
@@ -2736,6 +2803,28 @@ function newChat(opts) {
   saveChats();
   activate(chat.id);
   return chat;
+}
+
+// Forks (see "forks"): a new tab right after `parent`'s with the
+// conversation up to the reply `at`, same model, effort and mode. Nothing
+// starts until its first message.
+function forkChat(parent, at) {
+  if (!at) return;
+  const chat = new Chat({
+    title: `↳ ${parent.title.replace(/^↳ /, "")}`,
+    model: parent.model, effort: parent.effort, mode: parent.mode,
+    fork: { from: parent.transcriptId(), at },
+    context: parent.meter.max ? { model: parent.meter.model, max: parent.meter.max, compactAt: parent.meter.compactAt } : null,
+    tools: parent.toolNames,
+  });
+  parent.tab.after(chat.tab);
+  const order = [...chats.values()];
+  order.splice(order.indexOf(parent) + 1, 0, chat);
+  chats.clear();
+  for (const c of order) chats.set(c.id, c);
+  saveChats();
+  activate(chat.id);
+  chat.restore(false);
 }
 
 // Chat tabs are dragged along the bar (tabdrag.js, decided 2026-12-02); the

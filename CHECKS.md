@@ -361,6 +361,19 @@ Then in Chrome by hand:
     `claude` in the workspace): the confirmation warns that it was active
     in the terminal; after the delete, `claude --resume` there doesn't
     list it.
+- Forking a chat (a Haiku chat with three short turns, one with a tool
+  call): hovering a reply shows the fork icon at its bottom right (not
+  while it streams; a reply streamed live gets it once its block ends);
+  the find bar and a copy of the reply don't pick it up. A click opens
+  "↳ <title>" right after the chat's tab, with the same model, effort and
+  mode, showing the conversation up to that reply and a note; nothing
+  runs. Its own fork icons fork further. Reload and restart: the unsent
+  fork is still there, still showing the parent up to that reply. Send a
+  message: Claude knows the conversation only up to the fork point; the
+  original chat is unchanged (switch back, reload); the history list has
+  "↳ <title>"; `claude --resume` in a terminal lists it by that name.
+  After a reload the fork reads its own transcript; Load earlier works
+  in a long one, before and after its first message.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -383,7 +396,13 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
-Nothing.
+- Forking a chat (2026-12-02, by hand in Chrome with a three-turn Haiku
+  chat with a tool call: the fork icon, find not finding it, forking from
+  a reply, its first message, the original unchanged, reloads, the history
+  title, an unsent fork after a reload; `nimble testclaude` forks a real
+  session). Left: a reply forked while it streams, Load earlier in a long
+  fork, copying a reply with the icon, `claude --resume`'s list, a
+  restart.
 
 ### Last verified
 

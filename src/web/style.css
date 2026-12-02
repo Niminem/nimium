@@ -732,7 +732,7 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   overflow-wrap: break-word;
 }
 .msg.md-body > :first-child { margin-top: 0; }
-.msg.md-body > :last-child { margin-bottom: 0; }
+.msg.md-body > :last-child, .msg.md-body > :has(+ .chat-fork:last-child) { margin-bottom: 0; }
 .msg.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 0.4em; }
 .msg.md-body h1 { font-size: 1.3em; padding-bottom: 0.2em; }
 .msg.md-body h2 { font-size: 1.15em; padding-bottom: 0.2em; }
@@ -771,6 +771,26 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 .chat-copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
 .chat-copy .icon-done, .chat-copy.copied .icon-copy { display: none; }
 .chat-copy.copied .icon-done { display: block; }
+
+/* Fork from here (app.js "forks"): on a reply's bottom right corner, shown
+   on hover like the copy button. */
+.msg.assistant { position: relative; }
+.chat-fork {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  padding: 3px;
+  color: var(--muted);
+  background: var(--bg-raised);
+  border-radius: 4px;
+  opacity: 0;
+  user-select: none;
+}
+.msg.assistant:hover > .chat-fork, .chat-fork:focus-visible { opacity: 1; }
+.chat-fork:hover { color: var(--text); }
+@media (hover: none) { .chat-fork { opacity: 1; } }
+.chat-fork svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
 .note { font-size: 12px; color: var(--muted); text-align: center; }
 .note.error { color: var(--error); }

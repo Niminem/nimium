@@ -39,6 +39,15 @@
 ## `set_permission_mode` (checked on 2.1.330; bypass is refused without that
 ## flag). `claudeOptions` asks a short-lived claude what the pickers offer.
 ##
+## Forks (decided 2026-12-02). A fork's first start copies another
+## session's conversation, up to one of its transcript entries, into a new
+## session under the fork's own id: `--resume <parent> --fork-session
+## --session-id <id> --resume-session-at <entry>` (the last one is hidden
+## in `--help`; FINDINGS.md), with `--name` for its title. Claude Code
+## writes the fork's transcript only with its first message, so until then
+## the caller starts it this way again; after that it is a session like
+## any other (`resume`). Files on disk are never touched.
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
 ## from the transcript on disk: whether a turn is in progress and the
@@ -71,6 +80,9 @@ type
   SessionOptions* = object
     cwd*: string             ## working directory; "" = this process's cwd
     resume*: bool            ## true: `--resume <id>`, false: `--session-id <id>`
+    forkFrom*: string        ## a fork's first start: copy this session's conversation into `<id>`
+    forkAt*: string          ## ... up to and including this transcript entry ("" = all of it)
+    name*: string            ## `--name`: the session's title in Claude Code's lists ("" = none)
     model*: string           ## "" = claude's default
     effort*: string          ## "" = claude's default (the user's settings)
     permissionMode*: string  ## "" = claude's default
@@ -175,8 +187,17 @@ proc claudeCommand(opts: SessionOptions): tuple[exe: string; pre: seq[string]] =
 proc claudeArgs(id: string; opts: SessionOptions): seq[string] =
   result = @["-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages"]
-  result.add(if opts.resume: "--resume" else: "--session-id")
-  result.add id
+  if opts.forkFrom.len > 0:
+    # A fork (see the header): the parent's conversation in a new session
+    # under our own id; the parent's transcript is left as it is.
+    result.add ["--resume", opts.forkFrom, "--fork-session", "--session-id", id]
+    if opts.forkAt.len > 0:
+      result.add ["--resume-session-at", opts.forkAt]
+  else:
+    result.add(if opts.resume: "--resume" else: "--session-id")
+    result.add id
+  if opts.name.len > 0:
+    result.add ["--name", opts.name]
   if opts.approvals:
     result.add ["--permission-prompt-tool", "stdio"]
   if opts.model.len > 0:

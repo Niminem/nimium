@@ -29,8 +29,13 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
 - Continuing a chat that's still open in another Claude app (terminal,
   VS Code, desktop) makes both processes write to the same transcript. Nimium
   only shows a warning when the transcript changed in the last 10 minutes.
-  `--fork-session` would avoid this, but Nimium would then need to adopt the
-  new session id from the `init` event.
+  Opening it as a fork (`--fork-session`, with `--session-id` so Nimium
+  keeps choosing the id, as forks do) would avoid this, at the cost of a
+  second chat in the history list.
+- Forks: a fork not sent yet shows and copies its parent's transcript, so
+  deleting the parent (or moving its transcript) first leaves the fork
+  with a note and nothing to start from. The fork icon shows on hover and
+  keyboard focus only; there's no menu or shortcut for it.
 - The Markdown renderer leaves out footnotes and math formulas (shown as
   text), and follows lazy continuation lines and rare emphasis cases only
   roughly (see `markdown.js`). Raw HTML nests by a tag

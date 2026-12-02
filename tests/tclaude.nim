@@ -144,6 +144,32 @@ try:
   check "stopped quickly", epochTime() - t1 < 6, $(epochTime() - t1) & "s"
   check "exited", snapshot(id)[^1]{"subtype"}.getStr == "exited"
 
+  echo "fork from the first reply"
+  var pongUuid = ""
+  for ev in snapshot(id):
+    if ev{"type"}.getStr == "assistant" and ev{"uuid"}.getStr.len > 0 and
+        ev{"message", "content"}.getElems.anyIt(it{"type"}.getStr == "text" and
+                                                it{"text"}.getStr.strip == "pong"):
+      pongUuid = ev["uuid"].getStr
+      break
+  check "reply has a uuid", pongUuid.len > 0
+  let parentPath = findTranscript(defaultProjectsDir(), work, id)
+  let parentSize = getFileSize(parentPath)
+  let fork = newSessionId()
+  startSession(fork, SessionOptions(cwd: work, model: "haiku", forkFrom: id, forkAt: pongUuid,
+                                    name: "Fork test"), collect, 42)
+  sendUserMessage(fork, "List every word you have replied with so far in this conversation, " &
+                        "separated by spaces, nothing else.")
+  (res, at) = waitFor(fork, "fork result", isType("result"))
+  let said = res["result"].getStr.toLowerAscii
+  check "fork remembers up to the fork point", "pong" in said and "alive" notin said, said
+  check "fork keeps its id", res{"session_id"}.getStr == fork, res{"session_id"}.getStr
+  let forkPath = findTranscript(defaultProjectsDir(), work, fork)
+  check "fork has its own transcript", forkPath.len > 0 and forkPath != parentPath
+  check "fork is named", "\"customTitle\":\"Fork test\"" in readFile(forkPath)
+  check "parent untouched", getFileSize(parentPath) == parentSize
+  stopAll()
+
   echo "all passed"
 finally:
   cleanUp()

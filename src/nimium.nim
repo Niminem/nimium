@@ -465,17 +465,32 @@ proc saveFinish(id: string): FileStat {.expose.} =
 # --- chat ----------------------------------------------------------------------------
 
 proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
-                 mode = ""): string {.expose.} =
+                 mode = ""; forkFrom = ""; forkAt = ""; name = ""): string {.expose.} =
   ## Starts a chat session in the workspace and returns its id (a new one
   ## when `sessionId` is empty). Events arrive through `claudeEvents`.
   ## `model`, `effort`, `mode`: "" = the user's Claude Code settings.
+  ## A fork (decided 2026-12-02; see nimium/claude) gives `forkFrom`, the
+  ## chat it copies, `forkAt`, the parent's transcript entry it stops at,
+  ## and `name`, its title. It is started as a fork until its own
+  ## transcript exists (Claude Code writes it with the first message), then
+  ## resumed like any chat; `resume` is ignored.
   result = if sessionId.len > 0: sessionId else: newSessionId()
   let root = block:
     {.cast(gcsafe).}: workspace
-  startSession(result, SessionOptions(cwd: root, resume: resume, model: model,
-                                      effort: effort, permissionMode: mode,
-                                      allowBypass: true),
-               pushClaudeEvents, currentWindowId())
+  var opts = SessionOptions(cwd: root, resume: resume, model: model,
+                            effort: effort, permissionMode: mode, allowBypass: true)
+  if forkFrom.len > 0:
+    discard chatItemsName(forkFrom)   # refuses what isn't a session id
+    if forkAt.len > 0: discard chatItemsName(forkAt)
+    if sessionId.len == 0 or sessionId == forkFrom:
+      raise newException(ValueError, "a fork needs an id of its own")
+    if findTranscript(defaultProjectsDir(), root, result).len > 0:
+      opts.resume = true
+    else:
+      opts.forkFrom = forkFrom
+      opts.forkAt = forkAt
+      opts.name = name.strip
+  startSession(result, opts, pushClaudeEvents, currentWindowId())
 
 proc claudeSet(sessionId, requestId, kind, value: string) {.expose.} =
   ## Changes a running chat's `model`, `effort` or `mode` for its next turn;
@@ -577,16 +592,17 @@ proc deleteChat(sessionId: string): seq[string] {.expose.} =
   dropFromState("hidden-chats.json", sessionId, sameId)
   dropFromState("chats.json", sessionId, chatOf)
 
-proc chatTranscript(sessionId, before: string; maxBytes: int): JsonNode {.expose.} =
+proc chatTranscript(sessionId, before: string; maxBytes: int; through = ""): JsonNode {.expose.} =
   ## About `maxBytes` of a chat's transcript (0: all of it) as page events,
-  ## read back from its end or from the event `before` (see
-  ## `loadTranscript`), or no events and `"missing": true` when it has no
-  ## transcript (not written yet, or moved or deleted).
+  ## read back from its end, from the event `before` or from the event
+  ## `through`, included (a fork not sent yet shows its parent up to there;
+  ## see `loadTranscript`), or no events and `"missing": true` when it has
+  ## no transcript (not written yet, or moved or deleted).
   ## The files the events name outside the workspace become readable, as
   ## for live events.
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
   if path.len == 0: return %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
-  result = loadTranscript(path, before, maxBytes)
+  result = loadTranscript(path, before, maxBytes, through)
   for ev in result{"events"}.getElems: notePaths(ev)
 
 proc chatFile(path: string): NamedFile {.expose.} =

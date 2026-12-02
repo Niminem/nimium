@@ -487,14 +487,18 @@ proc linkOf(n: JsonNode): string =
   result = n{"parentUuid"}.getStr
   if result.len == 0: result = n{"logicalParentUuid"}.getStr
 
-proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): JsonNode =
+proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
+                     through = ""): JsonNode =
   ## `{"events": [...], "at": [...], "rest": n, "total": n}`: the records
   ## on the conversation's current branch as page events, oldest first, read
   ## back from the end of the transcript (or from the record `before`, left
-  ## out) until they span about `maxBytes` of it (`maxBytes <= 0`: all).
+  ## out, or from the record `through`, included: the branch a fork copies;
+  ## `before` wins when both are given) until they span about `maxBytes` of
+  ## it (`maxBytes <= 0`: all).
   ## `at` is each event's byte offset in the file, `rest` the bytes before
   ## the first event that may hold more of the branch (0: none), `total`
-  ## the file's size.
+  ## the file's size (with `through`: where that record ends, so the last
+  ## event's size is its own).
   ##
   ## The current branch is found by walking `parentUuid` back from the last
   ## main-chain message (and across compactions through
@@ -520,8 +524,10 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): J
   var want = ""                      # the next record on the branch
   var started = false                # the branch's newest record is found
   var endPos = total
+  var shownEnd = total
   var rest = 0'i64
-  var lookingFor = before
+  let inclusive = before.len == 0 and through.len > 0
+  var lookingFor = if inclusive: through else: before
   for (at, line) in linesBackward(f, total):
     if line.len < 2 or line[0] != '{' or "\"uuid\":\"" notin line: continue
     if lookingFor.len > 0:
@@ -531,11 +537,16 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): J
       except CatchableError: continue
       if n{"uuid"}.getStr != lookingFor: continue
       lookingFor = ""
-      want = linkOf(n)
       started = true
-      endPos = at
-      if want.len == 0: break       # the branch's first record: nothing before it
-      continue
+      if inclusive:                 # handled below as the branch's newest record
+        want = n{"uuid"}.getStr
+        endPos = min(at + line.len + 1, total)
+        shownEnd = endPos
+      else:
+        want = linkOf(n)
+        endPos = at
+        if want.len == 0: break     # the branch's first record: nothing before it
+        continue
     if line.startsWith("{\"type\":\"api-request") or
         line.startsWith("{\"type\":\"file-history"): continue
     var n: JsonNode
@@ -590,4 +601,4 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes): J
   for i in countdown(events.high, 0):
     evs.add events[i]
     ats.add %offsets[i]
-  %*{"events": evs, "at": ats, "rest": rest, "total": total}
+  %*{"events": evs, "at": ats, "rest": rest, "total": shownEnd}

@@ -27,6 +27,23 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - **`--resume <uuid>` in a new process restores the conversation.** It has to run
   from the same cwd. Transcripts are stored at
   `~/.claude/projects/<cwd with non-alphanumerics → '-'>/<uuid>.jsonl`.
+- **Forking (checked 2026-12-02 on 2.1.330, `-p` with Haiku).**
+  `--resume <old> --fork-session --session-id <new>` copies the conversation
+  into a new transcript `<new>.jsonl` under the id we chose (`--session-id`
+  with `--resume` is refused without `--fork-session`); the old transcript is
+  untouched. Hidden `--resume-session-at <uuid>` keeps only the chain up to
+  and including that entry (any chain entry, typically a turn's last
+  assistant entry), so with `--fork-session` it branches from an earlier
+  point. The copied records keep their `uuid` / `parentUuid` but get the new
+  `sessionId`. Same with stream-json input (`tclaude` forks), where the
+  fork's transcript is written only with its first message: a process
+  started and closed without one leaves nothing. `--name <title>` writes
+  `custom-title` and `agent-name` records into it (the history list's
+  title). Files on disk are not touched; hidden
+  `--rewind-files <user message uuid>` (with `--resume`, no prompt, exits)
+  restores Claude's edited files to that message from `file-history`.
+  `--resume-drops-turn <prompt uuid>` (with `--resume-session-at`) is a guard
+  that refuses a truncating resume that would drop more than that turn.
 - **`--permission-prompt-tool stdio`** sends approval requests in-band over
   stdin/stdout. No MCP server and no `initialize` handshake were needed.
 - **Strip the host's environment.** When Nimium runs inside another Claude host,
