@@ -187,9 +187,7 @@ Then in Chrome by hand:
   top edge: the gold line and row-resize cursor on hover, dragging up
   stopping at 70% of the chat pane, typing not shrinking it below the
   dragged height, each chat tab keeping its own while switching, a
-  double-click on the bar and Send going back to auto. With a Japanese or
-  Chinese input method: Enter that ends a composition doesn't send, and the
-  box grows as the composed text wraps.
+  double-click on the bar and Send going back to auto.
 - Copy into Google Docs and Gmail with Mod+C: select across a Markdown
   preview (headings, a nested list, task boxes, a quote, a code block, a
   table, a workspace image, a Mermaid diagram) and across a chat reply with
@@ -282,35 +280,15 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
-- Find in the chat by hand in Chrome (passed in the Claude desktop browser
-  pane on 2026-11-28 with a Haiku chat): Ctrl+F after clicking plain
-  message text, the tab name and the message box; Ctrl+F on the tree or
-  page background opens Chrome's own find bar (in the pane only checked as
-  "not caught").
-- Word wrap by hand in Chrome (passed in the Claude desktop browser pane on
-  2026-11-28): Alt+Z from the editor, the tree and the chat input, the Wrap
-  button, a reload keeps it.
-- Changes on disk in Chrome (passed in the Claude desktop browser pane on
-  2026-11-28), and that a really minimized window or background
-  tab sends no `diskStamps` calls (DevTools, Network, WS frames; passed with
-  `document.hidden` forced on in the pane).
-- Tab bars that overflow, by hand in Chrome with a real mouse (passed in
-  the Claude desktop browser pane on 2026-11-30): the full pass's item.
-- The chat's message box with a Japanese or Chinese input method (the last
-  pass didn't cover it): the full pass's item.
-- Copy command in the Claude banner in Chrome itself (the Clipboard API
-  path), and Check again turning a signed-out banner off after a real
-  `claude auth login`.
-- The preview tab: a file link on a real chat tool card landing in it (it
-  calls the same `openFile` as the links checked).
+Nothing.
 
 ### Last verified
 
-- 2026-12-01, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
-  the full pass but those under "Still to check", each feature in the
-  Claude desktop browser pane and then by hand in Chrome as it was built
-  (2026-11-26 to 2026-12-01). The whole pass in one sitting last ran on
-  2026-11-27, with Claude Code 2.1.325.
+- 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
+  the full pass, by hand in Chrome. Each feature was checked as it was
+  built (2026-11-26 to 2026-12-01), and the leftovers on 2026-12-02. The
+  whole pass in one sitting last ran on 2026-11-27, with Claude Code
+  2.1.325.
 
 ## macOS
 

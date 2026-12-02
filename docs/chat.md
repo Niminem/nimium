@@ -113,7 +113,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   then scrolls; no corner grip. A drag bar on its top edge makes it taller
   (up to 70% of the pane) for the message being written: each chat tab
   keeps the dragged height until Send, a double-click on the bar goes back
-  to auto, and it isn't saved across reloads.
+  to auto, and it isn't saved across reloads. Japanese and Chinese input
+  methods are not checked by hand (said 2026-12-02); the code still
+  doesn't send on the Enter that ends a composition.
 
 - **Claude Code missing or signed out** (decided 2026-11-28): checked
   without tokens (`claude --version`, `claude auth status`) after the page
