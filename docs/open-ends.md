@@ -34,7 +34,9 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   second chat in the history list.
 - Forks: a fork not sent yet shows and copies its parent's transcript, so
   deleting the parent (or moving its transcript) first leaves the fork
-  with a note and nothing to start from. The fork icon shows on hover and
+  with a note and nothing to start from. An unsent fork has no transcript
+  yet, so it isn't in the history list, and closing its tab discards it
+  (the user is fine with that, 2026-12-02). The fork icon shows on hover and
   keyboard focus only; there's no menu or shortcut for it.
 - The Markdown renderer leaves out footnotes and math formulas (shown as
   text), and follows lazy continuation lines and rare emphasis cases only
@@ -43,8 +45,11 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   inline tags across emphasis, `</div>` closing past a table) can come out
   differently from GitHub. Relative links and images don't
   resolve in files outside the workspace.
-- Chats are named after their first message: headless sessions make no
-  AI title. Later: name them with a short Haiku call after the first turn.
+- Chats are named after their first message (numbered when taken, see
+  "Chat names" in chat.md): headless sessions make no AI title. Later:
+  name them with a short Haiku call after the first turn. Two chats
+  started at the same moment could still get the same number (the check
+  and the name being stored aren't one step).
 - Deleting a chat from the history list leaves its prompts in Claude
   Code's shared `~/.claude/history.jsonl` (the terminal's up-arrow
   history, with the session id; FINDINGS.md). Hidden ids of chats deleted

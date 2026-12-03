@@ -24,8 +24,8 @@
 ##   file at the edit (`editPatch`);
 ## - `system` records with `subtype: "compact_boundary"` start a compacted
 ##   part; their `logicalParentUuid` links back to the part before it;
-## - titles come from `custom-title` (`customTitle`) and `ai-title`
-##   (`aiTitle`) records; `entrypoint` on user records names the client
+## - titles come from `custom-title` (`customTitle`, the last one wins) and
+##   `ai-title` (`aiTitle`) records; `entrypoint` on user records names the client
 ##   (`sdk-cli` is Nimium or another SDK host, `cli` a terminal).
 ##
 ## Long chats load by size, not by event count: records range from about
@@ -35,6 +35,11 @@
 ## `DefaultChunkBytes` of the transcript, so a chat opens at the same speed
 ## whatever its length. The page (app.js) passes its own chunk size (see
 ## docs/memory.md).
+##
+## Chat names (decided 2026-12-02): `freeTitle` gives a name no other chat
+## has, numbering it " (2)", " (3)", ... as copies in the tree are
+## (`keepBothName`), at most `MaxTitle` bytes so the list reads it back
+## unchanged. Storing it in Claude Code is claude.nim's ("Names").
 ##
 ## Deleting a chat (`trashChat`, decided 2026-12-02) moves what Claude Code
 ## keeps of the session to the Recycle Bin / Trash (`trashIn` in files.nim;
@@ -172,6 +177,31 @@ proc clip(s: string; n: int): string =
 
 proc shortTitle(s: string): string =
   clip(s.splitWhitespace.join(" "), MaxTitle)
+
+proc fitTitle(s: string): string =
+  ## `s` as a stored title: spaces collapsed and at most `MaxTitle` bytes
+  ## with its "…", so `shortTitle` gives it back unchanged.
+  result = s.splitWhitespace.join(" ")
+  if result.len > MaxTitle: result = clip(result, MaxTitle - "…".len)
+
+proc freeTitle*(title: string; taken: openArray[string]): string =
+  ## A chat name no other chat has (decided 2026-12-02): `title`, else the
+  ## first free `title (2)`, `title (3)`, ... as for copies in the tree
+  ## (`keepBothName`: a ` (k)` already there is replaced, so forking
+  ## "↳ Fix (2)" again gives "↳ Fix (3)"). `taken`: the other chats' names,
+  ## compared exactly. Long names are cut so the number stays visible.
+  ## "" for a name with nothing but spaces.
+  result = fitTitle(title)
+  if result.len == 0: return
+  let used = taken.toHashSet
+  if result notin used: return
+  for n in 2 .. 100_000:
+    var name = keepBothName(result, n, isDir = true)
+    if name.len > MaxTitle:
+      let suffix = " (" & $n & ")"
+      name = clip(name[0 ..< name.len - suffix.len], MaxTitle - suffix.len - "…".len) & suffix
+    if name notin used: return name
+  raise newException(HistoryError, "no free name for " & title)
 
 proc isUserLine(line: string): bool {.inline.} =
   "\"type\":\"user\"" in line and "\"isSidechain\":true" notin line and

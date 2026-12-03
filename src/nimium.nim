@@ -469,11 +469,13 @@ proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
   ## Starts a chat session in the workspace and returns its id (a new one
   ## when `sessionId` is empty). Events arrive through `claudeEvents`.
   ## `model`, `effort`, `mode`: "" = the user's Claude Code settings.
+  ## `name`: the chat's title, stored with `--name` when the session is new
+  ## (see "Names" in nimium/claude); a resumed one keeps what it has.
   ## A fork (decided 2026-12-02; see nimium/claude) gives `forkFrom`, the
-  ## chat it copies, `forkAt`, the parent's transcript entry it stops at,
-  ## and `name`, its title. It is started as a fork until its own
-  ## transcript exists (Claude Code writes it with the first message), then
-  ## resumed like any chat; `resume` is ignored.
+  ## chat it copies, and `forkAt`, the parent's transcript entry it stops
+  ## at. It is started as a fork until its own transcript exists (Claude
+  ## Code writes it with the first message), then resumed like any chat;
+  ## `resume` is ignored.
   result = if sessionId.len > 0: sessionId else: newSessionId()
   let root = block:
     {.cast(gcsafe).}: workspace
@@ -490,7 +492,32 @@ proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
       opts.forkFrom = forkFrom
       opts.forkAt = forkAt
       opts.name = name.strip
+  elif not resume:
+    opts.name = name.strip
   startSession(result, opts, pushClaudeEvents, currentWindowId())
+
+proc chatTitle(title, sessionId: string; openTitles: seq[string]): string {.expose.} =
+  ## `title`, or `title (2)`, ... when another chat of the workspace has it
+  ## (`freeTitle`, decided 2026-12-02): the open tabs' names (`openTitles`,
+  ## this chat's left out by the page) and every chat in the history list,
+  ## hidden ones too, but `sessionId` ("" for a chat not made yet).
+  var taken = openTitles
+  for s in listChats(defaultProjectsDir(), root()):
+    if s.id != sessionId: taken.add s.title
+  freeTitle(title, taken)
+
+proc claudeRename(sessionId, title: string) {.expose.} =
+  ## Stores a chat's new title in Claude Code (see "Names" in
+  ## nimium/claude): `rename_session` while its process runs, else a
+  ## short-lived claude when it has a transcript. A chat that hasn't started
+  ## has nothing to rename yet: its title goes with `--name` when it starts.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  let t = title.strip
+  if t.len == 0: raise newException(ValueError, "a chat needs a name")
+  if isRunning(sessionId):
+    renameSession(sessionId, t)
+  elif findTranscript(defaultProjectsDir(), root(), sessionId).len > 0:
+    renameStored(root(), sessionId, t)
 
 proc claudeSet(sessionId, requestId, kind, value: string) {.expose.} =
   ## Changes a running chat's `model`, `effort` or `mode` for its next turn;

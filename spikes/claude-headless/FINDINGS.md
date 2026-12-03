@@ -223,9 +223,23 @@ for the chat's model and mode pickers.
   with `--allow-dangerously-skip-permissions` (allowed, not on).
 - **Fast mode** is off in a headless session: `fast_mode_disabled_reason:
   "sdk_opt_in_required"`. Nimium doesn't offer it.
-- **Titles**: headless (`sdk-cli`) transcripts get no `ai-title` record,
-  and `system` `session_title_changed` (`title`) seems to be sent only in
-  a bridge environment.
+- **Titles**: headless (`sdk-cli`) transcripts get no `ai-title` record.
+  A running session can be renamed (2.1.330, 2026-12-02):
+  `{"type":"control_request","request_id":"<id>","request":{"subtype":
+  "rename_session","title":"<title>","source":"host"}}`. It answers
+  `control_response` `success` and sends `system` `session_title_changed`
+  (`title`); the transcript gets `custom-title` and `agent-name` records
+  (repeated as the session goes on; last wins), the same as `--name`. It
+  worked even sent before the first message. `source` is `"remote"` (the
+  default, a rename relayed from claude.ai) or `"host"` (the hosting app,
+  counted as the user's own rename); optional `session_id` makes it fail
+  if the process has moved to another session. A session with no process
+  is renamed by `claude -p --input-format stream-json --output-format
+  stream-json --verbose --resume <id> --name <title>` with stdin closed at
+  once: no message, no tokens, about 1.2 s; it prints
+  `session_title_changed`, appends the title records (plus `mode` and
+  `cost-state` records) and exits 0. Nimium uses all three (claude.nim,
+  "Names").
 
 ## Is claude usable? (2.1.325)
 

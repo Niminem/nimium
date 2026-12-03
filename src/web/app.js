@@ -45,13 +45,25 @@
 // carries its transcript entry's uuid (`data-uuid`; a streamed one gets it
 // when its `assistant` event arrives, through `streamed`) and an icon-only
 // fork button shown on hover. `forkChat` opens a tab right after the
-// chat's, titled "↳ <title>", with `fork` = {from, at} (kept in chats.json).
+// chat's, titled "↳ <title>" (numbered when taken, see "names"), with
+// `fork` = {from, at} (kept in chats.json).
 // Until its first message nothing runs and the log is the parent's
 // transcript up to `at` (`chatTranscript`'s `through`; Load earlier reads
 // the parent too, `transcriptId`). The first message starts claude with
 // the fork's arguments (`startArgs`): `--fork-session` copies the parent's
-// conversation into the fork's own session, `--name` titles it in the
-// history list. The parent is never touched, nor are files on disk.
+// conversation into the fork's own session. The parent is never touched,
+// nor are files on disk.
+//
+// Names (decided 2026-12-02, docs/chat.md). No two chats of the workspace
+// share a name: every name the page gives (a new chat's first message cut
+// short, a fork's "↳ <title>", one typed in the header) goes through
+// `freeTitle` (`neel.chatTitle`, history.nim's `freeTitle`), which numbers
+// it "(2)", "(3)", ... against the open tabs and the history list. Names
+// are stored in Claude Code too, so its lists and the history list show
+// them: a new session's start passes it (`--name`, `startArgs`), and
+// `Chat.rename` (`neel.claudeRename`) stores a later one. The header's
+// name is a button: a click puts a text box in its place, where Enter or
+// leaving it renames and Escape cancels.
 //
 // Page reloads. The sessions keep running in Nim; `neel.claudeSessionState`
 // gives back what the transcript can't: whether a turn is open and the
@@ -175,7 +187,8 @@
 // choice back). Every mode is offered, bypass too (every process starts
 // with `--allow-dangerously-skip-permissions`, which only allows it). A
 // mode Claude Code changes itself (leaving plan mode) arrives in `init` /
-// `status` events and is followed. The header shows the chat's title.
+// `status` events and is followed. The header shows the chat's title
+// (renamed there, see "names").
 //
 // Files and folders dropped on the chat from the OS or from the tree, and
 // Mod+L in the editor (`nimiumChat.addReferences`), add
@@ -958,6 +971,25 @@ function saveChats() {
   neel.saveChatList.send(list);
 }
 
+// A chat's name in its tab or header: a cut name keeps its " (2)" in view
+// (CSS `.name-num`), since the number is what tells the chats apart.
+function fillName(node, title) {
+  const m = / \(\d+\)$/.exec(title);
+  node.replaceChildren(el("span", "name-base", m ? title.slice(0, m.index) : title));
+  if (m) node.append(el("span", "name-num", m[0]));
+}
+
+// A name no other chat has (see "names"): `title`, or `title (2)`, ...
+// `chat`: the chat it is for (left out of the comparison), null for a new one.
+async function freeTitle(title, chat = null) {
+  const open = [...chats.values()].filter((c) => c !== chat).map((c) => c.title);
+  try {
+    return (await neel.chatTitle(title, chat?.id ?? "", open)) || title;
+  } catch {
+    return title;   // the server is gone: the name as it is
+  }
+}
+
 class Chat {
   constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
                 resumable = false, context = null, tools = null, fork = null } = {}) {
@@ -1028,6 +1060,8 @@ class Chat {
     this.cacheTimer = 0;          // the clock's next color change
     this.cacheTick = 0;           // its popover's countdown, while open
     this.cost = null;             // the conversation's API price (`total_cost_usd`)
+    this.nameInput = null;        // the header's text box while renaming (see "names")
+    this.renaming = null;         // the last `neel.claudeRename`, while it may still run
     this.lastTurnMs = 0;          // the last turn's `duration_ms`
     // The tools the last `init` listed (names only), saved by saveChats: a
     // process started again doesn't send `init` before its first turn.
@@ -1075,6 +1109,7 @@ class Chat {
     });
     this.drawMeter();
     this.nameEl = $(".chat-name", this.pane);
+    this.nameEl.addEventListener("click", () => this.editName());
     this.modelBtn = $(".pick-model", this.pane);
     this.modeBtn = $(".pick-mode", this.pane);
     this.cacheBtn = $(".cache-clock", this.pane);
@@ -1268,10 +1303,55 @@ class Chat {
   // The tab and the header; `hover`: the whole text when `title` is cut.
   setTitle(title, hover = title) {
     this.title = title;
-    this.titleEl.textContent = title;
-    this.nameEl.textContent = title;
+    fillName(this.titleEl, title);
+    fillName(this.nameEl, title);
     this.tab.title = hover;
-    this.nameEl.title = hover;
+    this.nameEl.title = `${hover}\nClick to rename`;
+  }
+
+  // Renaming in the header (see "names"): a text box in the name's place;
+  // Enter or leaving it renames, Escape cancels.
+  editName() {
+    if (this.nameInput) return;
+    const input = this.nameInput = el("input", "chat-name-edit");
+    input.value = this.title;
+    input.maxLength = 80;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "Chat name");
+    this.nameEl.hidden = true;
+    this.nameEl.after(input);
+    input.focus();
+    input.select();
+    const finish = (save) => {
+      if (this.nameInput !== input) return;
+      this.nameInput = null;
+      const text = input.value.replace(/\s+/g, " ").trim();
+      const refocus = document.activeElement === input;
+      input.remove();
+      this.nameEl.hidden = false;
+      if (refocus) this.nameEl.focus();
+      if (save && text && text !== this.title) this.rename(text);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+  }
+
+  // Gives the chat a name no other chat has and stores it in Claude Code.
+  async rename(text) {
+    const title = await freeTitle(text, this);
+    this.setTitle(title);
+    saveChats();
+    // A chat with no process gets a short-lived claude for this (about a
+    // second): its next start waits for it (`submit`).
+    const done = this.renaming = neel.claudeRename(this.id, title);
+    try {
+      await done;
+    } catch (e) {
+      window.nimiumEditor?.notice(`Renamed here, but Claude Code didn't store the name: ${e.message ?? e}`, true);
+    }
   }
 
   // --- model, effort and mode (see the header) ---------------------------------
@@ -1289,11 +1369,11 @@ class Chat {
   }
 
   startArgs() {
-    const args = [this.model, this.effort, this.currentMode()];
     // A fork is started as one until its own transcript exists (the server
     // checks), so a first message that failed can simply be sent again.
-    if (this.fork) args.push(this.fork.from, this.fork.at, this.title);
-    return args;
+    // The title is stored with `--name` when the session is new (see "names").
+    return [this.model, this.effort, this.currentMode(),
+            this.fork?.from ?? "", this.fork?.at ?? "", this.title];
   }
 
   // Whose transcript the log shows: a fork's parent until its first message.
@@ -1799,7 +1879,14 @@ class Chat {
     this.dragHeight = 0;
     this.fitInput();
     await this.ready;
-    if (this.title === "New chat") this.setTitle(text.length > 28 ? text.slice(0, 28) + "…" : text, text);
+    if (this.title === "New chat") {
+      // Named after its first message, numbered when taken (see "names").
+      const flat = text.replace(/\s+/g, " ");
+      const short = flat.length > 28 ? flat.slice(0, 28).trimEnd() + "…" : flat;
+      this.setTitle(short, text);
+      const free = await freeTitle(short, this);
+      if (this.title === short) this.setTitle(free, text);
+    }
     this.append(el("div", "msg user", text));
     this.cache.newTurn = true;   // its next call starts the turn (see "prompt cache")
     this.pending++;
@@ -1807,6 +1894,7 @@ class Chat {
     this.setStatus("starting…");
     try {
       if (!this.running) {
+        await this.renaming?.catch(() => {});   // a rename's short-lived claude (see rename)
         await neel.claudeStart(this.id, this.resumable, ...this.startArgs());
         this.running = true;
       }
@@ -2806,12 +2894,15 @@ function newChat(opts) {
 }
 
 // Forks (see "forks"): a new tab right after `parent`'s with the
-// conversation up to the reply `at`, same model, effort and mode. Nothing
-// starts until its first message.
-function forkChat(parent, at) {
+// conversation up to the reply `at`, same model, effort and mode, named
+// "↳ <title>" (numbered when taken, see "names"). Nothing starts until its
+// first message.
+async function forkChat(parent, at) {
   if (!at) return;
+  const title = await freeTitle(`↳ ${parent.title.replace(/^↳ /, "")}`);
+  if (!chats.has(parent.id)) return;   // closed meanwhile
   const chat = new Chat({
-    title: `↳ ${parent.title.replace(/^↳ /, "")}`,
+    title,
     model: parent.model, effort: parent.effort, mode: parent.mode,
     fork: { from: parent.transcriptId(), at },
     context: parent.meter.max ? { model: parent.meter.model, max: parent.meter.max, compactAt: parent.meter.compactAt } : null,

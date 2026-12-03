@@ -168,7 +168,25 @@ try:
   check "fork has its own transcript", forkPath.len > 0 and forkPath != parentPath
   check "fork is named", "\"customTitle\":\"Fork test\"" in readFile(forkPath)
   check "parent untouched", getFileSize(parentPath) == parentSize
+
+  echo "rename"
+  proc titled(t: string): proc(e: JsonNode): bool =
+    result = proc(e: JsonNode): bool =
+      e{"type"}.getStr == "system" and e{"subtype"}.getStr == "session_title_changed" and
+        e{"title"}.getStr == t
+  renameSession(fork, "Renamed live")
+  discard waitFor(fork, "title changed", titled("Renamed live"), at + 1, timeoutS = 20)
+  proc stored(t: string): bool =
+    for _ in 1 .. 50:   # written soon after the event
+      if listChats(defaultProjectsDir(), work).anyIt(it.id == fork and it.title == t): return true
+      sleep 100
+  check "running chat renamed", stored("Renamed live")
   stopAll()
+  let t2 = epochTime()
+  renameStored(work, fork, "Renamed idle")
+  check "idle chat renamed", stored("Renamed idle")
+  check "idle rename is quick", epochTime() - t2 < 10, $(epochTime() - t2) & "s"
+  check "idle rename starts nothing", sessionIds().len == 0
 
   echo "all passed"
 finally:

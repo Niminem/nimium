@@ -3,7 +3,8 @@
 ##
 ##   nim r tests/thistory.nim
 
-import std/[os, json, strutils, times, unittest, algorithm]
+import std/[os, json, strutils, times, unittest, algorithm, sequtils]
+from std/unicode import validateUtf8
 import ../src/nimium/history
 
 # A `\\?\` path on Windows: the long-folder test goes past MAX_PATH, as
@@ -353,6 +354,29 @@ suite "history":
   test "ids that are not session ids are refused":
     expect HistoryError:
       discard findTranscript(projects, ws, r"..\..\secrets")
+
+  test "names: free as they are, else the next free number":
+    check freeTitle("Fix the parser", ["Other"]) == "Fix the parser"
+    check freeTitle("  Fix   the\nparser ", []) == "Fix the parser"
+    check freeTitle("   ", []) == ""
+    check freeTitle("↳ Fix", ["↳ Fix"]) == "↳ Fix (2)"
+    check freeTitle("↳ Fix", ["↳ Fix", "↳ Fix (2)", "↳ Fix (4)"]) == "↳ Fix (3)"
+    # Forking a numbered fork again: its number is replaced, not added to.
+    check freeTitle("↳ Fix (2)", ["↳ Fix", "↳ Fix (2)"]) == "↳ Fix (3)"
+    check freeTitle("fix", ["Fix"]) == "fix"   # compared exactly
+    check freeTitle("Notes (draft)", ["Notes (draft)"]) == "Notes (draft) (2)"
+
+  test "names: long ones are cut so the number shows and the list keeps them":
+    let long = "é".repeat(60)   # 120 bytes
+    let first = freeTitle(long, [])
+    check first.len <= 80 and first.endsWith("…") and first.validateUtf8 == -1
+    let second = freeTitle(long, [first])
+    check second.len <= 80 and second.endsWith("… (2)") and second.validateUtf8 == -1
+    # The history list reads stored names back unchanged.
+    writeTranscript(projects / encodeCwd(ws), idA, [
+      user("n1", "", "hi"),
+      %*{"type": "custom-title", "customTitle": second, "sessionId": idA}])
+    check listChats(projects, ws).anyIt(it.title == second)
 
   # --- deleting (trashChat), with a fake trash: `base/bin` ---
 

@@ -228,13 +228,34 @@ a line in CLAUDE.md's "Ruled out or left for later".
   with Accept / Revert. **A fork icon on each of Claude's replies**,
   icon-only and on hover like the copy button; the last reply's covers
   forking from the end (no separate button on the tab). The fork opens
-  in a tab **right after the original's**, titled **"↳ <title>"** (also
-  its name in Claude Code's own lists, through `--name`), with the same
+  in a tab **right after the original's**, titled **"↳ <title>"**
+  (numbered when taken, see "Chat names"), with the same
   model, effort and mode. It's a session of its own (`--fork-session`,
   `--resume-session-at`): **the original is never touched**, and going
   back is switching tabs. Nothing runs until its first message. Forks
   are expected to be short-lived: deleting one is the history list's
   delete.
+
+- **Chat names** (decided 2026-12-02): **no two chats of a workspace
+  share a name**. Every name Nimium gives a chat (a new chat's first
+  message cut to 28 characters, a fork's "↳ <title>", one the user types)
+  that another chat already has gets the next free number, " (2)",
+  " (3)", ..., the same as Duplicate in the tree; a number already there
+  is replaced, so forking "↳ Fix (2)" again gives "↳ Fix (3)". It's
+  checked against the open tabs and the whole history list, hidden chats
+  included, compared exactly. A name cut short in its tab or the header
+  keeps its number in view ("↳ Reply with ex… (2)"). **Names are stored
+  in Claude Code**
+  (`custom-title`), so the tab, the history list and `claude --resume`
+  show the same name: `--name` when a session starts, `rename_session`
+  while it runs, and for a chat with no process a short-lived
+  `claude --resume <id> --name` (about a second, no tokens). **Renaming in
+  the header**: a click on the name turns it into a text box; Enter or
+  clicking away renames, Escape cancels; no Save button (like F2 in the
+  tree). A name the user types is numbered too when taken. Chats from
+  before this keep the names they have. A name made by Haiku after the
+  first turn would be one more source going through the same check (not
+  built).
 
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
   anywhere along their bar, the same way as editor tabs (tabdrag.js; see

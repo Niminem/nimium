@@ -380,6 +380,17 @@ Then in Chrome by hand:
   "↳ <title>"; `claude --resume` in a terminal lists it by that name.
   After a reload the fork reads its own transcript; Load earlier works
   in a long one, before and after its first message.
+- Chat names: two new chats whose first messages start with the same 28
+  characters are "<text>…" and "<text>… (2)". Forking the same reply
+  twice gives "↳ <title>" and "↳ <title> (2)"; forking "↳ <title> (2)"
+  gives the next free number, not "(2) (2)"; a hidden chat's name counts
+  too; a tab too narrow for its name still shows its number. Clicking the header's name gives a text box with the name
+  selected: Escape keeps the old name, Enter or clicking away renames the
+  tab, the header and (after reopening it) the history list; a name
+  another chat has gets a number. Rename a running chat, an idle one
+  (after a restart, before its next message) and an unsent fork or new
+  chat (named on its first message); each keeps its name after a reload
+  and in `claude --resume` in a terminal.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -409,6 +420,11 @@ model, effort and mode of a running chat (`set_model`,
   session). Left: a reply forked while it streams, Load earlier in a long
   fork, copying a reply with the icon, `claude --resume`'s list, a
   restart.
+- Chat names (2026-12-02, by hand in Chrome with Haiku chats: numbered
+  first-message names and forks, a fork of a fork, renaming in the header
+  with Escape / Enter / clicking away, a clash, a closed and reopened
+  chat, an unsent fork, a reload; `nimble testclaude` renames a running
+  and an idle session). Left: `claude --resume`'s list in a terminal.
 
 ### Last verified
 

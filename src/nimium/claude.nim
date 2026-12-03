@@ -48,6 +48,15 @@
 ## the caller starts it this way again; after that it is a session like
 ## any other (`resume`). Files on disk are never touched.
 ##
+## Names (decided 2026-12-02). A chat's title is stored in Claude Code
+## itself (`custom-title` records, which its own lists and Nimium's history
+## list read), one of three ways depending on the process: a new session
+## gets `--name` when it starts, a running one `rename_session` (as the
+## hosting app, `source: "host"`, which Claude Code counts as the user's
+## own rename; `renameSession`), and one with a transcript and no process
+## a short-lived `claude --resume <id> --name <title>` that gets no message
+## (`renameStored`; no tokens). Which titles are free is history.nim's.
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
 ## from the transcript on disk: whether a turn is in progress and the
@@ -228,11 +237,14 @@ proc childEnv*(keepHost = false): StringTableRef =
       result[k] = v
 
 proc runQuick(cmd: tuple[exe: string; pre: seq[string]]; args: seq[string];
-              env: StringTableRef; timeoutMs: int): tuple[output: string; code: int] =
-  ## Runs a short claude command to the end; code -1 when it had to be killed.
-  let p = startProcess(cmd.exe, args = cmd.pre & args, env = env,
-                       options = {poStdErrToStdOut})
+              env: StringTableRef; timeoutMs: int;
+              workingDir = ""): tuple[output: string; code: int] =
+  ## Runs a short claude command to the end, its stdin closed at once (`-p`
+  ## would wait for it); code -1 when it had to be killed.
+  let p = startProcess(cmd.exe, workingDir = workingDir, args = cmd.pre & args,
+                       env = env, options = {poStdErrToStdOut})
   defer: p.close()
+  try: p.inputStream.close() except CatchableError: discard
   let deadline = epochTime() + timeoutMs / 1000
   while true:
     let (chunk, eof) = readAvailable(p, 20)
@@ -610,6 +622,35 @@ proc changeSetting*(id, requestId, kind, value: string) {.gcsafe.} =
   let request = settingRequest(kind, value)
   post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
     "request_id": requestId, "request": request})))
+
+proc renameSession*(id, title: string) {.gcsafe.} =
+  ## Renames a running session (see "Names" in the header). Its answer, a
+  ## `control_response`, and `session_title_changed` arrive as events.
+  post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
+    "request_id": "nimium-name-" & $epochTime(),
+    "request": {"subtype": "rename_session", "title": title, "source": "host",
+                "session_id": id}})))
+
+proc renameStored*(cwd, id, title: string; claudePath = ""; keepHostEnv = false;
+                   timeoutMs = 20_000) {.gcsafe.} =
+  ## Renames a session that has a transcript in `cwd`'s project folder and
+  ## no process (see "Names" in the header): `claude --resume <id> --name
+  ## <title>` with no message adds the title records and exits (about 1.2 s
+  ## on Windows). Raises when claude doesn't confirm the new title.
+  let cmd = claudeCommand(SessionOptions(claudePath: claudePath))
+  let (output, code) = runQuick(cmd, @["-p", "--input-format", "stream-json",
+    "--output-format", "stream-json", "--verbose", "--resume", id, "--name", title],
+    childEnv(keepHostEnv), timeoutMs, cwd)
+  if code != 0 or "\"session_title_changed\"" notin output:
+    var why = ""
+    for line in output.splitLines:
+      if line.strip.len > 0 and not line.startsWith("{"):
+        why = line.strip
+        break
+    if why.len > 200: why = why[0 ..< 200] & "…"
+    raise newException(ClaudeSessionError, "Claude Code didn't rename the chat (" &
+      (if code == -1: "no answer" else: "exit " & $code) &
+      (if why.len > 0: ": " & why else: "") & ")")
 
 proc respondPermission*(id, requestId: string; allow: bool; message = "") {.gcsafe.} =
   ## Answers a `can_use_tool` request. Allow runs the tool with its original
