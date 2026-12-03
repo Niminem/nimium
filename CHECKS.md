@@ -444,11 +444,11 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
-- `@` mentions in the message box (2026-12-03, in the Claude desktop
-  browser pane only: a bare `@` with an open tab, `@edit`, duplicate
-  names, `@src/web/`, Down + Enter, Tab, a click on a row, Escape,
-  `me@exa`, no match). Left: all of it in Chrome, hover text, a mention
-  mid-message, a new file, a workspace over 20,000 files.
+- `@` mentions in the message box (2026-12-03, by hand in Chrome: a bare
+  `@` with an open tab, `@editor`, duplicate names and hover text,
+  `@src/web/`, Down + Enter, Tab, a click on a row, a mention
+  mid-message, Escape, `me@example.com`, no match, a new file). Left: a
+  workspace over 20,000 files.
 - Slash commands in the message box (2026-12-02, by hand in Chrome: `/`
   opening at once, `/co`, arrows, Tab, a click on a row, a fully typed
   `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no
