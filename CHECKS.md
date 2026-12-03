@@ -170,6 +170,19 @@ Then in Chrome by hand:
   few hundred lines) follows at the bottom; scrolled up mid-stream, the log
   stays where it was until the reply ends; scrolled back to the bottom, it
   follows again.
+- Thinking blocks (a Haiku chat on Max effort asked a puzzle to think
+  through and a file to write, so it thinks before and after the tool
+  call): "▸ Thinking…" pulses while it streams, closed; a click opens a
+  box that shows the newest text and follows it, with the log following
+  too; scrolled up in the box mid-stream, it stays put while text comes;
+  a new wheel gesture at the box's top or bottom scrolls the log; at its
+  end the line says "Thought for N s"; one block on each side of the tool
+  card. Switching to another chat and back mid-thinking draws the block
+  again, still streaming; after the turn, switching chats, a reload and
+  reopening from history draw every block closed with the same times.
+  The chat's find bar finds a word only in a closed block, opens it and
+  scrolls the box to it. An old chat (from before 2026-12-03) shows no
+  thinking lines. Clean console.
 - Paths in replies' code spans and plain text: a chat that writes
   `` `src/x.nim:3` ``, a bare `` `x.nim` `` (one file of that name),
   `src/y.nim:1` in prose and an absolute path outside the workspace it
@@ -437,7 +450,11 @@ the account's limits (`get_usage`) are undocumented control requests
 pickers: the model list (`list_models`, `get_settings`) and changing the
 model, effort and mode of a running chat (`set_model`,
 `apply_flag_settings`, `set_permission_mode`) are undocumented too
-(verified on 2.1.330, Windows 11, 2026-12-01).
+(verified on 2.1.330, Windows 11, 2026-12-01). Ask something to think
+about: the "Thinking…" line must fill with text, which needs the
+undocumented `thinking_display` field of the `set_max_thinking_tokens`
+control request (verified on 2.1.330, Windows 11, 2026-12-03); if Claude
+Code drops it, chats still work, with no thinking lines.
 
 ## Windows
 

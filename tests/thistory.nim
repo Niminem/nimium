@@ -150,6 +150,31 @@ suite "history":
     check tr["rest"].getInt == 0
     check tr["at"].len == 7
 
+  test "transcript: thinking summaries are kept, cut, with their duration":
+    let dir = projects / encodeCwd(ws)
+    var withTime = assistant("a1", "u1", %*[{"type": "thinking", "thinking": "Adding them up.",
+                                              "signature": "sig-secret"}])
+    withTime["thinkingDurationMs"] = %1234
+    writeTranscript(dir, idA, [
+      user("u1", "", "think"),
+      withTime,
+      assistant("a2", "a1", %*[{"type": "thinking", "thinking": repeat("é", 30_000),
+                                 "signature": "x"}]),
+      assistant("a3", "a2", %*[{"type": "thinking", "thinking": " \n", "signature": "x"}]),
+      assistant("a4", "a3", %*[{"type": "text", "text": "done"}]),
+    ])
+    let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
+    check evs.len == 4   # the blank one is skipped
+    check evs[1]["message"]["content"][0] == %*{"type": "thinking", "thinking": "Adding them up."}
+    check evs[1]["thinking_duration_ms"].getInt == 1234
+    check "sig-secret" notin $evs[1]
+    let long = evs[2]["message"]["content"][0]["thinking"].getStr
+    check long.len < 20_010
+    check long.endsWith("…")
+    check validateUtf8(long) == -1
+    check not evs[2].hasKey("thinking_duration_ms")
+    check evs[3]["message"]["content"][0]["text"].getStr == "done"
+
   test "transcript: an edit's structuredPatch is passed on, trimmed":
     let dir = projects / encodeCwd(ws)
     let patch = %*[

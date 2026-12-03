@@ -76,7 +76,33 @@ The order of one turn:
    `thinking_delta` / `signature_delta`, `content_block_stop`, `message_delta`,
    `message_stop`). Render the text from the `text_delta`s.
 4. `assistant`: one event **per finished content block**: `text`, `thinking`
-   (text empty, only a signature) or `tool_use` (`id`, `name`, `input`).
+   (text empty, only a signature, unless thinking text is on: below) or
+   `tool_use` (`id`, `name`, `input`).
+
+   **Thinking text** (checked 2026-12-03 on 2.1.330, `-p` with Haiku and
+   `--thinking enabled`). By default the session's thinking display is
+   `updates`: `stream_event`s carry `"thinking_display":"updates"`, the
+   `thinking_delta`s are empty and the finished block has no text (every
+   Nimium transcript so far). The hidden flag
+   **`--thinking-display summarized`** turns it on: `thinking_delta`s
+   carry the API's thinking summary a few words at a time (the events say
+   `"thinking_display":"summarized"`), `system`/`thinking_tokens` events
+   come between them, then one `signature_delta`, and the `assistant`
+   event's `thinking` block has the whole summary. The summary is much
+   shorter than the thinking (about 43 of 239 estimated tokens); output
+   tokens were about the same with and without it. `omitted` is the other
+   accepted value (`highlights` exists but is refused in `-p`). The
+   `set_max_thinking_tokens` control request also takes
+   `thinking_display` (`"summarized"`, `"omitted"`, or null to clear);
+   `max_thinking_tokens` may be left out, which leaves the budget as it
+   is. Written to stdin before the first user message, with no flag, it
+   is answered `success` and applies to that first turn (checked
+   2026-12-03, 2.1.330, Haiku). It is not applied when the
+   `showThinkingSummaries` setting or the flag set the display. **Nimium
+   uses the control request, not the flag** (claude.nim "Thinking"):
+   claude refuses to start with an option it doesn't know (`error:
+   unknown option '--…'`), while an unknown control request only gets an
+   error answer.
 5. Tool approval (when needed): `control_request` with `subtype: "can_use_tool"`:
    ```json
    {"type":"control_request","request_id":"<uuid>","request":{

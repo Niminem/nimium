@@ -17,8 +17,22 @@
 // most every STREAM_RENDER_MS, and once more at its end); Mermaid diagrams
 // are drawn by the chat's DiagramSet (diagrams.js) once the block is
 // complete. Web images are never loaded, file links open in the editor,
-// code blocks get a copy button. User messages, tool cards and notes stay
-// plain text.
+// code blocks get a copy button. User messages, tool cards, thinking and
+// notes stay plain text.
+//
+// Thinking (decided 2026-12-03, docs/chat.md "Thinking blocks"). claude.nim
+// asks every session for thinking summaries (a control request), so thinking
+// blocks stream the API's summary of the thinking (`thinking_delta`s). Each
+// block is a <details class="thinking">, closed unless the reader opens it:
+// its summary says "Thinking…" while it streams, then "Thought for N s"
+// (Claude Code's `thinking_duration_ms` when its `assistant` event has it).
+// The text is added to one text node as it comes (`addThinking`), in a box
+// of capped height (style.css) that follows it while at its bottom, like
+// the log does a reply; the wheel goes on to the log at the box's ends. A
+// block with no text leaves nothing. The streaming block lives in
+// `thinking` like `streamText` (a hidden chat keeps it; a redraw draws it
+// again), and finished ones come back from the transcript (history.nim
+// keeps their text), drawn closed. A subagent's thinking isn't shown.
 //
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
@@ -1049,6 +1063,12 @@ class Chat {
     this.openTextBlocks = 0;      // text blocks shown from the stream, not yet confirmed
     this.streamed = [];           // their nodes (null while hidden), oldest first: tagged with the uuid
     this.streamingEl = null;
+    // Thinking blocks (see "thinking"): the one streaming ({text, start}),
+    // drawn or not, its node, and those shown from the stream not yet
+    // confirmed by their `assistant` event (nodes, null while hidden).
+    this.thinking = null;
+    this.thinkingEl = null;
+    this.thoughts = [];
     this.tools = new Map();       // tool_use_id -> card element
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
     this.seen = new Set();        // uuids of user/assistant events already shown
@@ -1739,6 +1759,8 @@ class Chat {
         if (this.rest === 0) this.placeItems(this.items);
         for (const node of this.lateNotes) this.append(node);
         this.lateNotes = [];
+        if (this.thinking) this.thinkingEl = this.append(this.thinkingNode(this.thinking.text, -1));
+        this.thoughts = this.thinking ? [this.thinkingEl] : [];
         if (this.streamOpen) this.streamingEl = this.append(this.replyNode(this.streamText, false));
         this.openTextBlocks = this.streamOpen ? 1 : 0;
         this.streamed = this.streamOpen ? [this.streamingEl] : [];
@@ -1794,6 +1816,7 @@ class Chat {
     this.seen.clear();
     this.tools.clear();
     this.streamingEl = null;
+    this.thinkingEl = null;
     this.entries = [];
     this.loadedBytes = 0;
     this.dropAbove = 2 * CHUNK_BYTES;
@@ -2474,7 +2497,17 @@ class Chat {
       this.setContext(e.message?.usage, e.message?.model);
       this.noteCache(e.message?.usage, e.message?.id, Chat.eventTime(ev));
     }
-    if (e.type === "content_block_start" && e.content_block?.type === "text") {
+    if (e.type === "content_block_start" && e.content_block?.type === "thinking") {
+      this.endStreaming();
+      this.thinking = { text: e.content_block.thinking || "", start: performance.now() };
+      if (this.shown) this.thinkingEl = this.append(this.thinkingNode(this.thinking.text, -1));
+      this.thoughts.push(this.thinkingEl);
+      this.setStatus("thinking…");
+    } else if (e.type === "content_block_delta" && e.delta?.type === "thinking_delta" && this.thinking) {
+      const more = typeof e.delta.thinking === "string" ? e.delta.thinking : "";
+      this.thinking.text += more;
+      if (this.thinkingEl && more) this.addThinking(this.thinkingEl, more);
+    } else if (e.type === "content_block_start" && e.content_block?.type === "text") {
       this.endStreaming();
       this.streamOpen = true;
       this.streamText = e.content_block.text || "";
@@ -2490,8 +2523,10 @@ class Chat {
     }
   }
 
-  // The streaming block is complete (or cut off): its last drawing, with diagrams.
+  // The streaming block is complete (or cut off): its last drawing, with
+  // diagrams. A thinking block streaming ends too.
   endStreaming() {
+    this.endThinking();
     clearTimeout(this.renderTimer);
     this.renderTimer = 0;
     const node = this.streamingEl;
@@ -2507,6 +2542,69 @@ class Chat {
     this.streamText = "";
     this.streamingEl = null;
     if (node) this.drawDiagrams();
+  }
+
+  // --- thinking (see the header) ------------------------------------------------
+
+  // A thinking block: a closed <details> whose summary says "Thinking…"
+  // while it streams (`ms` < 0), then how long it took ("Thought" when not
+  // known); open, its text is a box of capped height that scrolls by itself.
+  thinkingNode(text, ms) {
+    const node = el("details", "thinking");
+    const summary = el("summary", "thinking-label");
+    const body = el("div", "thinking-body");
+    body.append(document.createTextNode(text));
+    node.append(summary, body);
+    this.setThought(node, ms);
+    // Opened by a click (not by the find bar, which scrolls to its match
+    // itself): a streaming block shows its newest text and follows it, and
+    // the log scrolls so the opened box is in view.
+    summary.addEventListener("click", () => { node.byUser = true; });
+    node.addEventListener("toggle", () => {
+      if (!node.byUser) return;
+      node.byUser = false;
+      if (!node.open || !node.isConnected) return;
+      if (node.classList.contains("streaming")) body.scrollTop = body.scrollHeight;
+      const lr = this.log.getBoundingClientRect(), nr = node.getBoundingClientRect();
+      const over = nr.bottom - lr.bottom;
+      if (over > 0) this.log.scrollTop += Math.min(over, nr.top - lr.top);
+    });
+    return node;
+  }
+
+  // The summary line: streaming (`ms` < 0), done in `ms`, or done (0: not known).
+  setThought(node, ms) {
+    node.classList.toggle("streaming", ms < 0);
+    if (ms < 0) node.setAttribute("aria-busy", "true");
+    else node.removeAttribute("aria-busy");
+    node.firstChild.textContent = ms < 0 ? "Thinking…" : ms > 0 ? `Thought for ${secondsText(ms)}` : "Thought";
+  }
+
+  // More streamed thinking. The box follows it while open and at its
+  // bottom, and the log while at its own bottom, as replies do; scrolled
+  // up, both stay where the reader put them.
+  addThinking(node, more) {
+    const body = node.lastChild, log = this.log;
+    const logBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const boxBottom = node.open && body.scrollHeight - body.scrollTop - body.clientHeight < 24;
+    body.firstChild.appendData(more);
+    if (boxBottom) body.scrollTop = body.scrollHeight;
+    if (logBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  // The streaming thinking block is complete (or cut off). One that stayed
+  // empty (no summary came) leaves nothing behind.
+  endThinking() {
+    const t = this.thinking, node = this.thinkingEl;
+    this.thinking = null;
+    this.thinkingEl = null;
+    if (!t || !node) return;
+    if (!t.text.trim()) {
+      node.remove();
+      return;
+    }
+    // Claude Code's own measure when its `assistant` event came, else the page's.
+    this.setThought(node, node.thoughtMs || Math.max(1, performance.now() - t.start));
   }
 
   onAssistant(ev) {
@@ -2539,6 +2637,23 @@ class Chat {
         } else if (block.text && this.shown) {
           this.append(this.replyNode(block.text, true, uuid));
           if (!this.replaying) this.drawDiagrams();
+        }
+      } else if (block.type === "thinking") {
+        // Shown from the stream already: its time becomes the one Claude
+        // Code measured. Else (a redraw, the transcript) drawn closed when
+        // it has text. A subagent's thinking isn't shown.
+        if (ev.parent_tool_use_id) continue;
+        const ms = Number.isSafeInteger(ev.thinking_duration_ms) && ev.thinking_duration_ms > 0 ? ev.thinking_duration_ms : 0;
+        if (this.thoughts.length > 0 && !this.replaying) {
+          // The event comes before the block's `content_block_stop`, so a
+          // node still streaming keeps the time for `endThinking`.
+          const node = this.thoughts.shift();
+          if (ms && node?.isConnected) {
+            node.thoughtMs = ms;
+            if (!node.classList.contains("streaming")) this.setThought(node, ms);
+          }
+        } else if (typeof block.thinking === "string" && block.thinking.trim() && this.shown) {
+          this.append(this.thinkingNode(block.thinking, ms));
         }
       } else if (block.type === "tool_use") {
         if (!this.replaying) this.setStatus(`running ${block.name}…`);
@@ -2632,6 +2747,7 @@ class Chat {
     this.endStreaming();
     this.openTextBlocks = 0;
     this.streamed = [];
+    this.thoughts = [];
     this.pending = Math.max(0, this.pending - 1);
     if (typeof ev.total_cost_usd === "number") this.cost = ev.total_cost_usd;
     if (typeof ev.duration_ms === "number") this.lastTurnMs = ev.duration_ms;

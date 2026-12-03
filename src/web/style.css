@@ -811,6 +811,36 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 .note { font-size: 12px; color: var(--muted); text-align: center; }
 .note.error { color: var(--error); }
 
+/* Thinking blocks (app.js, "thinking"): a closed line with an arrow,
+   "Thinking…" pulsing while it streams; open, a box of capped height that
+   scrolls by itself. Scroll chaining is left on, so the wheel goes on to
+   the log at the box's top and bottom (decided 2026-12-03). */
+.thinking { font-size: 12px; color: var(--muted); }
+.thinking-label {
+  cursor: pointer;
+  list-style: none;
+  width: fit-content;
+  user-select: none;
+}
+.thinking-label::-webkit-details-marker { display: none; }
+.thinking-label::before { content: "▸ "; }
+.thinking[open] > .thinking-label::before { content: "▾ "; }
+.thinking-label:hover, .thinking-label:focus-visible { color: var(--text); outline: none; }
+.thinking.streaming > .thinking-label { animation: thinking-pulse 1.6s ease-in-out infinite; }
+@keyframes thinking-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .thinking.streaming > .thinking-label { animation: none; } }
+.thinking-body {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--border);
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.thinking-body:empty { display: none; }
+
 /* Long chats: Load earlier / Load all at the top of the log (app.js). */
 .chat-earlier { display: flex; justify-content: center; gap: 8px; }
 .chat-earlier button {

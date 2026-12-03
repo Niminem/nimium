@@ -40,6 +40,22 @@
 ## flag). `claudeOptions` asks a short-lived claude what the pickers offer,
 ## and the slash commands for the message box's `/` list.
 ##
+## Thinking (decided 2026-12-03, docs/chat.md "Thinking blocks"). The first
+## line every process gets is `ThinkingDisplayLine`, a `set_max_thinking_tokens`
+## control request with only `thinking_display: "summarized"` (checked on
+## 2.1.330: it applies to the first turn, and leaves the thinking budget
+## alone): thinking blocks then stream the API's summary of the model's
+## thinking, which the chat shows in a folded box. Without it Claude Code's
+## default (`updates`) sends them empty. The hidden flag
+## `--thinking-display summarized` does the same, but claude refuses to
+## start with a flag it doesn't know, so a Claude Code without it would
+## break every chat; a control request it doesn't know only gets an error
+## `control_response` (the page ignores answers it didn't ask for) and the
+## chat goes on without thinking text. A user's `showThinkingSummaries`
+## setting wins over the request. It changes what reaches the page, not
+## how much the model thinks (that's the effort). FINDINGS.md has the
+## events.
+##
 ## Forks (decided 2026-12-02). A fork's first start copies another
 ## session's conversation, up to one of its transcript entries, into a new
 ## session under the fork's own id: `--resume <parent> --fork-session
@@ -147,6 +163,9 @@ const
   MaxBatchLines = 256    ## flush a batch at this many lines even mid-burst
   MaxBatchMs = 30        ## ... or when it has been collecting this long
   CloseGraceMs = 5_000   ## after closing stdin, kill if still running
+  ThinkingDisplayLine* = """{"type":"control_request","request_id":"nimium-thinking",""" &
+    """"request":{"subtype":"set_max_thinking_tokens","thinking_display":"summarized"}}"""
+    ## Sent first to every process: thinking summaries (see "Thinking" in the header).
 
 var
   registryLock: Lock
@@ -432,6 +451,12 @@ proc runSession(s: ptr Session) {.thread.} =
   var pendingInputs = initTable[string, JsonNode]()  # can_use_tool id -> input
   var batch: seq[string]
   var lastFlush = epochTime()
+  # Thinking summaries (see "Thinking" in the header), before any message.
+  try:
+    input.write(ThinkingDisplayLine & "\n")
+    input.flush()
+  except CatchableError as e:
+    batch.add nimiumEvent("error", {"message": %("stdin: " & e.msg)})
 
   proc writeLine(line: string) =
     if not stdinOpen: return

@@ -18,8 +18,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
 - **Chat replies as Markdown** (decided 2026-11-30): Claude's text replies
   in the chat go through `markdown.js`, like the preview (raw HTML through
   the same allowlist, emoji, code colored by fence language); user messages, tool cards, tool
-  output, thinking and notes stay plain text (tool cards, tool output and
-  thinking to be discussed later; to do as well: a subagent's output (the
+  output, thinking and notes stay plain text (tool cards and tool output
+  to be discussed later, thinking under Thinking blocks below; to do as well: a subagent's output (the
   Task tool) is skipped entirely, only its card shows; approval cards show
   the command or new text raw, with no colors or diff). **Live while
   streaming**: the reply is drawn again
@@ -70,6 +70,26 @@ a line in CLAUDE.md's "Ruled out or left for later".
   message picks it up; it shows on hover. Measured 2026-11-30 (Windows
   11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
   stay; no tail-only rendering.
+
+- **Thinking blocks** (decided 2026-12-03): each thinking block shows in
+  the log as a `<details>`, **closed by default**, its summary a live
+  "Thinking…" line with an arrow (clicking it opens the block), then
+  "Thought for N s". Open, the text sits in its own box of capped height
+  that scrolls by itself: it follows new thinking while at its bottom,
+  the reader can scroll up in it while it streams, and the main log keeps
+  its own scroll. At the box's top or bottom **the wheel goes on
+  scrolling the main log** (the browser's normal scroll chaining, no
+  `overscroll-behavior: contain`; Chrome keeps one wheel gesture in the
+  box it started in, so the next one moves the log). A turn can think
+  again between tool calls, so one box per block. **Redrawn from the
+  transcript too** (the user chose this on 2026-12-03 over live chats
+  only, once it turned out a tab switch or a reload redraws the log from
+  the transcript and would drop them): `history.nim` passes thinking with
+  text, cut to 20,000 characters; chats from before have empty thinking
+  and show none. The text is the API's thinking summary, not the raw
+  reasoning (much shorter); every `claude` process asks for it with a
+  control request (claude.nim "Thinking", FINDINGS.md); without it the
+  thinking is empty. No extra cost: the model thinks the same either way.
 
 - **Context and usage** (decided 2026-11-30): a context meter left of
   Send (where the session's cost used to be) shows how full the chat's

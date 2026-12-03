@@ -71,6 +71,7 @@ type
 const
   MaxEncodedLen = 200     ## Claude Code cuts longer encoded folder names (plus a hash)
   MaxToolOutput = 2000    ## characters of a tool result sent to the page
+  MaxThinking = 20_000    ## characters of a thinking summary sent to the page
   MaxTitle = 80
   DefaultChunkBytes* = 3_000_000   ## transcript bytes per load (see loadTranscript)
 
@@ -403,9 +404,16 @@ proc editPatch(patch: JsonNode): JsonNode =
 proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
-  ## (thinking, tool-result payloads beyond `MaxToolOutput`, most of the
-  ## usage, ...). Assistant events keep their input token counts and model,
-  ## and for the cache clock their cache lifetimes, message id and timestamp.
+  ## (thinking signatures, tool-result payloads beyond `MaxToolOutput`, most
+  ## of the usage, ...). Assistant events keep their input token counts and
+  ## model, and for the cache clock their cache lifetimes, message id and
+  ## timestamp.
+  ##
+  ## Thinking (decided 2026-12-03, docs/chat.md "Thinking blocks"): a
+  ## thinking block with text (a summary: claude.nim asks every session for
+  ## them, "Thinking" in its header) is kept, cut to `MaxThinking`, with the
+  ## record's `thinkingDurationMs` as the live event's `thinking_duration_ms`.
+  ## Empty ones (sessions from before, or started elsewhere) are skipped.
   let kind = n{"type"}.getStr
   let uuid = n{"uuid"}.getStr
   case kind
@@ -415,11 +423,16 @@ proc pageEvent(n: JsonNode): JsonNode =
       let t = b{"type"}.getStr
       if t == "text" and b{"text"}.getStr.len > 0:
         blocks.add %*{"type": "text", "text": b{"text"}.getStr}
+      elif t == "thinking" and b{"thinking"}.getStr.strip.len > 0:
+        blocks.add %*{"type": "thinking", "thinking": clip(b{"thinking"}.getStr, MaxThinking)}
       elif t == "tool_use":
         blocks.add %*{"type": "tool_use", "id": b{"id"}.getStr, "name": b{"name"}.getStr,
                       "input": (if b.hasKey("input"): b["input"] else: newJObject())}
     if blocks.len == 0: return nil
     result = %*{"type": "assistant", "uuid": uuid, "message": {"content": blocks}}
+    let thought = n{"thinkingDurationMs"}
+    if not thought.isNil and thought.kind == JInt and thought.getInt > 0:
+      result["thinking_duration_ms"] = thought
     if n{"isApiErrorMessage"}.getBool: result["error"] = %"api_error"
     # The input side of the call's usage: how full the context was (the
     # chat's context meter), and the model it was measured for. For the
