@@ -14,6 +14,67 @@ a line in CLAUDE.md's "Ruled out or left for later".
 
 ## Decisions
 
+- **Reviewing Claude's edits** (decided 2026-12-03, modeled on Cursor;
+  not built yet). After a chat edits a file, the file shows its changes
+  inline in the editor: added lines green, deleted lines red, each change
+  with Keep and Undo. Keep file / Undo file, and Keep all / Undo all for
+  every file, so no file-by-file review is needed: in **a floating bar at
+  the bottom of the editor** and in **a bar above the chat's message
+  box** ("4 files changed · Undo all · Keep all").
+  - **The editor's bar** shows only while the active file has changes to
+    review, and stays in view while the file scrolls (at the bottom, so
+    the find bar keeps the top): `‹ 2 of 5 ›` (previous / next change in
+    the file), Undo file, Keep file, `‹ file 1 of 4 ›` (previous / next
+    changed file), then, set apart at the right, Undo all and Keep all
+    (the user asked for them there too, 2026-12-03). **Alt+F5 /
+    Shift+Alt+F5** go to the next / previous change, as in VS Code
+    (Chrome leaves them free); no keys for Keep or Undo for now.
+  - **Undo all asks first** ("Undo Claude's changes in 4 files?"): it
+    writes many files at once, the user's own typing in them included.
+    Keep all, Keep file and Undo file don't ask.
+  - **The chat's bar** opens into the list of changed files, each with
+    its counts (`+12 −3`); a click opens the file at its first change.
+  - **Changed files are marked by color, not a dot** (the gold dot on a
+    tab means unsaved): the name in the tree and on the tab green for a
+    file Claude created, amber for one it changed. A folder holding
+    changed files gets a small faint dot, so changes in folded folders
+    can be found (as VS Code does for git).
+  - **The edits are already on disk**: Claude Code writes them itself, so
+    `nim check`, builds and Claude's next steps see them at once. Keep
+    only clears the marks; Undo writes the old text back. A file Claude
+    created shows all green, and Undo sends it to the Recycle Bin / Trash.
+  - **One baseline per file**: the file as it was before Claude's first
+    edit not yet reviewed. Later edits pile up on it, and the diff is
+    always the baseline against the file on disk now, never Claude's
+    edits one by one. Keeping a change moves it into the baseline;
+    undoing it puts the baseline's text back in that place. **The user's
+    own typing shows as changes too** (the user's choice for a start; only
+    Claude's edits counting can come later).
+  - **One review per workspace**, not per chat (the user rarely has two
+    chats editing one file at once): the bar lists every changed file,
+    whichever chat changed it.
+  - **Inline only** for now, no side-by-side view: CodeMirror's
+    `@codemirror/merge` (its unified view, chunks with accept / reject
+    built in), to be added to the bundle.
+  - **Mod+L on green lines works as it does now**: a reference to the
+    lines in the file, to ask Claude why it made a change (it still has
+    the edit in its conversation). No Mod+L on red lines.
+  - **Deleted text can be copied** (Cursor couldn't): select the red
+    lines and Mod+C as any text, to paste into the chat ("this is what it
+    used to say"). They are drawn between the file's lines, not part of
+    it; if the browser's selection doesn't work there, a Copy button on
+    each deleted block.
+  - **Claude is not told about an undo** (the user's choice: they tell it
+    themselves when it matters).
+  - **Changes made through Bash are not tracked** (sed, scripts,
+    formatters, deleted files), the same gap as `nim check`; accepted.
+  - Survives reloads and restarts (kept in `.nimium/`) until kept or
+    undone.
+  - To check before building: Edit's result carries `originalFile` (the
+    file before the edit, FINDINGS.md); if Write's doesn't, Nimium saves
+    a copy through a PreToolUse hook (as side questions do) before the
+    tool runs. Whether red lines in the merge view can be selected.
+
 - **Preview tab** (decided 2026-11-30, as in VS Code / Cursor): browsing
   files fills one preview tab (name in italics) instead of piling up tabs.
   Opens as preview: a single click in the tree, quick open, find in files,

@@ -71,6 +71,12 @@ a line in CLAUDE.md's "Ruled out or left for later".
   11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
   stay; no tail-only rendering.
 
+- **Reviewing Claude's edits** (decided 2026-12-03, not built yet): a
+  bar above the message box lists the files chats changed, with Undo all
+  / Keep all (also in the editor's own bar); the changes show inline in
+  the editor. The whole design is
+  in [editor.md](editor.md) ("Reviewing Claude's edits").
+
 - **Thinking blocks** (decided 2026-12-03): each thinking block shows in
   the log as a `<details>`, **closed by default**, its summary a live
   "Thinking…" line with an arrow (clicking it opens the block), then

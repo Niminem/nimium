@@ -236,6 +236,9 @@ Each area's doc has the reasons.
   undoing a fork's file changes waits for the diff with Accept / Revert
   (chat.md).
 - The selected text or columns in a Mod+L reference: lines only (chat.md).
+- Reviewing Claude's edits: a side-by-side view (inline only for now),
+  telling Claude about an undo, tracking changes made through Bash
+  (editor.md).
 - A vendored Markdown renderer: `markdown.js` is ours (markdown.md).
 - The Markdown source as the plain-text copy: it's the words as shown
   (markdown.md).
@@ -254,12 +257,10 @@ The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
 1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Diff of each file Claude edits, with Accept / Revert. To discuss with
-     the user before building: inline in the editor or side by side; one
-     edit or everything a turn changed in the file; Revert needs the file
-     as it was, so Nimium must keep a copy when the tool request arrives,
-     before the edit runs; edits through Bash are never seen (the same gap
-     as `nim check`).
+   - Reviewing Claude's edits: inline diffs with Keep / Undo per change,
+     per file and for every file, as in Cursor. Designed 2026-12-03 in
+     [docs/editor.md](docs/editor.md) ("Reviewing Claude's edits"),
+     including what to check before building.
 2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`). When a build or run
