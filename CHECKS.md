@@ -436,20 +436,12 @@ model, effort and mode of a running chat (`set_model`,
   `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no
   match). Left: a workspace skill in the list, "Loading commands…" right
   after a load, a narrow chat panel.
-- Forking a chat (2026-12-02, by hand in Chrome with a three-turn Haiku
-  chat with a tool call: the fork icon, find not finding it, forking from
-  a reply, its first message, the original unchanged, reloads, the history
-  title, an unsent fork after a reload; `nimble testclaude` forks a real
-  session). Passed only in the Claude desktop browser pane: a fork from a
-  reply while the turn streams, Load earlier in a long fork (before and
-  after its first message), an unsent fork after a restart. Left in
-  Chrome: those three.
-- A long chat switched away from and back (2026-12-02, fixed that day:
-  replies above the loaded chunk were added at the bottom and Load all
-  skipped them). Passed only in the Claude desktop browser pane, with a
-  6 KB `CHUNK_BYTES` and with the real one, also switching back while a
-  reply with a tool call streams. Left in Chrome: switching away and back
-  while a reply streams.
+- Long chats with a 6 KB `CHUNK_BYTES` (2026-12-02; forks and switching
+  chats while a reply streams passed by hand in Chrome). Passed only in
+  the Claude desktop browser pane: Load earlier in a long fork, before
+  and after its first message; a long chat switched away from and back
+  keeping its replies in order (fixed that day: replies above the loaded
+  chunk were added at the bottom and Load all skipped them).
 - Chat names (2026-12-02, by hand in Chrome with Haiku chats: numbered
   first-message names and forks, a fork of a fork, renaming in the header
   with Escape / Enter / clicking away, a clash, a closed and reopened
