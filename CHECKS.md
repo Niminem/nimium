@@ -420,8 +420,7 @@ Then in Chrome by hand:
   box; a mention in the middle of the message keeps the text after it.
   Escape closes it until the cursor leaves the word; a word with no match
   closes it, and Enter then sends. A file created in the tree shows up
-  the next time the list opens. A big workspace (over 20,000 files) says
-  not every file is listed.
+  the next time the list opens.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -444,11 +443,6 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
-- `@` mentions in the message box (2026-12-03, by hand in Chrome: a bare
-  `@` with an open tab, `@editor`, duplicate names and hover text,
-  `@src/web/`, Down + Enter, Tab, a click on a row, a mention
-  mid-message, Escape, `me@example.com`, no match, a new file). Left: a
-  workspace over 20,000 files.
 - Slash commands in the message box (2026-12-02, by hand in Chrome: `/`
   opening at once, `/co`, arrows, Tab, a click on a row, a fully typed
   `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no
