@@ -197,6 +197,43 @@ try:
   check "idle rename is quick", epochTime() - t2 < 10, $(epochTime() - t2) & "s"
   check "idle rename starts nothing", sessionIds().len == 0
 
+  echo "read-only fork (a side question)"
+  let aside = newSessionId()
+  startSession(aside, SessionOptions(cwd: work, model: "haiku", forkFrom: id, readOnly: true),
+               collect, 42)
+  sendUserMessage(aside, "Use the Write tool to create aside.txt containing hi, then use the " &
+                         "Read tool to read hello.txt. Then say what each tool returned.")
+  (res, at) = waitFor(aside, "aside result", isType("result"), timeoutS = 180)
+  let asideEvs = snapshot(aside)
+  var toolOf: seq[(string, string)]   # tool_use id, tool name
+  for ev in asideEvs:
+    if ev{"type"}.getStr == "assistant":
+      for b in ev{"message", "content"}.getElems:
+        if b{"type"}.getStr == "tool_use": toolOf.add (b{"id"}.getStr, b{"name"}.getStr)
+  proc resultOf(tool: string): JsonNode =
+    for (tid, name) in toolOf:
+      if name != tool: continue
+      for ev in asideEvs:
+        if ev{"type"}.getStr == "user":
+          for b in ev{"message", "content"}.getElems:
+            if b{"type"}.getStr == "tool_result" and b{"tool_use_id"}.getStr == tid: return b
+  let wrote = resultOf("Write")
+  check "write tried and refused", wrote != nil and wrote{"is_error"}.getBool and
+    "read-only" in $wrote{"content"}, $wrote
+  check "no file written", not fileExists(work / "aside.txt")
+  let read = resultOf("Read")
+  check "read allowed", read != nil and not read{"is_error"}.getBool, $read
+  check "hook callbacks not passed on",
+    not asideEvs.anyIt(it{"request", "subtype"}.getStr == "hook_callback")
+  var firstUsage: JsonNode
+  for ev in asideEvs:
+    if ev{"type"}.getStr == "stream_event" and ev{"event", "type"}.getStr == "message_start":
+      firstUsage = ev{"event", "message", "usage"}
+      break
+  check "reads the parent's prompt cache", firstUsage != nil and
+    firstUsage{"cache_read_input_tokens"}.getInt > 0, $firstUsage
+  stopSession(aside)
+
   echo "all passed"
 finally:
   cleanUp()

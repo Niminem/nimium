@@ -411,6 +411,29 @@ Then in Chrome by hand:
   "↳ <title>"; `claude --resume` in a terminal lists it by that name.
   After a reload the fork reads its own transcript; Load earlier works
   in a long one, before and after its first message.
+- Side questions, asides (a Haiku chat with two or three turns, one
+  reading a file): a reply's hover icons are Ask aside then Fork. Ask
+  aside opens the panel over the editor's bottom right ("Aside · <title>",
+  Keep as fork greyed, ×), the chat still scrolls and takes clicks; a
+  question about the conversation is answered from it, and the chat's
+  log, meter and history list don't change. The aside's cache clock is
+  hot after its first answer (its first call read the chat's cache).
+  Select words in a reply (mouse, then Shift+arrows): an "Ask aside"
+  button under the selection opens the aside with the words quoted and
+  the cursor below them. `/` lists `/btw` first; `/btw <question>` sends
+  it at once, a bare `/btw` opens an empty aside. Ask it to change a
+  file: it says it can't; ask it to try Edit anyway: the tool card shows
+  the refusal and the file is unchanged. Insert in chat on its reply puts
+  `(From a side question: "<question>")` and the reply quoted with `>`
+  at the chat box's cursor; a selection in the aside offers "Insert in
+  chat" for just that part. Dragging the header moves the panel (it stays
+  inside the editor), the corner resizes it. Switch chat tabs: the panel
+  shows each chat's own aside, or hides. × and Escape close it and its
+  transcript is gone from `~/.claude/projects/` (not in the Recycle Bin /
+  Trash); so does a reload, and closing the chat's tab. Keep as fork: a
+  "↳ <title>" tab right after the chat's with the whole conversation and
+  the aside's questions, in the history list; asked to write a file, it
+  does (every tool again).
 - Chat names: two new chats whose first messages start with the same 28
   characters are "<text>…" and "<text>… (2)". Forking the same reply
   twice gives "↳ <title>" and "↳ <title> (2)"; forking "↳ <title> (2)"
@@ -454,7 +477,12 @@ model, effort and mode of a running chat (`set_model`,
 about: the "Thinking…" line must fill with text, which needs the
 undocumented `thinking_display` field of the `set_max_thinking_tokens`
 control request (verified on 2.1.330, Windows 11, 2026-12-03); if Claude
-Code drops it, chats still work, with no thinking lines.
+Code drops it, chats still work, with no thinking lines. Ask an aside to
+try the Edit tool: it must be refused by the read-only hook, an
+undocumented part of the control protocol (`initialize` with `hooks`,
+`hook_callback`; verified on 2.1.330, Windows 11, 2026-12-03, and in
+`nimble testclaude`). If Claude Code refuses the hook, the aside says so
+and stops, and nothing runs.
 
 ## Windows
 
@@ -470,6 +498,15 @@ Code drops it, chats still work, with no thinking lines.
   with Escape / Enter / clicking away, a clash, a closed and reopened
   chat, an unsent fork, a reload; `nimble testclaude` renames a running
   and an idle session). Left: `claude --resume`'s list in a terminal.
+- Side questions (2026-12-03, by hand in Chrome with Haiku chats: Ask
+  aside from a reply, the selection button with the mouse, `/btw` with
+  and without a question, a follow-up, the refused write, Insert in chat
+  from a reply and from a selection, moving and resizing the panel,
+  switching tabs, ×, Escape, a reload, Keep as fork and a write in the
+  kept fork, an aside while the chat's turn is running, an aside from a
+  new chat; `nimble testclaude` runs a read-only fork). Left: a
+  selection made with Shift+arrows, an aside from an unsent fork,
+  closing the chat's tab with an aside open.
 
 ### Last verified
 

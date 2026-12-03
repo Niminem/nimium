@@ -42,6 +42,15 @@ and keep it up to date when you do.
   `attachMentionList(textarea, composer, {listFiles, openPaths, format})`,
   with `neel.listFiles`, `nimiumEditor.openPaths()` (the open tabs'
   workspace paths) and app.js's reference form.
+  `aside.js` (side questions) is imported by `app.js` too:
+  `setupAsides({panel, logOf, ask, insert, close})` gets the `#aside`
+  panel (inside `#docs`, over the editor) and app.js's callbacks: which
+  chat or aside a selected node belongs to, open the chat's aside with a
+  quote, insert a part of an aside's reply into the chat's box, close the
+  active chat's aside. It returns `show(pane | null)`, which app.js calls
+  when the active chat or its aside changes. The asides themselves are
+  app.js's `Chat`s; their panes sit in the panel, and editor.js knows
+  nothing of them.
   `chatfind.js` (find in the chat) uses `nimiumChat.active()` (the active
   chat's tab, pane and log) and `nimium:chat-activated` (app.js), and
   nothing from the renderers. Its bar is `textfind.js`'s `TextFinder`,

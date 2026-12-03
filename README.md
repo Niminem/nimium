@@ -261,6 +261,19 @@ shows instead), so a reply can't send anything to another site just by
 being shown. Copied replies paste into Google Docs or Gmail as normal
 formatted text, like the Markdown preview.
 
+For a quick question that shouldn't grow the chat, ask it aside, like
+`/btw` in a terminal: the speech-bubble icon on a reply (on hover, next to
+the fork icon), the **Ask aside** button that shows when you select text
+in a reply (the text goes in quoted), or `/btw <question>` in the message
+box. A panel opens over the editor where Claude answers with the whole
+conversation in mind (it reuses the chat's prompt cache, so that's cheap)
+but can only read files, and nothing goes into the chat; ask follow-ups
+there. Drag its header to move it. **×** or Esc throws it away.
+**Keep as fork** turns it into a chat tab of its own, with every tool
+again. The icon on its answers (or a selection in them) puts the answer
+into the chat's message box, quoted under "(From a side question: …)",
+for you to send or edit.
+
 Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
 Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left

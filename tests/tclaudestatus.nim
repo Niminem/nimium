@@ -1,11 +1,12 @@
 ## nimium/claude without a real Claude Code: `claudeStatus` (installed,
 ## signed in) against a fake claude (tests/fakeclaude.nim, compiled here, so
-## it runs on every OS), the chats' environment rule (`childEnv`), and
-## `startSession` refusing a missing executable. No network, no tokens.
+## it runs on every OS), the chats' environment rule (`childEnv`),
+## `startSession` refusing a missing executable, and the read-only hook's
+## answers (`readOnlyDecision`). No network, no tokens.
 ##
 ##   nim r tests/tclaudestatus.nim
 
-import std/[os, osproc, strtabs, strutils, times, unittest]
+import std/[os, osproc, json, strtabs, strutils, times, unittest]
 import ../src/nimium/claude
 
 let work = getTempDir() / "tclaudestatus-" & $getCurrentProcessId()
@@ -108,5 +109,26 @@ suite "startSession":
       startSession(id, SessionOptions(claudePath: work / addFileExt("nope", ExeExt)), noSink)
     check not isRunning(id)
     check id notin sessionIds()
+
+suite "read-only sessions (side questions)":
+  proc callback(tool: string): JsonNode =
+    %*{"subtype": "hook_callback", "callback_id": "nimium-read-only",
+       "input": {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}}}
+
+  test "reading tools get no decision: the user's permission rules apply":
+    for tool in ["Read", "Grep", "Glob", "ToolSearch"]:
+      check readOnlyDecision(callback(tool)) == newJObject()
+
+  test "every other tool is denied, with a reason Claude sees":
+    for tool in ["Edit", "Write", "Bash", "PowerShell", "NotebookEdit", "WebFetch",
+                 "Agent", "mcp__github__create_issue", ""]:
+      let d = readOnlyDecision(callback(tool))
+      check d{"hookSpecificOutput", "permissionDecision"}.getStr == "deny"
+      check d{"hookSpecificOutput", "hookEventName"}.getStr == "PreToolUse"
+      check "read-only" in d{"hookSpecificOutput", "permissionDecisionReason"}.getStr
+
+  test "a malformed request is denied":
+    check readOnlyDecision(newJObject()){"hookSpecificOutput", "permissionDecision"}.getStr == "deny"
+    check readOnlyDecision(%*{"input": "x"}){"hookSpecificOutput", "permissionDecision"}.getStr == "deny"
 
 removeDir(work)

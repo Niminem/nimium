@@ -65,6 +65,19 @@
 ## the caller starts it this way again; after that it is a session like
 ## any other (`resume`). Files on disk are never touched.
 ##
+## Read-only sessions (decided 2026-12-03, docs/chat.md "Side questions").
+## A side question ("aside") is a fork that may only read. Its tool list
+## must stay the chat's, or the fork would miss the chat's prompt cache
+## (tools come first in the cached prefix), so `--tools` and deny rules
+## are out. Instead the process registers a PreToolUse hook over the
+## control protocol (an `initialize` request with `hooks`, sent first) and
+## answers each `hook_callback` request itself on the owner thread: a tool
+## in `ReadOnlyTools` gets no decision (the user's permission rules apply
+## as usual), every other one is denied with a reason Claude sees. The
+## callbacks never reach the sink. A Claude Code that refuses the hook
+## (`initialize` answered with an error) would run every tool, so the
+## process is killed at once. Checked on 2.1.330 (FINDINGS.md).
+##
 ## Names (decided 2026-12-02). A chat's title is stored in Claude Code
 ## itself (`custom-title` records, which its own lists and Nimium's history
 ## list read), one of three ways depending on the process: a new session
@@ -114,6 +127,7 @@ type
     permissionMode*: string  ## "" = claude's default
     allowBypass*: bool       ## `--allow-dangerously-skip-permissions`: bypass can be switched on later
     approvals*: bool = true  ## send approval requests to the page
+    readOnly*: bool          ## only `ReadOnlyTools` may run (see "Read-only sessions")
     extraArgs*: seq[string]  ## appended to the claude command line
     claudePath*: string      ## "" = find `claude` on PATH
     keepHostEnv*: bool       ## true: never drop CLAUDE* / ANTHROPIC* (see `childEnv`)
@@ -166,6 +180,15 @@ const
   ThinkingDisplayLine* = """{"type":"control_request","request_id":"nimium-thinking",""" &
     """"request":{"subtype":"set_max_thinking_tokens","thinking_display":"summarized"}}"""
     ## Sent first to every process: thinking summaries (see "Thinking" in the header).
+  ReadOnlyTools* = ["Read", "Grep", "Glob", "ToolSearch"]
+    ## What a read-only session may run (ToolSearch only loads deferred
+    ## tools' descriptions, which are then refused like any other).
+  ReadOnlyHook = "nimium-read-only"
+  ReadOnlyInitLine = """{"type":"control_request","request_id":"nimium-hooks",""" &
+    """"request":{"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["""" &
+    ReadOnlyHook & """"]}]}}}"""
+  ReadOnlyRefusal* = "Refused: this is a read-only side question in Nimium. Only Read, " &
+    "Grep and Glob work here; the user can make changes from the main chat."
 
 var
   registryLock: Lock
@@ -198,6 +221,15 @@ proc userMessageLine(text: string): string =
 proc controlResponseLine(requestId: string; decision: JsonNode): string =
   $(%*{"type": "control_response", "response": {
         "subtype": "success", "request_id": requestId, "response": decision}})
+
+proc readOnlyDecision*(request: JsonNode): JsonNode =
+  ## The answer to a read-only session's `hook_callback` request (its
+  ## `request` object; see "Read-only sessions"): `{}` (no decision) for a
+  ## tool in `ReadOnlyTools`, else a PreToolUse deny with `ReadOnlyRefusal`.
+  let tool = request{"input", "tool_name"}.getStr
+  if tool in ReadOnlyTools: return newJObject()
+  %*{"hookSpecificOutput": {"hookEventName": "PreToolUse",
+     "permissionDecision": "deny", "permissionDecisionReason": ReadOnlyRefusal}}
 
 proc claudeCommand(opts: SessionOptions): tuple[exe: string; pre: seq[string]] =
   ## The executable to start and any arguments that go before claude's own.
@@ -451,8 +483,11 @@ proc runSession(s: ptr Session) {.thread.} =
   var pendingInputs = initTable[string, JsonNode]()  # can_use_tool id -> input
   var batch: seq[string]
   var lastFlush = epochTime()
-  # Thinking summaries (see "Thinking" in the header), before any message.
+  var hookRefused = false      # a read-only session's hook was refused: kill it
+  # The read-only hook (see "Read-only sessions") and thinking summaries
+  # (see "Thinking"), before any message.
   try:
+    if s.opts.readOnly: input.write(ReadOnlyInitLine & "\n")
     input.write(ThinkingDisplayLine & "\n")
     input.flush()
   except CatchableError as e:
@@ -493,6 +528,26 @@ proc runSession(s: ptr Session) {.thread.} =
           let rid = ev["request_id"].getStr
           pendingInputs[rid] = ev{"request", "input"}
           withLock s.stateLock: s.waiting.add (rid, line)
+      except CatchableError: discard
+    elif s.opts.readOnly and "\"hook_callback\"" in line:
+      # Answered here, never passed on (see "Read-only sessions").
+      try:
+        let ev = parseJson(line)
+        let r = ev{"request"}
+        if ev{"type"}.getStr == "control_request" and r != nil and
+            r{"subtype"}.getStr == "hook_callback":
+          writeLine controlResponseLine(ev{"request_id"}.getStr, readOnlyDecision(r))
+          return
+      except CatchableError: discard
+    elif s.opts.readOnly and "\"nimium-hooks\"" in line:
+      # A Claude Code that refuses the hook would run every tool: killed.
+      try:
+        let r = parseJson(line){"response"}
+        if r != nil and r{"request_id"}.getStr == "nimium-hooks" and
+            r{"subtype"}.getStr != "success":
+          hookRefused = true
+          batch.add nimiumEvent("error", {"message": %("Claude Code refused to make " &
+            "this session read-only (" & r{"error"}.getStr("no reason given") & "), so it was stopped.")})
       except CatchableError: discard
     elif "\"type\":\"result\"" in line:  # key order varies: confirm by parsing
       try:
@@ -554,6 +609,8 @@ proc runSession(s: ptr Session) {.thread.} =
       lastFlush = now
     if not stdinOpen and now > killAt and p.running:
       batch.add nimiumEvent("error", {"message": %"claude did not exit; killed"})
+      p.kill()
+    if hookRefused and p.running:
       p.kill()
 
   var code = -1

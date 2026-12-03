@@ -57,8 +57,8 @@
 //
 // Forks (decided 2026-12-02, docs/chat.md). Each main-chain reply text
 // carries its transcript entry's uuid (`data-uuid`; a streamed one gets it
-// when its `assistant` event arrives, through `streamed`) and an icon-only
-// fork button shown on hover. `forkChat` opens a tab right after the
+// when its `assistant` event arrives, through `streamed`) and icon-only
+// Ask aside and Fork buttons shown on hover (`addReplyActs`). `forkChat` opens a tab right after the
 // chat's, titled "↳ <title>" (numbered when taken, see "names"), with
 // `fork` = {from, at} (kept in chats.json).
 // Until its first message nothing runs and the log is the parent's
@@ -67,6 +67,28 @@
 // the fork's arguments (`startArgs`): `--fork-session` copies the parent's
 // conversation into the fork's own session. The parent is never touched,
 // nor are files on disk.
+//
+// Side questions, "asides" (decided 2026-12-03, docs/chat.md). A throwaway
+// read-only fork of a chat, asked in a panel over the editor (aside.js
+// places it and draws the selection button). Each is a `Chat` with
+// `aside` set to its chat (`asides`: one per chat, the panel shows the
+// active chat's): no tab, its pane in `#aside`, no model or mode picker
+// (it starts with its chat's model, effort and mode, which keeps the
+// prompt cache), nothing saved (not in chats.json, no page-only items).
+// Three ways in: the Ask aside icon beside a reply's fork icon (forks at
+// that reply), the selection button (the whole conversation, the words
+// quoted in its box) and `/btw` (Nimium's own `/` entry, BTW, sent at
+// once). `startArgs` asks the server for a read-only session (claude.nim's
+// PreToolUse hook); its first message starts with ASIDE_NOTE, so Claude
+// knows it can only read and that the chat won't see it. Its replies have
+// Insert in chat (`insertFromAside`: quoted with `>` under a "(From a side
+// question: …)" label at the chat box's cursor, never sent). × or Escape
+// (`closeAside`) and a page reload (`neel.discardAsides` at load) delete
+// its session; closing its chat's tab does too. Keep as fork (`keepAside`)
+// stops its read-only process and turns it into a tab after its chat's
+// (`becomeChat`), named like a fork and redrawn from its transcript; its
+// next message starts with KEPT_NOTE (`keptNote`, in chats.json until
+// sent), else Claude would go on refusing to edit.
 //
 // Names (decided 2026-12-02, docs/chat.md). No two chats of the workspace
 // share a name: every name the page gives (a new chat's first message cut
@@ -362,6 +384,26 @@ function forkButton() {
   b.title = "Fork from here: a new chat with the conversation up to this reply";
   b.setAttribute("aria-label", "Fork from here");
   b.append(icon("icon-fork", "M5 2.5v11M5 10.5C5 7 11 8 11 3.5M9 5.5l2-2 2 2"));
+  return b;
+}
+
+// Ask aside, beside the fork button (see "side questions").
+function asideButton() {
+  const b = el("button", "chat-aside");
+  b.type = "button";
+  b.title = "Ask aside: a side question about the conversation up to this reply; nothing goes into this chat";
+  b.setAttribute("aria-label", "Ask aside");
+  b.append(icon("icon-aside", "M2.5 3.5h8a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H6l-2.5 2.5V10h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1ZM11.5 6h2a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-.5v2l-2-2H8.5"));
+  return b;
+}
+
+// Insert in chat, on an aside's reply (see "side questions").
+function insertButton() {
+  const b = el("button", "chat-insert");
+  b.type = "button";
+  b.title = "Insert in chat: this answer, quoted, into the chat's message box";
+  b.setAttribute("aria-label", "Insert in chat");
+  b.append(icon("icon-insert", "M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"));
   return b;
 }
 
@@ -816,10 +858,16 @@ async function loadChoices() {
 const SLASH_HIDDEN = new Set(["fast", "clear"]);
 let attachSlashList = null;   // slashlist.js's, once loaded
 
-// The commands for the list: null while the pickers' data loads.
-function slashCommands() {
-  if (!choices) return choicesError ? [] : null;
-  return (choices.commands ?? []).filter((c) => !SLASH_HIDDEN.has(c.name));
+// Nimium's own command (see "side questions"): headless Claude Code has none.
+const BTW = { name: "btw", argumentHint: "<question>",
+              description: "Ask a side question: Claude sees this chat, read-only, and nothing goes into it" };
+
+// The commands for the list: null while the pickers' data loads. `btw`:
+// with Nimium's /btw (a chat's box, not an aside's).
+function slashCommands(btw = true) {
+  if (!choices) return choicesError ? (btw ? [BTW] : []) : null;
+  const list = (choices.commands ?? []).filter((c) => !SLASH_HIDDEN.has(c.name) && c.name !== "btw");
+  return btw ? [BTW, ...list] : list;
 }
 
 import("./slashlist.js").then((m) => {
@@ -1020,6 +1068,7 @@ function saveChats() {
   const list = [...chats.values()].map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
     ...(c.fork ? { fork: c.fork } : {}),
+    ...(c.keptNote ? { keptNote: true } : {}),
     ...(c.effort ? { effort: c.effort } : {}), ...(c.mode ? { mode: c.mode } : {}),
     ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
     ...(c.toolNames.length ? { tools: c.toolNames } : {}),
@@ -1048,9 +1097,15 @@ async function freeTitle(title, chat = null) {
 
 class Chat {
   constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
-                resumable = false, context = null, tools = null, fork = null } = {}) {
+                resumable = false, context = null, tools = null, fork = null, aside = null,
+                keptNote = false } = {}) {
     this.id = id;
     this.title = title;
+    // A side question (see "side questions"): the chat it is about. Its
+    // pane is in the aside panel, it has no tab and saves nothing.
+    this.aside = aside;
+    // A kept aside whose next message must say it can edit again (KEPT_NOTE).
+    this.keptNote = keptNote === true;
     // A fork (see "forks"): the chat it copies and the entry it stops at.
     // Until its first message it shows that chat's transcript up to there.
     this.fork = typeof fork?.from === "string" && typeof fork.at === "string" ? { from: fork.from, at: fork.at } : null;
@@ -1144,7 +1199,7 @@ class Chat {
     close.addEventListener("click", (e) => { e.stopPropagation(); closeChat(this.id); });
     this.tab.append(close);
     this.tab.addEventListener("click", () => activate(this.id));
-    $("#tab-list").append(this.tab);
+    if (!this.aside) $("#tab-list").append(this.tab);   // an aside's waits for Keep as fork
 
     this.pane = $("#pane-template").content.firstElementChild.cloneNode(true);
     this.log = $(".log", this.pane);
@@ -1171,7 +1226,7 @@ class Chat {
     });
     this.drawMeter();
     this.nameEl = $(".chat-name", this.pane);
-    this.nameEl.addEventListener("click", () => this.editName());
+    this.nameEl.addEventListener("click", () => { if (!this.aside) this.editName(); });
     this.modelBtn = $(".pick-model", this.pane);
     this.modeBtn = $(".pick-mode", this.pane);
     this.cacheBtn = $(".cache-clock", this.pane);
@@ -1203,6 +1258,10 @@ class Chat {
       if (copy) { copyCode(copy); return; }
       const fork = e.target.closest?.(".chat-fork");
       if (fork) { forkChat(this, fork.closest(".msg")?.dataset.uuid); return; }
+      const ask = e.target.closest?.(".chat-aside");
+      if (ask) { openAside(this, { at: ask.closest(".msg")?.dataset.uuid ?? "" }); return; }
+      const insert = e.target.closest?.(".chat-insert");
+      if (insert) { insertFromAside(this, insert.closest(".msg")); return; }
       const link = e.target.closest?.("a.md-link");
       if (!link || link.hasAttribute("href")) return;
       e.preventDefault();
@@ -1214,15 +1273,64 @@ class Chat {
         followReplyLink(e.target);
       }
     });
-    $("#panes").append(this.pane);
+    if (this.aside) this.asideDom();
+    else $("#panes").append(this.pane);
     this.setTitle(this.title);
     this.refresh();
+  }
+
+  // An aside's pane (see "side questions"): in the panel, no model or mode
+  // picker (it keeps its chat's, which keeps the cache), Keep as fork and
+  // × in its header.
+  asideDom() {
+    this.pane.classList.add("aside-pane");
+    this.pane.setAttribute("role", "region");
+    this.pane.setAttribute("aria-label", "Side question");
+    this.nameEl.disabled = true;
+    for (const b of [this.modelBtn, this.modeBtn]) {
+      b.hidden = true;
+      b.previousElementSibling.hidden = true;   // its dot
+    }
+    this.input.placeholder = "Ask a side question… Claude sees this chat, read-only; nothing here goes into it.";
+    const keep = this.keepBtn = el("button", "aside-keep", "Keep as fork");
+    keep.type = "button";
+    keep.title = "Keep this side question as a fork: a new chat tab, with every tool from its next message";
+    keep.disabled = true;   // until something was asked
+    keep.addEventListener("click", () => keepAside(this));
+    const close = this.closeBtn = el("button", "icon aside-close", "×");
+    close.type = "button";
+    close.title = "Close: the side question is discarded";
+    close.setAttribute("aria-label", "Close the side question");
+    close.addEventListener("click", () => closeAside(this));
+    const acts = this.asideActs = el("span", "aside-acts");
+    acts.append(keep, close);
+    $(".pane-head", this.pane).append(acts);
+    $("#aside").append(this.pane);
+  }
+
+  // Keep as fork (see "side questions"): the pane moves to the chat panel,
+  // with a tab and a whole header.
+  becomeChat() {
+    this.aside = null;
+    this.asideActs.remove();
+    this.pane.classList.remove("aside-pane", "active");
+    this.pane.setAttribute("role", "tabpanel");
+    this.pane.removeAttribute("aria-label");
+    this.nameEl.disabled = false;
+    for (const b of [this.modelBtn, this.modeBtn]) {
+      b.hidden = false;
+      b.previousElementSibling.hidden = false;
+    }
+    this.input.placeholder = $("#pane-template").content.querySelector("textarea").placeholder;
+    $("#panes").append(this.pane);
   }
 
   // The `/` list on the message box, once slashlist.js has loaded.
   attachSlash() {
     if (this.slash || !attachSlashList) return;
-    this.slash = attachSlashList(this.input, $(".composer", this.pane), slashCommands);
+    // An aside has no /btw (asked at the time: it may become a chat).
+    this.slash = attachSlashList(this.input, $(".composer", this.pane),
+                                 () => slashCommands(!this.aside));
   }
 
   // The `@` list on the message box, once mentionlist.js has loaded.
@@ -1296,7 +1404,7 @@ class Chat {
   // a redraw makes again (from the transcript, or loadTranscript's own).
   note(text, isError = false, keep = "save") {
     const node = el("div", isError ? "note error" : "note", text);
-    if (keep === "save" && !this.replaying) {
+    if (keep === "save" && !this.replaying && !this.aside) {
       const item = { kind: "note", text, error: isError, anchor: this.lastUuid };
       if (this.shown) this.placed.set(item, node);
       this.keepItem(item);
@@ -1320,6 +1428,7 @@ class Chat {
   // Adds an item to the list and saves it. An anchor not known yet (a
   // chat hidden since the page loaded) is the transcript's newest entry.
   keepItem(item) {
+    if (this.aside) return;   // thrown away on close: nothing kept
     this.withItems(async () => {
       if (item.anchor === null) item.anchor = this.lastUuid ?? await this.newestInTranscript();
       this.items.push(item);
@@ -1454,9 +1563,10 @@ class Chat {
   startArgs() {
     // A fork is started as one until its own transcript exists (the server
     // checks), so a first message that failed can simply be sent again.
-    // The title is stored with `--name` when the session is new (see "names").
+    // The title is stored with `--name` when the session is new (see "names");
+    // an aside has none, and is read-only (see "side questions").
     return [this.model, this.effort, this.currentMode(),
-            this.fork?.from ?? "", this.fork?.at ?? "", this.title];
+            this.fork?.from ?? "", this.fork?.at ?? "", this.aside ? "" : this.title, !!this.aside];
   }
 
   // Whose transcript the log shows: a fork's parent until its first message.
@@ -1620,7 +1730,18 @@ class Chat {
   markForkable(node, uuid) {
     if (!node || !uuid || node.dataset.uuid) return;
     node.dataset.uuid = uuid;
-    if (!node.classList.contains("streaming") && node.classList.contains("md-body")) node.append(forkButton());
+    if (!node.classList.contains("streaming") && node.classList.contains("md-body")) this.addReplyActs(node);
+  }
+
+  // The icons on a finished reply's corner: Ask aside and Fork in a chat
+  // (only with its entry's uuid, where both stop), Insert in chat in an aside.
+  addReplyActs(node) {
+    if (node.querySelector(":scope > .reply-acts")) return;
+    const acts = el("span", "reply-acts");
+    if (this.aside) acts.append(insertButton());
+    else if (node.dataset.uuid) acts.append(asideButton(), forkButton());
+    else return;
+    node.append(acts);
   }
 
   // Draws `text` into `node`. While streaming, Mermaid blocks are plain code.
@@ -1657,7 +1778,7 @@ class Chat {
     }
     node.replaceChildren(frag);
     linkPaths(node, final);
-    if (final && node.dataset.uuid) node.append(forkButton());
+    if (final) this.addReplyActs(node);
   }
 
   // Draws the streaming block again, soon (see "replies as Markdown").
@@ -1978,8 +2099,12 @@ class Chat {
     this.input.value = "";
     this.dragHeight = 0;
     this.fitInput();
+    if (!this.aside && /^\/btw(?:\s|$)/.test(text)) {   // Nimium's own (see "side questions")
+      openAside(this, { question: text.slice(4).trim() });
+      return;
+    }
     await this.ready;
-    if (this.title === "New chat") {
+    if (this.title === "New chat" && !this.aside) {
       // Named after its first message, numbered when taken (see "names").
       const flat = text.replace(/\s+/g, " ");
       const short = flat.length > 28 ? flat.slice(0, 28).trimEnd() + "…" : flat;
@@ -1998,9 +2123,15 @@ class Chat {
         await neel.claudeStart(this.id, this.resumable, ...this.startArgs());
         this.running = true;
       }
-      await neel.claudeSend(this.id, text);
+      // An aside's first message says what it is, so Claude doesn't try to
+      // edit and knows the chat won't see it; a kept one's next, that it
+      // no longer is (see "side questions").
+      const note = this.aside && !this.resumable ? ASIDE_NOTE : this.keptNote ? KEPT_NOTE : "";
+      await neel.claudeSend(this.id, note + text);
       this.resumable = true;
-      saveChats();
+      this.keptNote = false;
+      if (this.aside) this.keepBtn.disabled = false;
+      else saveChats();
     } catch (e) {
       this.pending = Math.max(0, this.pending - 1);
       this.note(`Could not send: ${e.message}`, true);
@@ -2464,7 +2595,8 @@ class Chat {
 
   onSystem(ev) {
     if (ev.subtype === "compact_boundary") this.note("The conversation was compacted here.", false, "none");
-    else if (ev.subtype === "session_title_changed" && typeof ev.title === "string" && ev.title.trim()) {
+    // An aside keeps "Aside · <title>": its fork copies the chat's name.
+    else if (ev.subtype === "session_title_changed" && typeof ev.title === "string" && ev.title.trim() && !this.aside) {
       this.setTitle(ev.title.trim());
       saveChats();
     }
@@ -3074,6 +3206,7 @@ function activate(id) {
   chats.get(id)?.rebuild();
   chats.get(id)?.tab.scrollIntoView({ block: "nearest", inline: "nearest" });   // a bar that scrolls
   $("#empty").hidden = chats.size > 0;
+  showAsides();
   chats.get(id)?.input.focus();
   document.dispatchEvent(new CustomEvent("nimium:chat-activated", { detail: { sessionId: id } }));
 }
@@ -3111,6 +3244,179 @@ async function forkChat(parent, at) {
   chat.restore(false);
 }
 
+// --- side questions (see the header) --------------------------------------------
+
+const asides = new Map();   // the chat's id -> its aside (a Chat with `aside` set)
+
+const ASIDE_NOTE = "[A side question, asked in Nimium apart from the main conversation: " +
+  "only Read, Grep and Glob work here, and nothing from this side thread goes back " +
+  "into the main conversation.]\n\n";
+
+// The first message after Keep as fork: without it Claude goes on refusing
+// to edit, since the conversation says it can't.
+const KEPT_NOTE = "[The user kept this side question as a chat of its own: it is no " +
+  "longer read-only, and every tool works again.]\n\n";
+
+const asideOf = (sessionId) => [...asides.values()].find((a) => a.id === sessionId);
+
+// The panel shows the active chat's aside, and is hidden when it has none.
+function showAsides() {
+  let shown = null;
+  for (const [id, a] of asides) {
+    a.pane.classList.toggle("active", id === activeId);
+    if (id === activeId) shown = a;
+    else { a.closeDetails(); a.closePicker(); }
+  }
+  asidePanel?.show(shown?.pane ?? null);
+}
+
+// Opens `parent`'s aside, or shows the one it has. `at`: the reply it asks
+// from ("" = the whole conversation); `quote`: text selected in the chat,
+// quoted in the message box for the question to follow; `question`: sent
+// at once (/btw). An aside that has asked nothing yet starts again from
+// the new place; one that has keeps its conversation.
+async function openAside(parent, { at = "", quote = "", question = "" } = {}) {
+  let a = asides.get(parent.id);
+  if (a && !a.resumable && at !== a.asideAt) {
+    discardAsideChat(a);
+    a = null;
+  }
+  if (!a) {
+    // A fork of what the chat's log shows: its own transcript, or for a
+    // fork not sent yet, its parent's up to the fork's place. A chat with
+    // nothing on disk yet gets a plain read-only session.
+    const from = parent.resumable ? parent.id : parent.fork?.from ?? "";
+    const forkAt = parent.resumable ? at : parent.fork ? at || parent.fork.at : "";
+    a = new Chat({
+      title: `Aside · ${parent.title}`,
+      model: parent.model, effort: parent.effort, mode: parent.mode,
+      fork: from ? { from, at: forkAt } : null,
+      context: parent.meter.max ? { model: parent.meter.model, max: parent.meter.max, compactAt: parent.meter.compactAt } : null,
+      tools: parent.toolNames,
+      aside: parent,
+    });
+    a.asideAt = at;
+    asides.set(parent.id, a);
+  }
+  showAsides();
+  if (quote) {
+    const ta = a.input;
+    const q = quote.replace(/\s+$/, "").split(/\r?\n/).map((l) => (l ? `> ${l}` : ">")).join("\n");
+    const v = ta.value;
+    ta.value = (v.trim() ? v.replace(/\s*$/, "\n\n") : "") + q + "\n\n";
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    a.fitInput();
+  }
+  if (question) {
+    a.input.value = (a.input.value ? a.input.value : "") + question;
+    a.submit();
+  }
+  a.input.focus();
+}
+
+// Stops an aside and deletes its session (nothing to delete before its
+// first message). Its panel goes with it.
+function discardAsideChat(a) {
+  asides.delete(a.aside.id);
+  a.closeDetails();
+  a.closePicker();
+  a.pane.remove();
+  a.quietExit = true;
+  if (a.running || a.resumable) {
+    neel.discardAside(a.id).catch((e) =>
+      window.nimiumEditor?.notice(`Couldn't delete the side question's session: ${e.message ?? e}`, true));
+  }
+}
+
+function closeAside(a) {
+  const parent = a.aside;
+  discardAsideChat(a);
+  showAsides();
+  if (chats.get(activeId) === parent) parent.input.focus();
+}
+
+// Keep as fork: the aside becomes a chat tab right after its chat's, named
+// like a fork, redrawn from its transcript (the conversation it copied and
+// its own questions), with every tool from its next message.
+async function keepAside(a) {
+  const parent = a.aside;
+  if (!a.resumable) return;
+  await a.ready;
+  try {
+    a.quietExit = true;   // its read-only process is stopped
+    await neel.keepAside(a.id);
+  } catch (e) {
+    a.quietExit = false;
+    window.nimiumEditor?.notice(`Couldn't keep the side question: ${e.message ?? e}`, true);
+    return;
+  }
+  asides.delete(parent.id);
+  a.running = false;
+  a.pending = 0;
+  a.fork = null;
+  a.keptNote = true;   // its next message says it can edit again
+  a.becomeChat();
+  if (chats.has(parent.id)) parent.tab.after(a.tab);
+  else $("#tab-list").append(a.tab);
+  const order = [...chats.values()];
+  order.splice(chats.has(parent.id) ? order.indexOf(parent) + 1 : order.length, 0, a);
+  chats.clear();
+  for (const c of order) chats.set(c.id, c);
+  a.hide();   // drawn again from the transcript by `activate`
+  activate(a.id);
+  showAsides();
+  await a.rename(`↳ ${parent.title.replace(/^↳ /, "")}`);   // also saves chats.json
+}
+
+// Insert in chat: `text` (an aside's reply, its Markdown, or a part of it
+// selected) goes into the chat's message box at its cursor, quoted under a
+// label with the question it answers, on lines of its own. Never sent.
+function insertFromAside(a, replyNode, text = replyNode?.replyText ?? "") {
+  const parent = a.aside;
+  if (!parent || !text.trim()) return;
+  if (!chats.has(parent.id)) {
+    window.nimiumEditor?.notice("The chat this side question is about is closed.", true);
+    return;
+  }
+  // The question: the user message before the reply, without its quote.
+  let q = replyNode ?? null;
+  while (q && !q.matches(".msg.user")) q = q.previousElementSibling;
+  const asked = (q?.textContent ?? "").split(/\r?\n/).filter((l) => !/^\s*>/.test(l))
+    .join(" ").replace(/\s+/g, " ").trim();
+  const short = asked.length > 120 ? asked.slice(0, 120).trimEnd() + "…" : asked;
+  const label = short ? `(From a side question: "${short}")` : "(From a side question)";
+  const quoted = text.replace(/\s+$/, "").split(/\r?\n/).map((l) => (l.trim() ? `> ${l}` : ">")).join("\n");
+  if (activeId !== parent.id) activate(parent.id);
+  window.nimiumLayout?.showPanel("chat");
+  const ta = parent.input;
+  const at = ta.selectionEnd, v = ta.value;
+  const before = at === 0 ? "" : v[at - 1] === "\n" ? (at > 1 && v[at - 2] === "\n" ? "" : "\n") : "\n\n";
+  ta.setRangeText(`${before}${label}\n${quoted}\n\n`, at, at, "end");
+  parent.fitInput();
+  ta.focus();
+}
+
+// The panel and the selection button (aside.js): "Ask aside" on text
+// selected in a chat's log, "Insert in chat" in an aside's.
+let asidePanel = null;
+import("./aside.js").then(({ setupAsides }) => {
+  asidePanel = setupAsides({
+    panel: $("#aside"),
+    // The chat or aside whose log holds `node`, if any.
+    logOf(node) {
+      const c = chats.get(activeId);
+      if (c?.log.contains(node)) return { kind: "chat", owner: c, log: c.log };
+      const a = c && asides.get(c.id);
+      if (a?.log.contains(node)) return { kind: "aside", owner: a, log: a.log };
+      return null;
+    },
+    ask: (chat, text) => openAside(chat, { quote: text }),
+    insert: (aside, text, node) => insertFromAside(aside, node?.closest?.(".msg") ?? aside.log.lastElementChild, text),
+    close() { const a = asides.get(activeId); if (a) closeAside(a); },
+  });
+  showAsides();
+}).catch((e) => console.warn("No side questions: aside.js not loaded:", e));
+
 // Chat tabs are dragged along the bar (tabdrag.js, decided 2026-12-02); the
 // new order goes into `chats` and so into chats.json, which keeps it across
 // reloads and restarts.
@@ -3131,6 +3437,7 @@ async function closeChat(id) {
   const chat = chats.get(id);
   if (!chat) return;
   const ids = [...chats.keys()];
+  if (asides.has(id)) discardAsideChat(asides.get(id));
   chats.delete(id);
   chat.tab.remove();
   chat.pane.remove();
@@ -3147,7 +3454,7 @@ async function closeChat(id) {
 // --- startup ---------------------------------------------------------------------
 
 neel.expose("claudeEvents", (sessionId, lines) => {
-  const chat = chats.get(sessionId);
+  const chat = chats.get(sessionId) ?? asideOf(sessionId);
   if (!chat) return;
   for (const line of lines) {
     let ev;
@@ -3309,7 +3616,7 @@ $("#chat").addEventListener("drop", (e) => {
 // For the chat's find bar (chatfind.js): the active chat's tab, pane and log.
 // A click outside a chat's open popover (or in another chat) closes it.
 document.addEventListener("pointerdown", (e) => {
-  for (const c of chats.values()) {
+  for (const c of [...chats.values(), ...asides.values()]) {
     if (!c.pop.hidden && !c.pop.contains(e.target) && !c.meterBtn.contains(e.target)) c.closeDetails();
     if (!c.pickPop.hidden && !c.pickPop.contains(e.target) && !c.modelBtn.contains(e.target)
         && !c.modeBtn.contains(e.target) && !c.cacheBtn.contains(e.target)) c.closePicker();
@@ -3323,7 +3630,7 @@ document.addEventListener("visibilitychange", redrawCacheClock);
 window.addEventListener("focus", redrawCacheClock);
 
 window.nimiumChat = {
-  busyCount: () => [...chats.values()].filter((c) => c.pending > 0).length,
+  busyCount: () => [...chats.values(), ...asides.values()].filter((c) => c.pending > 0).length,
   active() {
     const c = chats.get(activeId);
     return c ? { id: c.id, tab: c.tab, pane: c.pane, log: c.log } : null;
@@ -3340,11 +3647,13 @@ window.addEventListener("keydown", (e) => {
   const mod = /mac|iphone|ipad/i.test(PLATFORM) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== "a" || e.defaultPrevented) return;
   const c = chats.get(activeId);
+  const a = c && asides.get(c.id);
   const focus = document.activeElement;
-  if (!c || !focus || !(c.pane.contains(focus) || c.tab.contains(focus))) return;
-  if (focus.matches("input, textarea, select")) return;
+  if (!c || !focus) return;
+  const log = a?.pane.contains(focus) ? a.log : c.pane.contains(focus) || c.tab.contains(focus) ? c.log : null;
+  if (!log || focus.matches("input, textarea, select")) return;
   e.preventDefault();
-  window.getSelection().selectAllChildren(c.log);
+  window.getSelection().selectAllChildren(log);
 });
 
 (async () => {
@@ -3352,6 +3661,10 @@ window.addEventListener("keydown", (e) => {
   $("#workspace").textContent = workspace;
   document.title = `Nimium — ${workspace.split(/[\\/]/).pop()}`;
   claudeBanner.check();  // not awaited: the page doesn't wait for claude
+  // Side questions left from before the reload are thrown away (see "side questions").
+  neel.discardAsides().then((errors) => {
+    for (const m of errors) console.warn("Side question not deleted:", m);
+  }, (e) => console.warn("Side questions not discarded:", e));
   await mdReady;         // replies are drawn as Markdown from the start
 
   const saved = await neel.loadChatList();

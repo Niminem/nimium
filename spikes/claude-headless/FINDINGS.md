@@ -303,6 +303,44 @@ for the chat's model and mode pickers.
 - `/model <name>` and `/effort <level>` change the session like
   `set_model` / `apply_flag_settings`, without Nimium's pickers knowing.
 
+## Hooks and a fork's prompt cache (2.1.330, Windows, 2026-12-03)
+
+For side questions (read-only forks; claude.nim "Read-only sessions").
+
+- **PreToolUse hooks over the control protocol**, as the Agent SDK does:
+  an `initialize` control request with
+  `"hooks": {"PreToolUse": [{"hookCallbackIds": ["<id>"]}]}` (no
+  `matcher`: every tool), sent before the first message, is answered
+  `success`. Each tool call then comes as a control request
+  `{"subtype": "hook_callback", "callback_id": "<id>", "input":
+  {"tool_name", "tool_input", "hook_event_name": "PreToolUse", ...},
+  "tool_use_id"}`, waiting for a `control_response` whose `response` is
+  the hook's output. `{}` decides nothing (the normal permission flow
+  follows: a Read inside the cwd just runs); `{"hookSpecificOutput":
+  {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+  "permissionDecisionReason": "..."}}` refuses it: the tool's result is
+  an error `PreToolUse:<Tool> hook error: <reason>` that Claude reads, and
+  nothing runs. The tool list in `init` is unchanged (32 tools either
+  way), so the cached prefix is too.
+- **A fork reads its parent's prompt cache**, given the same model,
+  effort and tools (the system prompt is recorded per conversation and
+  reused on resume; `--system-prompt-snapshot`, on by default). After a
+  three-turn chat in a live process, a fork's first call read 32,364
+  tokens from the cache and wrote 455. A hook doesn't change that (a fork
+  with one read 30,245, without 30,178).
+- **The first resume of a one-turn chat misses ~8k tokens**: its first
+  call reads only up to the system prompt's breakpoint (22,249 of ~30k)
+  and writes the rest again. The request's messages are the same as the
+  live one's (the transcript's `api-request` records hash them alike);
+  the live call's only cache breakpoint is at the start of the first
+  message, more than the cache's 20-block lookback before the resumed
+  request's. A live chat's second turn misses the same way (9,805
+  written). After a few turns the breakpoints are near the end and a
+  fork hits. Transcripts record each API request: `api-request` (params,
+  `cacheControl` breakpoints, `tail`: the hashes of its messages) and
+  `api-request-blob` (`hash`, `message`), `api-request-shape` (system,
+  tools).
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.

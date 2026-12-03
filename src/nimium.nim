@@ -464,8 +464,56 @@ proc saveFinish(id: string): FileStat {.expose.} =
 
 # --- chat ----------------------------------------------------------------------------
 
+# Side questions ("asides", decided 2026-12-03; docs/chat.md): a throwaway
+# read-only fork of a chat (`readOnly` in nimium/claude). The ids of the
+# asides not yet closed or kept are in `.nimium/asides.json`, so the
+# history list and chat names leave them out even after a crash, and the
+# page discards them all when it loads (a reload closes the panel).
+# Discarding one deletes its transcript outright: Nimium made it and never
+# lists it, so the Recycle Bin / Trash would only fill up with them.
+
+proc asideIds(): HashSet[string] =
+  for n in loadState("asides.json", newJArray()).getElems:
+    if n.kind == JString: result.incl n.getStr
+
+proc sameId(n: JsonNode; id: string): bool = n.kind == JString and n.getStr == id
+
+proc noteAside(sessionId: string) =
+  withLock stateLock:
+    let path = root() / ".nimium" / "asides.json"
+    var list = newJArray()
+    if fileExists(path):
+      try: list = parseJson(readFile(path))
+      except CatchableError: discard
+    if list.kind != JArray: list = newJArray()
+    for n in list:
+      if sameId(n, sessionId): return
+    list.add %sessionId
+    createDir(path.parentDir)
+    writeFile(path, pretty(list))
+
+proc removeEntry(root, rel: string) {.nimcall, gcsafe.} =
+  ## `trashChat`'s `TrashProc` for asides: deletes instead of moving to the trash.
+  let path = root / rel
+  if dirExists(path): removeDir(path)
+  elif fileExists(path): removeFile(path)
+
+proc discardOne(sessionId: string) =
+  ## Stops an aside and deletes what Claude Code keeps of it. Raises when
+  ## the transcript can't be deleted; it then stays in asides.json.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  stopSession(sessionId)
+  let path = findTranscript(defaultProjectsDir(), root(), sessionId)
+  if path.len > 0:
+    try:
+      discard trashChat(defaultProjectsDir(), root(), sessionId, removeEntry)
+    except HistoryError:
+      removeFile(path)   # not listed: no prompt in it yet
+  dropFromState("asides.json", sessionId, sameId)
+
 proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
-                 mode = ""; forkFrom = ""; forkAt = ""; name = ""): string {.expose.} =
+                 mode = ""; forkFrom = ""; forkAt = ""; name = "";
+                 aside = false): string {.expose.} =
   ## Starts a chat session in the workspace and returns its id (a new one
   ## when `sessionId` is empty). Events arrive through `claudeEvents`.
   ## `model`, `effort`, `mode`: "" = the user's Claude Code settings.
@@ -476,11 +524,17 @@ proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
   ## at. It is started as a fork until its own transcript exists (Claude
   ## Code writes it with the first message), then resumed like any chat;
   ## `resume` is ignored.
+  ## `aside`: a side question (see above): read-only, noted in asides.json
+  ## until `discardAside` or `keepAside`; usually a fork too.
   result = if sessionId.len > 0: sessionId else: newSessionId()
   let root = block:
     {.cast(gcsafe).}: workspace
   var opts = SessionOptions(cwd: root, resume: resume, model: model,
-                            effort: effort, permissionMode: mode, allowBypass: true)
+                            effort: effort, permissionMode: mode, allowBypass: true,
+                            readOnly: aside)
+  if aside:
+    discard chatItemsName(result)   # refuses what isn't a session id
+    noteAside(result)
   if forkFrom.len > 0:
     discard chatItemsName(forkFrom)   # refuses what isn't a session id
     if forkAt.len > 0: discard chatItemsName(forkAt)
@@ -502,8 +556,9 @@ proc chatTitle(title, sessionId: string; openTitles: seq[string]): string {.expo
   ## this chat's left out by the page) and every chat in the history list,
   ## hidden ones too, but `sessionId` ("" for a chat not made yet).
   var taken = openTitles
+  let asides = asideIds()
   for s in listChats(defaultProjectsDir(), root()):
-    if s.id != sessionId: taken.add s.title
+    if s.id != sessionId and s.id notin asides: taken.add s.title
   freeTitle(title, taken)
 
 proc claudeRename(sessionId, title: string) {.expose.} =
@@ -563,6 +618,26 @@ proc claudeSessionState(sessionId: string): SessionState {.expose.} =
   ## request lines of a session.
   sessionState(sessionId)
 
+proc discardAside(sessionId: string) {.expose.} =
+  ## Closes a side question: stops it and deletes its session (see "Side
+  ## questions" above).
+  discardOne(sessionId)
+
+proc keepAside(sessionId: string) {.expose.} =
+  ## "Keep as fork": the aside becomes a chat like any other. Its read-only
+  ## process is stopped; the page resumes it with every tool on its next
+  ## message, and it shows in the history list from now on.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  stopSession(sessionId)
+  dropFromState("asides.json", sessionId, sameId)
+
+proc discardAsides(): seq[string] {.expose.} =
+  ## Discards every aside left (the page calls it when it loads: a reload
+  ## closes the panel). Returns why some couldn't be deleted.
+  for id in asideIds():
+    try: discardOne(id)
+    except CatchableError as e: result.add e.msg
+
 # --- earlier chats (see nimium/history) -----------------------------------------------
 
 proc hiddenChats(): HashSet[string] =
@@ -574,12 +649,15 @@ proc hiddenChats(): HashSet[string] =
 proc chatHistory(): seq[ChatSummary] {.expose.} =
   ## Every earlier Claude Code chat in this workspace, newest first,
   ## including ones started outside nimium, with `hidden` set for those
-  ## hidden in the list.
-  result = listChats(defaultProjectsDir(), root())
+  ## hidden in the list. Side questions are left out.
+  let asides = asideIds()
   let hidden = hiddenChats()
-  for s in result.mitems: s.hidden = s.id in hidden
+  for s in listChats(defaultProjectsDir(), root()):
+    if s.id in asides: continue
+    var s = s
+    s.hidden = s.id in hidden
+    result.add s
 
-proc sameId(n: JsonNode; id: string): bool = n.kind == JString and n.getStr == id
 proc chatOf(n: JsonNode; id: string): bool = n.kind == JObject and n{"id"}.getStr == id
 
 proc setChatHidden(sessionId: string; hidden: bool) {.expose.} =

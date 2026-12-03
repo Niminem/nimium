@@ -295,6 +295,47 @@ a line in CLAUDE.md's "Ruled out or left for later".
   are expected to be short-lived: deleting one is the history list's
   delete.
 
+- **Side questions, "asides"** (decided 2026-12-03): a throwaway
+  conversation about a chat, like the terminal's `/btw`, so a quick
+  question neither grows the chat's context nor needs a fork. **Three ways
+  in, no right-click menu** (it would replace Chrome's own: Copy, Inspect,
+  spelling) **and no shortcut** (the user's choice): an icon beside the
+  fork icon on each reply (the aside sees the conversation up to that
+  reply, like a fork from it); selecting text in a chat's log shows an
+  **"Ask aside"** button by the selection (the whole conversation, the
+  selection quoted in the aside's message box for the question to follow);
+  and **`/btw <question>`** in the message box, Nimium's own entry in the
+  `/` list (headless Claude Code has no `/btw`), sent at once. **It sees
+  the whole conversation**: a fork in its own process, with the chat's
+  model, effort and mode, which keeps the prompt cache (checked
+  2026-12-03 on Haiku: after a three-turn chat its first call read 32k
+  tokens from the cache and wrote 455; FINDINGS.md). **Read-only**: Read,
+  Grep and Glob; every other tool is refused by a PreToolUse hook through
+  the control protocol, which leaves the tool list (and so the cache) as
+  it is; reads still follow the user's permission rules. **Follow-ups**
+  in the same panel, a floating one over the editor that doesn't block it
+  (the chat can still be read and scrolled), one aside per chat, the panel
+  showing the active chat's. **Discarded on close**: an **× button** (the
+  user's Mac has a virtual keyboard where Escape often doesn't work) and
+  Escape. Closing stops it and deletes its session outright, not to the
+  Recycle Bin / Trash (Nimium made it and never lists it; it would only
+  pile up there); a page reload closes it too. It never shows in the
+  history list. **Keep as fork** turns it into a tab right after its
+  chat's, named like a fork ("↳ <title>"), with the conversation and the
+  aside's questions and answers, and every tool from its next message.
+  **Insert in chat**: an icon on each of the aside's replies, and an
+  "Insert in chat" button on a selection in the aside, put the reply (or
+  the selected part) into the chat's message box at its cursor, quoted
+  with `>` under a label line, `(From a side question: "<question>")`;
+  never sent by itself. The label matters more than the button: without
+  it the chat's Claude would read text it has no memory of writing, and
+  take it for its own. **Notes to Claude**: an aside's first message starts
+  with a line saying it is a read-only side question the chat won't see
+  (so it answers instead of trying to edit), and a kept fork's next
+  message with one saying it can edit again (found 2026-12-03: without it
+  the kept fork went on refusing, since its conversation said it
+  couldn't). Both stay in the transcript, so a redraw shows them.
+
 - **Chat names** (decided 2026-12-02): **no two chats of a workspace
   share a name**. Every name Nimium gives a chat (a new chat's first
   message cut to 28 characters, a fork's "↳ <title>", one the user types)

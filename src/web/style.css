@@ -748,7 +748,7 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   overflow-wrap: break-word;
 }
 .msg.md-body > :first-child { margin-top: 0; }
-.msg.md-body > :last-child, .msg.md-body > :has(+ .chat-fork:last-child) { margin-bottom: 0; }
+.msg.md-body > :last-child, .msg.md-body > :has(+ .reply-acts:last-child) { margin-bottom: 0; }
 .msg.md-body :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 0.4em; }
 .msg.md-body h1 { font-size: 1.3em; padding-bottom: 0.2em; }
 .msg.md-body h2 { font-size: 1.15em; padding-bottom: 0.2em; }
@@ -788,25 +788,78 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 .chat-copy .icon-done, .chat-copy.copied .icon-copy { display: none; }
 .chat-copy.copied .icon-done { display: block; }
 
-/* Fork from here (app.js "forks"): on a reply's bottom right corner, shown
-   on hover like the copy button. */
+/* A reply's icons (app.js "forks", "side questions"): Ask aside and Fork
+   on a chat's reply, Insert in chat on an aside's; on its bottom right
+   corner, shown on hover like the copy button. */
 .msg.assistant { position: relative; }
-.chat-fork {
+.reply-acts {
   position: absolute;
   right: 0;
   bottom: 0;
+  display: flex;
+  gap: 2px;
+  user-select: none;
+}
+.reply-acts > button {
   display: flex;
   padding: 3px;
   color: var(--muted);
   background: var(--bg-raised);
   border-radius: 4px;
   opacity: 0;
-  user-select: none;
 }
-.msg.assistant:hover > .chat-fork, .chat-fork:focus-visible { opacity: 1; }
-.chat-fork:hover { color: var(--text); }
-@media (hover: none) { .chat-fork { opacity: 1; } }
-.chat-fork svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.msg.assistant:hover > .reply-acts > button, .reply-acts > button:focus-visible { opacity: 1; }
+.reply-acts > button:hover { color: var(--text); }
+@media (hover: none) { .reply-acts > button { opacity: 1; } }
+.reply-acts svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- side questions (app.js "side questions", aside.js) ---
+   The panel floats over the editor's bottom right at first (aside.js then
+   gives it a left and top, and keeps it inside the editor); the corner
+   resizes it. Under the notices (z-index 10), over the editor. */
+#aside {
+  position: absolute;
+  right: 16px;
+  bottom: 36px;
+  width: min(560px, calc(100% - 32px));
+  height: min(620px, calc(100% - 96px));
+  min-width: 300px;
+  min-height: 220px;
+  z-index: 9;
+  display: flex;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .5);
+  background: var(--bg);
+  overflow: hidden;
+  resize: both;
+}
+#aside[hidden] { display: none; }
+#aside.moving { user-select: none; }
+.aside-pane .pane-head { cursor: move; grid-template-columns: auto 1fr auto; background: var(--bg-raised); }
+/* The name can't be renamed here: the header under it takes the drag. */
+.aside-pane .chat-name { grid-column: 1; color: var(--muted); pointer-events: none; }
+.aside-pane .chat-name:disabled { opacity: 1; }
+.aside-pane .status { grid-column: 2; }
+.aside-acts { grid-column: 3; display: flex; align-items: center; gap: 6px; cursor: default; }
+.aside-keep { padding: 1px 8px; font-size: 12px; }
+.aside-close { font-size: 16px; line-height: 1; padding: 0 6px; }
+
+/* "Ask aside" / "Insert in chat" by a selection in a log (aside.js). */
+.sel-ask {
+  position: fixed;
+  z-index: 30;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: none;
+  border-radius: 4px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .45);
+}
+.sel-ask:hover { filter: brightness(1.08); }
+.sel-ask[hidden] { display: none; }
 
 .note { font-size: 12px; color: var(--muted); text-align: center; }
 .note.error { color: var(--error); }
