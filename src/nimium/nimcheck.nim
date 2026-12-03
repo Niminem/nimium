@@ -16,8 +16,8 @@
 ##
 ## Lines are 1-based and columns are 1-based byte offsets (a column after
 ## "é" counts two). Paths are whatever nim printed; run it with
-## `--listFullPaths:on` to get absolute ones. The parser is pure and also
-## meant for the build/run panel, where hints are on.
+## `--listFullPaths:on` to get absolute ones. The parser is pure and reads
+## output with hints on too.
 ##
 ## Placing. `placeMessages` decides where each message shows in the
 ## workspace (the user's choices, 2026-11-26):

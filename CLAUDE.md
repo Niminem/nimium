@@ -27,7 +27,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/bigfile.nim` | The viewer for files over 50 MB, server side: a sparse line index per file, line ranges, find in chunks |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
-| `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser (reusable for build output), placing problems in the workspace |
+| `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser, placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
@@ -67,6 +67,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md` | The user's product decisions per area (see Product decisions below) |
 | `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
+| `spikes/terminal/` | The PTY interface (`pty.nim`) and its backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux), `tpty.nim` checks them, FINDINGS.md says what was checked on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
 | `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `treview`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
@@ -194,6 +195,7 @@ into this file.
 | Editor tabs and the preview tab, the tree, changes on disk, select all, folding the panels, word wrap, the image viewer, languages and colors, find in files, files from the OS, Open with Default App | [docs/editor.md](docs/editor.md) |
 | `nim check`, nimsuggest, definitions, completion | [docs/code-intelligence.md](docs/code-intelligence.md) |
 | File sizes, big files, the viewer over 50 MB, the memory budget, long chats | [docs/memory.md](docs/memory.md) |
+| The terminal panel, PTYs per OS, the bottom panel's Problems / terminal switch | [docs/terminal.md](docs/terminal.md) |
 | A call or event between the page's modules | [docs/frontend.md](docs/frontend.md) |
 | Claude Code's stream-json protocol, transcripts, control requests | [spikes/claude-headless/FINDINGS.md](spikes/claude-headless/FINDINGS.md) |
 | Known gaps and bugs | [docs/open-ends.md](docs/open-ends.md) |
@@ -249,6 +251,9 @@ Each area's doc has the reasons.
   (editor.md).
 - Dragging files out of the browser: Reveal replaces it (editor.md).
 - Editing files over 50 MB, ever (memory.md).
+- A Build / Run button or build panel: the terminal replaces it; Claude
+  seeing or typing into the terminals: only Mod+L snapshots
+  (terminal.md).
 - **Extensions are much further out** (said 2026-11-30): hooks for user
   extensions (Vim bindings, for example). Not on the roadmap yet; until
   then the README tells people to fork the repo and point an agent at it.
@@ -258,11 +263,11 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
-   file or a chosen project file, output in a bottom panel, error lines
-   clickable (reuse `parseMessages` in `nimcheck.nim`). When a build or run
-   ends, call `syncWithDisk` (editor.js) so its output shows at once, not
-   on the next 2 s disk check.
+1. Terminals in the bottom panel (replaces the build/run panel, decided
+   2026-12-03): designed in [docs/terminal.md](docs/terminal.md), whose
+   "Building it" has the steps. The PTY layer per OS is proven on Windows
+   in [spikes/terminal/](spikes/terminal/FINDINGS.md); macOS and Linux
+   get theirs working when they're tested.
 2. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
