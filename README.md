@@ -456,6 +456,9 @@ Much further out, and not on the roadmap yet:
   to how you work (Vim bindings, for example) without forking it.
 - **More languages.** Beyond colors: checks, go to definition and
   completion for languages other than Nim.
+- **Local speech.** Talking to Claude and hearing its replies the same way
+  on every OS, through speech models running on your own machine (Whisper
+  and Piper, or similar).
 
 ## License
 

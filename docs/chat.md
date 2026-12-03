@@ -345,6 +345,54 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the kept fork went on refusing, since its conversation said it
   couldn't). Both stay in the transcript, so a redraw shows them.
 
+- **Voice: read aloud and Tidy, no mic button** (decided 2026-12-03, not
+  built). **No mic button for now**: people talk to the chat through
+  their OS's dictation (Win+H on Windows, Fn twice on macOS), which
+  already types into the message box. A page can't start the OS's
+  dictation; the server could press Win+H on Windows, but macOS's
+  dictation key can't be pressed reliably (and pressing keys for another
+  app needs the Accessibility permission), and Linux desktops have no
+  dictation. A button that works on one OS and is a hint on the others
+  isn't worth having (the user's call). **Not Chrome's Web Speech API**
+  for dictation: Nimium will be public and not Chrome-only, Firefox
+  doesn't have it, Brave turns it off, and the audio goes to Google. A
+  mic button comes only when it works the same on every OS, which means
+  local speech models, left for later (below).
+  **Tidy** (a working name): a button by the message box that sends its
+  text to Haiku to clean up dictation, ten minutes of it included: filler
+  words out, punctuation and paragraphs in, misheard code words fixed
+  from the workspace's names (file names, symbols). Never rewritten or
+  summarized: the words stay the user's. The result replaces the text,
+  and Mod+Z brings back the original; nothing is sent. **Only on a
+  click**: Nimium can't tell when the OS's dictation ends, and nothing
+  runs by itself. Claude reads raw dictation fine; tidying is for the
+  user reading it back and for the transcript, and code words are the
+  one fix that matters to Claude.
+  **Read aloud**: a speaker icon on each of Claude's replies, beside the
+  fork and aside icons, on hover. **Rules on the reply's Markdown, not
+  Haiku, decide whether it's plain** (instant, free): prose is read at
+  once, lightly cleaned (a path said as its file name); code blocks,
+  tables, a lot of inline code or a long reply go to Haiku first, to be
+  rewritten for speaking. **Spoken by the browser** (`speechSynthesis`,
+  on every OS and in every major browser; the voices are the OS's, so
+  a voice picker), fed one sentence at a time: Chrome cuts long passages
+  off after about 15 s with some voices, and speech can start on Haiku's
+  first sentence. A second click stops it; one reply at a time. The chat
+  model is not asked to add a spoken version to its replies (more text
+  in the transcript, and it changes how the model answers).
+  **Both Haiku calls** go through one lean `claude -p` on the server
+  (the user's login, no API key): a short system prompt and no tools, to
+  check, since a bare `claude -p` loads Claude Code's whole system
+  prompt and tool list.
+  **Local speech models are left for later** (said 2026-12-03, not on
+  the roadmap): Whisper (whisper.cpp) for a mic button on every OS,
+  Linux included, and Piper or similar for better voices. As discussed:
+  each is a binary and a model file run as a child process on demand,
+  like nimsuggest, with no Ollama, Python or GPU needed; Piper's state is
+  to check (its MIT repo was archived in 2025 for a GPL, Python-first
+  successor, as remembered, not verified), and sherpa-onnx might cover
+  both with one install. The README lists it under "Much further out".
+
 - **Chat names** (decided 2026-12-02): **no two chats of a workspace
   share a name**. Every name Nimium gives a chat (a new chat's first
   message cut to 28 characters, a fork's "↳ <title>", one the user types)

@@ -194,7 +194,7 @@ into this file.
 
 | Before you touch... | Read |
 |---|---|
-| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the prompt cache clock, the model / effort / mode pickers, the message box, forks and side questions, the Claude-missing banner | [docs/chat.md](docs/chat.md) |
+| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the prompt cache clock, the model / effort / mode pickers, the message box, forks and side questions, voice (read aloud, Tidy, dictation), the Claude-missing banner | [docs/chat.md](docs/chat.md) |
 | The Markdown preview, raw HTML, emoji, Mermaid, copying into Google Docs / Gmail | [docs/markdown.md](docs/markdown.md) |
 | Editor tabs and the preview tab, the tree, changes on disk, select all, folding the panels, word wrap, the image viewer, languages and colors, find in files, files from the OS, Open with Default App | [docs/editor.md](docs/editor.md) |
 | `nim check`, nimsuggest, definitions, completion | [docs/code-intelligence.md](docs/code-intelligence.md) |
@@ -258,6 +258,10 @@ Each area's doc has the reasons.
 - A Build / Run button or build panel: the terminal replaces it; Claude
   seeing or typing into the terminals: only Mod+L snapshots
   (terminal.md).
+- Speech: Chrome's Web Speech API (Nimium isn't Chrome-only); a mic
+  button before it works the same on every OS (people use their OS's
+  dictation); local speech models (Whisper, Piper): later, not on the
+  roadmap (chat.md).
 - **Extensions are much further out** (said 2026-11-30): hooks for user
   extensions (Vim bindings, for example). Not on the roadmap yet; until
   then the README tells people to fork the repo and point an agent at it.
@@ -267,7 +271,9 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. The open ends in [docs/open-ends.md](docs/open-ends.md).
+1. Read aloud on Claude's replies and Tidy for dictated messages, both
+   with Haiku: designed in [docs/chat.md](docs/chat.md) ("Voice").
+2. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
 
