@@ -327,6 +327,10 @@ Then in Chrome by hand:
   in text tabs; a long chat's Load earlier / Load all, switching chats
   (also while one streams a reply or waits for an approval, which are there
   on the way back), and the note for a chat whose transcript is missing.
+  A long chat switched away from and back shows its last replies once and
+  in order, none added at the bottom, and Load all puts every reply in its
+  place (easiest with `CHUNK_BYTES` set to 6 KB in a scratch copy of
+  `src/`: two turns, then another tab and back).
 - Tab bars that overflow: open enough files and chats to overflow the
   editor's and the chat's tab bars. The tabs keep their full height, the
   bar grows by a thin scrollbar and pushes the editor and the chat log
@@ -385,7 +389,9 @@ Then in Chrome by hand:
   the find bar and a copy of the reply don't pick it up. A click opens
   "↳ <title>" right after the chat's tab, with the same model, effort and
   mode, showing the conversation up to that reply and a note; nothing
-  runs. Its own fork icons fork further. Reload and restart: the unsent
+  runs. Its own fork icons fork further. A fork from a reply of a turn
+  that's still streaming (the text before a tool call) stops at that
+  reply, and Claude in it knows nothing after. Reload and restart: the unsent
   fork is still there, still showing the parent up to that reply. Send a
   message: Claude knows the conversation only up to the fork point; the
   original chat is unchanged (switch back, reload); the history list has
@@ -434,9 +440,16 @@ model, effort and mode of a running chat (`set_model`,
   chat with a tool call: the fork icon, find not finding it, forking from
   a reply, its first message, the original unchanged, reloads, the history
   title, an unsent fork after a reload; `nimble testclaude` forks a real
-  session). Left: a reply forked while it streams, Load earlier in a long
-  fork, copying a reply with the icon, `claude --resume`'s list, a
-  restart.
+  session). Passed only in the Claude desktop browser pane: a fork from a
+  reply while the turn streams, Load earlier in a long fork (before and
+  after its first message), an unsent fork after a restart. Left in
+  Chrome: those three.
+- A long chat switched away from and back (2026-12-02, fixed that day:
+  replies above the loaded chunk were added at the bottom and Load all
+  skipped them). Passed only in the Claude desktop browser pane, with a
+  6 KB `CHUNK_BYTES` and with the real one, also switching back while a
+  reply with a tool call streams. Left in Chrome: switching away and back
+  while a reply streams.
 - Chat names (2026-12-02, by hand in Chrome with Haiku chats: numbered
   first-message names and forks, a fork of a fork, renaming in the header
   with Escape / Enter / clicking away, a clash, a closed and reopened

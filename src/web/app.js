@@ -1709,7 +1709,7 @@ class Chat {
         const { byAnchor } = this.itemsBy();
         if (this.rest === 0) this.placeItems(byAnchor.get(""));
         this.replaying = true;
-        try { for (const ev of this.recent) this.handle(ev); } finally { this.replaying = false; }
+        try { for (const ev of this.recentUnseen()) this.handle(ev); } finally { this.replaying = false; }
         if (this.rest === 0) this.placeItems(this.items);
         for (const node of this.lateNotes) this.append(node);
         this.lateNotes = [];
@@ -1730,6 +1730,20 @@ class Chat {
       this.drawDiagrams();
       if (this.shown) this.log.scrollTop = this.log.scrollHeight;
     }
+  }
+
+  // The live events a redraw must add: those after the newest one the
+  // transcript drawn already has. Older ones were left out because they're
+  // above the loaded chunk (Load earlier draws them in their place; drawn
+  // here they'd land at the bottom and Load earlier would skip them), or
+  // they're a subagent's, never in the main transcript (a reload drops
+  // those too). With none drawn, all are new, unless only the transcript's
+  // last chunk was loaded: then they're all above it.
+  recentUnseen() {
+    for (let i = this.recent.length - 1; i >= 0; i--) {
+      if (this.seen.has(this.recent[i].uuid)) return this.recent.slice(i + 1);
+    }
+    return this.rest > 0 ? [] : this.recent;
   }
 
   // Empties the log of a chat that isn't active (see the header). A chat
