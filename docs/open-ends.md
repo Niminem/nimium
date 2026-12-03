@@ -12,6 +12,14 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   `src/pkg/*.nim`). Worth a minimal repro for Nim's issue tracker.
   Parameter hints (`con`) are not built yet.
 
+- Terminals (2026-12-03): the macOS and Linux PTY backend has never run
+  (`tests/tpty.nim` there first). Links in a terminal resolve relative
+  paths from the workspace, so after a `cd` they may point wrong (or
+  nowhere); files outside the workspace are never linked. Once, right
+  after a shell started, widening the panel dropped part of the first
+  prompt line (ConPTY's repaint against xterm.js's reflow); it didn't
+  happen again.
+
 - `nim check` problems are kept for one run of Nimium (they survive a page
   reload): a restart empties the list until the next save. Files Claude
   changes through Bash are not checked

@@ -33,7 +33,8 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, se
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, review, search, shell, suggest]
+import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, pty, review, search,
+               shell, suggest, terminal]
 
 const
   DefaultPort = 8765
@@ -786,12 +787,70 @@ proc chatPaths(paths: seq[string]): seq[bool] {.expose.} =
   let r = root()
   for p in paths: result.add openable(p, r)
 
+# --- terminals (see nimium/terminal; docs/terminal.md) ---------------------------------
+# Shells in the bottom panel. They live in this process, so they survive a
+# page reload (the page rebuilds them from `terminalList`), and end with
+# Nimium. Output goes to the page as `terminalOutput(id, text, endAt)` pushes,
+# about one per terminal every 16 ms while it prints (`endAt`: see
+# "Scrollback" in nimium/terminal); `terminalExit(id, code)` is
+# the last push of a terminal. The page keeps one `terminalWrite` in flight
+# per terminal, since Neel's workers could swap two.
+
+type
+  TerminalList = object
+    backend: string   ## "conpty" or "unix" (pty.nim's `backendInfo`)
+    build: int        ## Windows' build number, for xterm.js's `windowsPty`
+    terminals: seq[TerminalInfo]
+
+proc pushTerminal(ctx, id: int; output: string; endAt: int; exited: bool;
+                  exitCode: int) {.nimcall, gcsafe.} =
+  ## `TerminalSink`: to the window that started the terminal; dropped when
+  ## it is gone (the scrollback has it for the next page).
+  let win = window(ctx)
+  if win.isNone: return
+  try:
+    if output.len > 0: jsSend(win.get.js, "terminalOutput", @[%id, %output, %endAt])
+    if exited: jsSend(win.get.js, "terminalExit", @[%id, %exitCode])
+  except CatchableError:
+    discard  # disconnected between the lookup and the send
+
+proc terminalStart(cols, rows: int): TerminalInfo {.expose.} =
+  ## A new shell in the workspace (pty.nim's `defaultShell`), `cols` x `rows`.
+  startTerminal(root(), cols, rows, pushTerminal, currentWindowId())
+
+proc terminalWrite(id: int; data: string) {.expose.} =
+  ## Keys and pastes, as xterm.js sends them.
+  writeTerminal(id, data)
+
+proc terminalResize(id, cols, rows: int) {.expose.} =
+  resizeTerminal(id, cols, rows)
+
+proc terminalKill(id: int) {.expose.} =
+  ## The trash button; `terminalExit` follows.
+  killTerminal(id)
+
+proc terminalList(): TerminalList {.expose.} =
+  ## The running terminals in tab order, each with its recent output to
+  ## replay, and what the page's xterm.js needs to know of the PTY.
+  let (backend, build) = backendInfo()
+  TerminalList(backend: backend, build: build, terminals: listTerminals())
+
+proc terminalArrange(ids: seq[int]) {.expose.} =
+  ## The page's tab order, for the next `terminalList`.
+  arrangeTerminals(ids)
+
+proc terminalSnapshot(id: int; text: string): string {.expose.} =
+  ## Mod+L in a terminal: saves its text (the page's plain-text copy of the
+  ## whole buffer) to `.nimium/terminals/` and returns the path for the
+  ## chat's reference, workspace-relative.
+  writeSnapshot(root(), terminalNumber(id), text)
+
 # --- app -----------------------------------------------------------------------------
 
 proc quitNimium() {.expose.} =
   ## The power button. `startApp` returns and `main` stops every chat
-  ## (interrupt, then kill after a grace period), every `nim check` and
-  ## nimsuggest.
+  ## (interrupt, then kill after a grace period), every terminal, every
+  ## `nim check` and nimsuggest.
   ## The page asks first.
   quitApp()
 
@@ -890,6 +949,7 @@ proc main() =
     except OSError as e: stderr.writeLine "Nimium: ", e.msg
   echo "Nimium: ", workspace, " on http://127.0.0.1:", port,
        " (Ctrl-C or the power button stops it)"
+  clearSnapshots(workspace)
   var opener: Thread[int]
   if open:
     createThread(opener, openWhenListening, port)
@@ -907,6 +967,7 @@ proc main() =
     stopChecks()
     stopSearches()
     stopSuggest()
+    stopTerminals()
     stopAll()
 
 when isMainModule:

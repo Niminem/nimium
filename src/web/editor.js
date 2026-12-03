@@ -1432,6 +1432,7 @@ window.addEventListener("keydown", (e) => {
   if (!active || active.image || active.big || !hasPreview(active.path)) return;
   const focus = document.activeElement;
   if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
+  if (focus?.closest?.("#terminals")) return;   // a terminal's own key (terminal.js)
   e.preventDefault();
   e.stopPropagation();
   if (!active.preview && !active.canPreview()) {
@@ -1447,12 +1448,14 @@ window.addEventListener("keydown", (e) => {
 // when the focus is on the tab bar), the rendered document in a Markdown
 // preview. Image tabs and SVG previews select nothing. The viewer for files
 // over 50 MB only holds the lines on screen, so it selects nothing and says
-// why. Inputs (find bars, a rename box) keep their own select all.
+// why. Inputs (find bars, a rename box) keep their own select all, and a
+// terminal in the bottom panel its Ctrl+A (the shell's).
 window.addEventListener("keydown", (e) => {
   const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== "a") return;
   const focus = document.activeElement;
   if (focus && focus !== document.body && !$("#docs").contains(focus)) return;
+  if (focus?.closest?.("#terminals")) return;
   if (focus?.matches?.("input, textarea, select")) return;
   if (active && !active.image && !active.big && !active.preview && focus?.closest?.(".cm-content")) return;
   e.preventDefault();

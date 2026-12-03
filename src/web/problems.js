@@ -30,11 +30,13 @@
 // what the server kept for the same file.
 //
 // Marks in the editor go through `nimiumEditor.setProblems`; clicking an
-// entry in the panel calls `nimiumEditor.reveal`. The panel's height and
-// whether it is open belong to layout.js (`nimiumLayout`). It never opens by
-// itself: the status bar counts toggle it. Opening it from the counts moves
-// the keyboard focus into it; Esc closes it and gives the focus back to what
-// had it before (see "focus" below).
+// entry in the panel calls `nimiumEditor.reveal`. The panel is one of the
+// bottom panel's two views (the other is the terminals); its height and
+// whether it shows belong to layout.js (`nimiumLayout.showBottom("problems")`,
+// `hideBottom()`). It never opens by itself: a click on the status bar
+// counts shows it, or hides the panel when Problems is already showing.
+// Opening it from the counts moves the keyboard focus into it; Esc hides it
+// and gives the focus back to what had it before (see "focus" below).
 //
 // Loaded as a module after editor.js and layout.js (see index.html).
 
@@ -229,13 +231,13 @@ let beforePointer = null;      // the focus just before a click on the counts
 
 function openPanel(from) {
   returnTo = from && from !== document.body ? from : sbButton;
-  nimiumLayout.toggleProblems(true);
+  nimiumLayout.showBottom("problems");
   focusRow(0);
 }
 
 function closePanel() {
   const hadFocus = panel.contains(document.activeElement);
-  nimiumLayout.toggleProblems(false);
+  nimiumLayout.hideBottom();
   if (hadFocus || document.activeElement === document.body) {
     (returnTo?.isConnected ? returnTo : sbButton).focus();
   }

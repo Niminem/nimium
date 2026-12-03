@@ -1,24 +1,25 @@
 # Terminal spike: a shell in a pseudo-terminal, per OS
 
 The PTY layer the terminal panel ([docs/terminal.md](../../docs/terminal.md))
-will stand on: [pty.nim](pty.nim) is the interface (start, read, write,
+stands on. The code has moved into Nimium (2026-12-03):
+[src/nimium/pty.nim](../../src/nimium/pty.nim) is the interface (start, read, write,
 resize, stop, close), and each OS has its own backend:
 
 | OS | Backend | Status |
 |---|---|---|
-| Windows | [pty/conpty.nim](pty/conpty.nim): ConPTY | **All checks pass** (2026-12-03, Windows 11 build 26300, Windows PowerShell 5.1; no `pwsh` on that machine) |
-| macOS | [pty/unixpty.nim](pty/unixpty.nim): `posix_openpt`, login shell | Compiles (`nim check --os:macosx`), **never run** |
-| Linux | [pty/unixpty.nim](pty/unixpty.nim): `posix_openpt` | Compiles (`nim check --os:linux`), **never run** |
+| Windows | [pty/conpty.nim](../../src/nimium/pty/conpty.nim): ConPTY | **All checks pass** (2026-12-03, Windows 11 build 26300, Windows PowerShell 5.1; no `pwsh` on that machine) |
+| macOS | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt`, login shell | Compiles (`nim check --os:macosx`), **never run** |
+| Linux | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt` | Compiles (`nim check --os:linux`), **never run** |
 
 macOS and Linux share one file because the API is the same; the few
 differences are `when` branches. When an OS gets tested, getting
-`tpty.nim` to pass there is the first job, and this table gets its row.
+`tests/tpty.nim` to pass there is the first job, and this table gets its row.
 
 ```
-nim c -r spikes/terminal/tpty.nim
+nim r tests/tpty.nim     # also part of `nimble test`
 ```
 
-[tpty.nim](tpty.nim) starts the default shell in a scratch folder and
+[tests/tpty.nim](../../tests/tpty.nim) starts the default shell in a scratch folder and
 types into it as a user would. Its checks: a command runs; the shell's
 stdout is a terminal; it starts in the folder asked for; UTF-8 both ways
 (`é✓日本`); colors arrive as VT sequences; resize reaches the program;
@@ -71,13 +72,13 @@ key echo and throughput.
 
 ## macOS and Linux: what to watch for when they're run
 
-- `tpty.nim` uses `sleep 300 &` as the program left running: whether it
+- `tests/tpty.nim` uses `sleep 300 &` as the program left running: whether it
   ends on close depends on the shell passing SIGHUP to its jobs (bash and
   zsh do by default; zsh's `NO_HUP` would keep it).
 - The end of output: EIO on Linux, 0 on macOS, both handled; and the
   `ExitCheckMs` wake-up while a shell runs (the one idle wake-up; Windows
   has none).
-- `ptsname` isn't thread-safe: the real module needs a lock around it.
+- `ptsname` isn't thread-safe: `unixpty.nim` holds a lock around it.
 - macOS: the login shell (`-l`) and `TERM=xterm-256color` (set by
-  `tpty.nim`, to be set by Nimium); a repo under `~/Desktop` may need the
+  `tests/tpty.nim` and by Nimium's `terminal.nim`); a repo under `~/Desktop` may need the
   scratch-folder build from CLAUDE.md.

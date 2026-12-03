@@ -1,6 +1,7 @@
-## spikes/terminal/tpty.nim - checks the PTY backend of the OS it runs on.
+## tests/tpty.nim - checks the PTY backend of the OS it runs on
+## (src/nimium/pty.nim; spikes/terminal/FINDINGS.md has what passed where).
 ##
-##   nim c -r spikes/terminal/tpty.nim
+##   nim r tests/tpty.nim        (also run by `nimble test`)
 ##
 ## Each check starts the default shell (pty.nim's `defaultShell`) in a
 ## scratch folder, types into it as a user would and looks for the output.
@@ -15,7 +16,7 @@
 ## to be killed.
 
 import std/[os, osproc, strutils, strtabs, locks, monotimes, times, streams]
-import pty
+import ../src/nimium/pty
 when defined(windows):
   import std/winlean
 else:

@@ -211,6 +211,28 @@ selected entry, Esc closes it. The list never opens by itself.
 Unsaved changes count for the file you ask about, but not for other open
 files until they're saved.
 
+## Terminal
+
+Real terminals live under the editor, in the same panel as the problems
+list: the terminal icon at the bottom left (next to the error counts) or
+Ctrl+\` shows them and starts a shell in the workspace folder (`pwsh` if
+you have it, else Windows PowerShell; your login shell on macOS; `$SHELL`
+on Linux). Click the icon again, or press Ctrl+\` in a terminal, to hide
+the panel; the shells keep running. The **+** opens another terminal, the
+trash ends the active one and whatever runs in it, and `exit` closes its
+tab. Drag tabs to reorder them. Terminals survive a page reload, with
+their output; they end when Nimium does.
+
+Ctrl+C copies when text is selected and stops the running program
+otherwise; Ctrl+V pastes (on macOS Cmd+C and Cmd+V copy and paste, and
+Ctrl+C stops the program, as in Terminal). Other keys go to the shell, except Ctrl+\`,
+Ctrl+P, Ctrl+Shift+F, Ctrl+H, Ctrl+Alt+H and Alt+Z. Ctrl+click a file path
+or a compiler location (`src/app.nim(12, 5) Error: ...`) to open it in
+the editor. To show Claude part of a terminal, select the lines and press
+Ctrl+L: Nimium saves the terminal's text to `.nimium/terminals/` and adds a
+reference to those lines to the chat. Claude never sees the terminals
+otherwise.
+
 ## Claude chat
 
 Press **+** for a new chat, type and press Enter to send (Shift+Enter for a
@@ -350,8 +372,8 @@ are the `CLAUDE*` / `ANTHROPIC*` variables left out.
 
 ## Keyboard shortcuts
 
-On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+G, Ctrl+H
-and Ctrl+Alt+H, and Option where it says Alt.
+On macOS, use Cmd where this says Ctrl, except Ctrl+Space, Ctrl+G, Ctrl+H,
+Ctrl+Alt+H and Ctrl+\`, and Option where it says Alt.
 
 | Keys | Where | Does |
 |---|---|---|
@@ -389,6 +411,10 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Esc | definition popup, completion list | Close it |
 | Up / Down, Enter | problems list | Move between problems / open one |
 | Esc | problems list | Close it, focus back where it was |
+| Ctrl+\` | anywhere | Show the terminal and focus it (starts one if none); in a terminal, hide the panel |
+| Ctrl+C / Ctrl+V | terminal | Copy the selection, or stop the running program / paste |
+| Ctrl+L | terminal, with text selected | Add the selected lines to the chat as a reference |
+| Ctrl+click | path or compiler location in a terminal | Open it in the editor |
 | Enter (Cmd+Down on macOS), double-click | file in the file tree | Open it and focus the editor |
 | F2 (Enter on macOS) | clicked or focused row in the file tree | Rename |
 | Del (Cmd+Backspace on macOS) | clicked or focused row in the file tree | Delete to the Recycle Bin / Trash |

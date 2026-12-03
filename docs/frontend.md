@@ -24,7 +24,19 @@ and keep it up to date when you do.
   editor.js or mdpreview.js. `problems.js` listens
   to those and to the editor's `nimium:file-saved` {path},
   `nimium:path-moved` {from, to, isDir} and `nimium:path-deleted` {path}, and uses
-  `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.toggleProblems`.
+  `nimiumEditor.setProblems`, `reveal`, `toRel` and `nimiumLayout.showBottom("problems")`
+  / `hideBottom()`.
+  The bottom panel (layout.js) shows Problems or the terminals:
+  `nimiumLayout.showBottom(view)` ("problems" | "terminal"),
+  `hideBottom()` and `bottomView()` (the view showing, null while
+  hidden), and `nimium:bottom-changed` {open, view} after each change.
+  `terminal.js` stands alone like `problems.js`: it uses those, plus
+  `nimiumEditor.reveal`, `openFile`, `showFolder`, `toRel` and `notice`
+  for links and errors, and for Mod+L `nimiumChat.addReferences([{path,
+  lines}])` with the snapshot's path, as the editor's Mod+L does. It
+  imports `tabdrag.js`, and xterm.js with `import()`. editor.js leaves its
+  window-level Mod+A and Mod+Shift+V alone while the focus is inside
+  `#terminals`, so they reach the shell.
   `layout.js` folds the side panels: it uses `nimiumEditor.focus()` (focus
   out of a panel that folds), `nimiumEditor.setWrap(on)` (word wrap), and
   marks the chat's handle on `nimium:approval-waiting` (app.js); `search.js` opens a folded tree with

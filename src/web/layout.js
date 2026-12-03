@@ -1,6 +1,6 @@
 // layout.js - the draggable splitters between the file tree, the editor and
-// the chat panel, folding the two side panels away, the problems panel's
-// height, and the editor's word wrap switch.
+// the chat panel, folding the two side panels away, the bottom panel
+// (Problems or the terminals), and the editor's word wrap switch.
 //
 // The widths the user picks are kept in <workspace>/.nimium/layout.json
 // (through `loadLayout` / `saveLayout`; the port, and so the origin, can
@@ -35,20 +35,33 @@
 // Code; caught like Ctrl+H, also with Option on macOS) call
 // `nimiumEditor.setWrap(on)` (editor.js, loaded first).
 //
-// The problems panel (problems.js) sits under the editor. Whether it is open
-// and its height are kept in layout.json too; `nimiumLayout.toggleProblems()`
-// opens or closes it, and its splitter works like the others, vertically.
+// The bottom panel (#bottom, decided 2026-12-03, docs/terminal.md) sits
+// under the editor and shows one of two views: Problems (#problems,
+// problems.js) or the terminals (#terminals, terminal.js). Both share one
+// height and one splitter (#split-bottom, which works like the others,
+// vertically). Whether it is open, which view, and the height are kept in
+// layout.json (`bottomOpen`, `bottomView`, `bottomHeight`; the older
+// `problemsOpen` / `problemsHeight` are read once when those are missing).
+// The view modules decide what their status bar button does and call:
+//   nimiumLayout.showBottom(view)   open the panel on "problems" | "terminal"
+//   nimiumLayout.hideBottom()       hide it (nothing in it stops)
+//   nimiumLayout.bottomView()       the view showing, or null while hidden
+// and hear `nimium:bottom-changed` {open, view} after every change (the
+// terminal fits itself to its new size there). A view that isn't showing
+// has `hidden` set, so `#problems.hidden` says whether Problems shows.
+// The status bar buttons' aria-expanded follow the view showing.
 
 const DEFAULTS = { filesWidth: 240, chatWidth: 440 };
 const MIN = { files: 160, chat: 300, editor: 320 };
-const PROBLEMS = { height: 180, min: 72, editorMin: 120 };
+const BOTTOM = { height: 180, min: 72, editorMin: 120 };
+const VIEWS = { problems: "sb-problems", terminal: "sb-terminal" };  // view -> its status bar button
 const SNAP = 40;   // drag this far past a panel's minimum to fold it
 const POP = 24;    // drag a folded panel's splitter this far out to open it
 
 const css = document.documentElement.style;
 const widths = { ...DEFAULTS };
 const collapsed = { files: false, chat: false };
-const problems = { open: false, height: PROBLEMS.height };
+const bottom = { open: false, view: "problems", height: BOTTOM.height };
 let wrap = false;
 let loaded = false;        // layout.json read
 let approvalEarly = false; // an approval came before that (a reload)
@@ -98,7 +111,7 @@ function save() {
   neel.saveLayout.send({
     filesWidth: Math.round(widths.filesWidth), chatWidth: Math.round(widths.chatWidth),
     filesCollapsed: collapsed.files, chatCollapsed: collapsed.chat,
-    problemsHeight: Math.round(problems.height), problemsOpen: problems.open,
+    bottomHeight: Math.round(bottom.height), bottomOpen: bottom.open, bottomView: bottom.view,
     wrap,
   });
 }
@@ -163,39 +176,58 @@ document.addEventListener("nimium:approval-waiting", () => {
   if (collapsed.chat) PANELS.chat.handle.classList.add("fold-attention");
 });
 
-// --- problems panel ---
+// --- the bottom panel ---
 
-const panel = document.getElementById("problems");
-const panelSplit = document.getElementById("split-problems");
+const panel = document.getElementById("bottom");
+const panelSplit = document.getElementById("split-bottom");
+const viewEls = { problems: document.getElementById("problems"), terminal: document.getElementById("terminals") };
 
 // The panel height that fits the editor column right now.
-function problemsFitted() {
+function bottomFitted() {
   const docs = document.getElementById("docs").clientHeight;
-  return clamp(problems.height, PROBLEMS.min, Math.max(PROBLEMS.min, docs - PROBLEMS.editorMin - 60));
+  return clamp(bottom.height, BOTTOM.min, Math.max(BOTTOM.min, docs - BOTTOM.editorMin - 60));
 }
 
-function applyProblems() {
-  panel.hidden = !problems.open;
-  panelSplit.hidden = !problems.open;
-  document.getElementById("sb-problems").setAttribute("aria-expanded", String(problems.open));
-  const h = problemsFitted();
-  css.setProperty("--problems-height", `${h}px`);
+function applyBottom() {
+  panel.hidden = !bottom.open;
+  panelSplit.hidden = !bottom.open;
+  for (const [view, id] of Object.entries(VIEWS)) {
+    const showing = bottom.open && bottom.view === view;
+    viewEls[view].hidden = !showing;
+    document.getElementById(id).setAttribute("aria-expanded", String(showing));
+  }
+  const h = bottomFitted();
+  css.setProperty("--bottom-height", `${h}px`);
   panelSplit.setAttribute("aria-valuenow", String(Math.round(h)));
 }
 
-function toggleProblems(open = !problems.open) {
-  problems.open = open;
-  applyProblems();
+function setBottom(open, view = bottom.view) {
+  if (bottom.open === open && bottom.view === view) return;
+  // Focus inside a view that hides goes to the editor, as for a folded panel.
+  const was = bottom.open ? viewEls[bottom.view] : null;
+  bottom.open = open;
+  bottom.view = view;
+  if (was?.contains(document.activeElement) && (!open || was !== viewEls[view])) {
+    if (!window.nimiumEditor?.focus?.()) document.activeElement.blur();
+  }
+  applyBottom();
   save();
+  document.dispatchEvent(new CustomEvent("nimium:bottom-changed", { detail: { open, view } }));
 }
+
+const showBottom = (view) => {
+  if (!VIEWS[view]) throw new Error(`no such view: ${view}`);
+  setBottom(true, view);
+};
+const hideBottom = () => setBottom(false);
 
 panelSplit.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
   panelSplit.setPointerCapture(e.pointerId);
   document.body.classList.add("resizing-v");
-  const bottom = panel.getBoundingClientRect().bottom;
-  const move = (ev) => { problems.height = bottom - ev.clientY; applyProblems(); problems.height = problemsFitted(); };
+  const bottomEdge = panel.getBoundingClientRect().bottom;
+  const move = (ev) => { bottom.height = bottomEdge - ev.clientY; applyBottom(); bottom.height = bottomFitted(); };
   const up = () => {
     panelSplit.removeEventListener("pointermove", move);
     panelSplit.removeEventListener("pointerup", up);
@@ -207,18 +239,22 @@ panelSplit.addEventListener("pointerdown", (e) => {
   panelSplit.addEventListener("pointerup", up);
   panelSplit.addEventListener("pointercancel", up);
 });
-panelSplit.addEventListener("dblclick", () => { problems.height = PROBLEMS.height; applyProblems(); save(); });
+panelSplit.addEventListener("dblclick", () => { bottom.height = BOTTOM.height; applyBottom(); save(); });
 panelSplit.addEventListener("keydown", (e) => {
   const dir = { ArrowUp: 1, ArrowDown: -1 }[e.key];
   if (!dir) return;
   e.preventDefault();
-  problems.height = problemsFitted() + dir * (e.shiftKey ? 64 : 16);
-  applyProblems();
-  problems.height = problemsFitted();
+  bottom.height = bottomFitted() + dir * (e.shiftKey ? 64 : 16);
+  applyBottom();
+  bottom.height = bottomFitted();
   save();
 });
 
-window.nimiumLayout = { toggleProblems, showPanel: (name) => togglePanel(name, false) };
+window.nimiumLayout = {
+  showBottom, hideBottom,
+  bottomView: () => (bottom.open ? bottom.view : null),
+  showPanel: (name) => togglePanel(name, false),
+};
 
 // `name` is the panel a splitter sizes; `fromPointer(x)` turns the pointer's
 // x position into that panel's width.
@@ -287,9 +323,9 @@ function splitter(name, fromPointer, grows) {
 splitter("files", (x) => x, 1);
 splitter("chat", (x) => window.innerWidth - x, -1);
 
-window.addEventListener("resize", () => { apply(); applyProblems(); });
+window.addEventListener("resize", () => { apply(); applyBottom(); });
 apply();
-applyProblems();
+applyBottom();
 
 (async () => {
   try {
@@ -300,12 +336,17 @@ applyProblems();
     for (const name of Object.keys(PANELS)) {
       if (typeof saved?.[`${name}Collapsed`] === "boolean") setCollapsed(name, saved[`${name}Collapsed`]);
     }
-    if (typeof saved?.problemsHeight === "number" && saved.problemsHeight > 0) problems.height = saved.problemsHeight;
-    if (typeof saved?.problemsOpen === "boolean") problems.open = saved.problemsOpen;
+    // Before the terminals (2026-12-03) this was the problems panel's.
+    const height = saved?.bottomHeight ?? saved?.problemsHeight;
+    if (typeof height === "number" && height > 0) bottom.height = height;
+    const open = saved?.bottomOpen ?? saved?.problemsOpen;
+    if (typeof open === "boolean") bottom.open = open;
+    if (VIEWS[saved?.bottomView]) bottom.view = saved.bottomView;
     if (typeof saved?.wrap === "boolean") setWrap(saved.wrap);
   } catch (_) { /* keep the defaults */ }
   loaded = true;
   apply();
-  applyProblems();
+  applyBottom();
+  document.dispatchEvent(new CustomEvent("nimium:bottom-changed", { detail: { open: bottom.open, view: bottom.view } }));
   if (approvalEarly && collapsed.chat) PANELS.chat.handle.classList.add("fold-attention");
 })();

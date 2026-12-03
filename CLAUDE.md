@@ -31,6 +31,8 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
+| `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, one flusher thread batching output to the page (~16 ms), UTF-8 held back and cleaned, ~1 MB of scrollback for a reload, tab order, Mod+L snapshots in `.nimium/terminals/` |
+| `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run yet; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the review bar above the message box (files Claude changed, Undo all / Keep all), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
@@ -53,24 +55,26 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/tabdrag.js` | Dragging a tab along its bar to move it, for the editor's and the chat's tab bars (pointer events, a fixed last tab for the preview tab) |
-| `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the problems panel's height and open state, the word wrap switch (Alt+Z, status bar) |
+| `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the bottom panel (Problems or the terminals: open, view, height; `showBottom` / `hideBottom`), the word wrap switch (Alt+Z, status bar) |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
+| `src/web/terminal.js` | The terminals in the bottom panel: tabs (+, trash, dragging), one xterm.js per terminal (loaded on first use), fitting and resizing, one write in flight per terminal, rebuilding after a reload (replay, then a redraw nudge), Ctrl+\`, the terminal's own keys (Ctrl+C copy or interrupt, Ctrl+V), links to compiler locations and paths (Mod+click), Mod+L snapshots as chat references |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting (a StreamLanguage) |
 | `src/web/languages.js` | Which language colors a file (by name or extension) or a Markdown code block (by fence), loading the language bundle on first use; the `syn-*` highlighter shared by the editor and the preview |
 | `src/web/vendor/codemirror.js` | Committed CodeMirror bundle (the core); rebuild via `tools/codemirror/README.md` |
 | `src/web/vendor/codemirror-langs.js` | Committed CodeMirror languages besides Nim (477 KB), imported by languages.js on first use; built with the core by `tools/codemirror` |
 | `src/web/vendor/gemoji.js` | GitHub's emoji shortcodes (name to emoji, from github/gemoji, MIT), loaded by markdown.js only when needed; remake via `tools/gemoji/README.md` |
+| `src/web/vendor/xterm.js`, `xterm.css` | xterm.js 6 and its fit addon (MIT), one ES module, imported by terminal.js when the first terminal opens; rebuild via `tools/xterm/README.md` |
 | `src/web/vendor/mermaid.js` | Mermaid 11.17.2's browser build (MIT, 3.6 MB), fetched by diagrams.js only when a preview has a diagram; update via `tools/mermaid/README.md` |
 | `CHECKS.md` | Checks by hand: the full pass every OS must pass, Windows' still to check, and when each OS last passed |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
-| `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md` | The user's product decisions per area (see Product decisions below) |
+| `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | The user's product decisions per area (see Product decisions below) |
 | `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
-| `spikes/terminal/` | The PTY interface (`pty.nim`) and its backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux), `tpty.nim` checks them, FINDINGS.md says what was checked on which OS |
+| `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `treview`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -263,12 +267,7 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Terminals in the bottom panel (replaces the build/run panel, decided
-   2026-12-03): designed in [docs/terminal.md](docs/terminal.md), whose
-   "Building it" has the steps. The PTY layer per OS is proven on Windows
-   in [spikes/terminal/](spikes/terminal/FINDINGS.md); macOS and Linux
-   get theirs working when they're tested.
-2. The open ends in [docs/open-ends.md](docs/open-ends.md).
+1. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
 

@@ -480,6 +480,38 @@ Then in Chrome by hand:
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
   signed in, a Haiku chat with no banner).
+- The terminals (docs/terminal.md). The status bar reads `✕ 0 ⚠ 0 ·
+  [terminal]`. A click on the terminal icon shows the terminals and starts
+  a shell in the workspace folder (`pwd`), with the focus in it; a second
+  click hides the panel; the counts switch it to Problems and back, at the
+  same height, which a reload and a restart keep with the view. Ctrl+` with
+  the panel hidden shows the terminal and focuses it (starting a shell when
+  there is none), with the focus in it hides the panel, with the focus
+  elsewhere gives it back. Colors (`nim c` errors in red), UTF-8 both ways
+  (`echo é✓日本`), a resize (drag the splitter, fold the chat: the prompt
+  reflows, `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
+  `ping -t` / `sleep 30` and the shell lives on; with text selected Ctrl+C
+  copies instead (Cmd+C on macOS); Ctrl+V pastes; Ctrl+A, Ctrl+L, Ctrl+F
+  go to the shell (what they do is the shell's: in Windows PowerShell
+  Ctrl+A selects the command line, in bash and zsh it goes to the line's
+  start; never the page's select all), while Mod+P, Mod+Shift+F, Ctrl+H /
+  Ctrl+Alt+H and Alt+Z stay the page's. Several terminals: + adds Terminal 2, dragging a tab
+  moves it, and a reload keeps the order, each one's output and the active
+  one; a full-screen program (`edit` on Windows, `vim` / `less` elsewhere)
+  looks right after a reload. Hiding the panel or showing Problems keeps
+  them running. The trash ends the active one and what runs in it (a `ping
+  -t` started with `Start-Process -NoNewWindow` / `sleep 300 &`); `exit`
+  closes its tab; the last one gone hides the panel. The power button
+  ends every shell and what runs in them. Printing a 4 MB file
+  (`cmd /c type`, `cat`) finishes in a few seconds and the page stays
+  usable. Mod+click on `src/a.nim(12, 5)` in `nim c` output, on
+  `src/a.nim:12:5` and on a plain `src/a.nim` opens the file at the spot
+  (a folder shows in the tree); a plain click doesn't; `v1.2` or a missing
+  file is no link. Mod+L with lines selected adds `(Reference:
+  .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and those are the
+  selected lines in that file (long wrapped lines joined); a Haiku chat
+  asked about them reads them. Restarting Nimium empties
+  `.nimium/terminals/`.
 
 ## After a Claude Code upgrade
 
@@ -511,6 +543,10 @@ Nothing.
 
 ### Last verified
 
+- 2026-12-03: the terminals, all of their checks, by hand in Chrome with
+  a real keyboard (Windows PowerShell 5.1; no `pwsh` on this machine),
+  and a Haiku chat reading a Mod+L snapshot. Restarting Nimium emptied
+  `.nimium/terminals/`.
 - 2026-12-03: reviewing Claude's edits, all of its checks, by hand in
   Chrome with Haiku chats, a 3.3 MB file and a file with long lines
   included.

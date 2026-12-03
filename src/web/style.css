@@ -383,6 +383,30 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 }
 #sb-problems:hover { background: var(--bg-input); color: var(--text); }
 #sb-problems .sb-icon-warn { margin-left: 6px; }
+/* `✕ 0 ⚠ 0 · [terminal]`: the dot and the terminal button sit close to the counts. */
+.sb-dot { margin: 0 -14px; color: var(--muted); }
+#sb-terminal {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  line-height: 20px;
+}
+#sb-terminal:hover { background: var(--bg-input); color: var(--text); }
+#sb-terminal[aria-expanded="true"] { color: var(--text); }
+#sb-terminal svg {
+  width: 14px;
+  height: 14px;
+  margin: 3px 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 /* Word wrap for every editor tab (layout.js); gold while on. */
 #sb-wrap {
@@ -400,14 +424,24 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 #sb-problems.has-errors .sb-icon-err, #sb-problems.has-errors .sb-errors { color: var(--error); }
 #sb-problems.has-warnings .sb-icon-warn, #sb-problems.has-warnings .sb-warnings { color: var(--warning); }
 
-/* --- problems panel (problems.js; height and open state: layout.js) --- */
-#problems {
+/* --- the bottom panel: Problems or the terminals (height, open state and
+   view: layout.js) --- */
+#bottom {
   flex: none;
-  height: var(--problems-height, 180px);
+  height: var(--bottom-height, 180px);
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--border);
   background: var(--bg-raised);
+  min-height: 0;
+}
+#bottom[hidden] { display: none; }
+
+/* --- problems panel (problems.js) --- */
+#problems {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
 }
 #problems[hidden] { display: none; }
@@ -456,6 +490,50 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 .problem-item.warning .problem-icon { color: var(--warning); }
 .problem-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .problem-pos { flex: none; font-family: var(--mono); font-size: 12px; }
+
+/* --- terminals (terminal.js; xterm.js draws inside .term-pane) --- */
+#terminals {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#terminals[hidden] { display: none; }
+.term-head {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 4px 0 6px;
+  font-size: 12px;
+}
+#term-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.term-tab {
+  flex: none;
+  padding: 3px 10px 2px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+  font-size: 12px;
+}
+.term-tab:hover { color: var(--text); }
+.term-tab.active { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+.term-tab:focus-visible { outline-offset: -2px; }
+.term-head button.icon { padding: 3px 5px; }
+.term-head button.icon svg { width: 14px; height: 14px; }
+#term-kill:hover { color: var(--error); }
+#term-host { flex: 1; min-height: 0; position: relative; }
+.term-pane { position: absolute; inset: 0 0 2px 8px; }
+.term-pane[hidden] { display: none; }
+.term-empty { margin: 4px 12px; font-size: 12px; }
 
 /* Notices stack at the top right of the editor, just below the tabs, where
    they are seen: the short-lived #notice above the copy box (copies from the OS: progress and name clashes, which

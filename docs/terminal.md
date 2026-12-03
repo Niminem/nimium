@@ -9,9 +9,15 @@ CLAUDE.md's Product decisions apply here too.
 Add new decisions here, dated. Anything that rules something out also gets
 a line in CLAUDE.md's "Ruled out or left for later".
 
-Status (2026-12-03): designed, not built. The PTY layer is proven on
-Windows in [spikes/terminal/](../spikes/terminal/FINDINGS.md); the macOS
-and Linux backend there compiles but has never run.
+Status (2026-12-03): built and checked on Windows, in the Claude desktop
+browser pane (CHECKS.md has what still needs a pass by hand in Chrome).
+The code: `src/nimium/pty.nim` and `pty/` (one backend per OS), the
+shells in `src/nimium/terminal.nim`, the exposed `terminal*` procs in
+`src/nimium.nim`, the page's `src/web/terminal.js`, the bottom panel in
+`layout.js`, xterm.js from `tools/xterm/`; tests in `tests/tpty.nim` and
+`tests/tterminal.nim`. The macOS and Linux backend compiles but has never
+run ([spikes/terminal/FINDINGS.md](../spikes/terminal/FINDINGS.md));
+getting `tests/tpty.nim` to pass is the first job when each is tested.
 
 ## Decisions
 
@@ -98,91 +104,40 @@ and Linux backend there compiles but has never run.
   Nimium starts. With nothing selected, Ctrl+L goes to the shell (clear
   screen) as usual; that's why a selection is needed (on macOS Cmd+L and
   the shell's Ctrl+L never clash).
+- **Shortcuts in a terminal: the VS Code-like set** (decided 2026-12-03).
+  While the focus is in a terminal, the page keeps Ctrl+\`, Mod+P,
+  Mod+Shift+F, Ctrl+H / Ctrl+Alt+H, Alt+Z, and Mod+L with a selection.
+  Ctrl+C copies when text is selected and interrupts otherwise; Ctrl+V
+  pastes. Every other key goes to the shell, so bash loses Ctrl+P and
+  Ctrl+H there, as in VS Code, and Ctrl+A is the shell's, not the
+  editor's select all.
+- **After a reload: replay, then nudge a redraw** (decided 2026-12-03).
+  The page writes each terminal's kept output, which starts at a line
+  start (never inside an escape sequence), then resizes the shell one row
+  smaller and back, so a full-screen program (vim, less, `edit`) repaints
+  itself; a plain shell looks the same.
+- Chosen while building (2026-12-03), not asked:
+  - **Links open with Mod+click**, as a definition does in the editor and
+    links do in VS Code's terminal; a plain click stays the terminal's
+    (focus, selection). Only files and folders in the workspace are
+    links (relative paths count from the workspace, where shells start);
+    the editor opens files outside it only when a chat or nimsuggest
+    named them.
+  - **The last terminal gone hides the panel**, whether by the trash or
+    `exit`, as in VS Code: an empty panel has nothing to show.
+  - **A reload keeps the tabs' order** (the server keeps it,
+    `terminalArrange`); the first tab is the active one after a reload.
+  - **Titles** are "Terminal N" with the lowest free N, as VS Code
+    numbers them; a shell's own window title (OSC 0) isn't shown.
+  - **Snapshots** are named `<N>-<hhmm>.txt`, with `-2`, `-3`, ... for
+    a second one in the same minute, so a reference never points at lines
+    that a later snapshot replaced.
 - **Security.** Anything that reaches the page's websocket gets a shell.
   That's no new kind of hole (chats can already run Bash) and Neel only
   takes `127.0.0.1` with its Host and Origin checks, but keep it in mind
   for anything that would open Nimium to other hosts.
 
-## Building it
+## Left out
 
-The plan as of 2026-12-03, in order. Each step leaves Nimium working.
-
-1. **Move the PTY layer in.** `spikes/terminal/pty.nim` and `pty/` go to
-   `src/nimium/pty.nim` and `src/nimium/pty/` (`conpty.nim`, `unixpty.nim`,
-   `common.nim`), `tpty.nim` to `tests/tpty.nim` (offline: real shells,
-   no Claude, so `nimble test` runs it). Add a lock around `ptsname` in
-   `unixpty.nim` (not thread-safe). Point FINDINGS.md at the new paths;
-   it stays in `spikes/terminal/` as the record of what passed where.
-2. **The server: `src/nimium/terminal.nim`**, built like `claude.nim`
-   (sessions in a table under a lock, gcsafe procs, Neel's rules in
-   CLAUDE.md):
-   - one terminal = a `Pty` plus a reader thread that loops `read`; the
-     pattern is `tpty.nim`'s `Term` / `readLoop`. When `read` returns "",
-     the reader calls `close`, pushes the end, and the terminal is
-     dropped (a shell's own `exit` and the trash button end the same way);
-   - the reader adds output to the terminal's scrollback (a ring of about
-     1 MB, trimmed at a line start) and to a pending batch, holding back
-     an unfinished UTF-8 tail. One flusher thread sends the pending
-     batches every ~16 ms (`jsSend(..., "terminalOutput", [id, text])`, as
-     `pushClaudeEvents` in nimium.nim does for chats) and waits on a
-     condition while nothing is pending, so nothing runs while terminals
-     are idle. ConPTY gives at most ~40 KB per 16 ms (FINDINGS.md);
-   - the shell: `defaultShell()`, the workspace as `cwd`, `childEnv()`
-     (claude.nim) plus `TERM=xterm-256color` on macOS and Linux;
-   - `stopTerminals()` in `main`'s `finally` in nimium.nim, next to
-     `stopAll()`: `stop` every terminal, join the readers (they `close`).
-   - Exposed procs in nimium.nim: `terminalStart(cols, rows)` → id;
-     `terminalWrite(id, data)`; `terminalResize(id, cols, rows)`;
-     `terminalKill(id)` (`stop`; the reader does the rest);
-     `terminalList()` → each terminal's id, title and scrollback, for
-     the page to rebuild them after a reload; `terminalSnapshot(id, text)`
-     → the workspace-relative path of the Mod+L snapshot it wrote.
-     `.nimium/terminals/` is emptied when Nimium starts.
-   - **Keys must arrive in order.** Neel runs exposed procs on a worker
-     pool, so two `terminalWrite` calls in flight can swap. The page keeps
-     one write in flight per terminal and joins what's typed meanwhile
-     into the next one.
-3. **xterm.js, vendored**: `tools/xterm/` like `tools/mermaid/` (a
-   README and a `build.mjs`): `@xterm/xterm` and `@xterm/addon-fit`
-   bundled into `src/web/vendor/xterm.js`, its CSS copied to
-   `src/web/vendor/xterm.css`. Loaded with `import()` when the first
-   terminal opens, as languages.js loads the language bundle, so a page
-   without terminals doesn't pay for it. On Windows set xterm's
-   `windowsPty` option (ConPTY and the build number, which the server
-   can tell the page). Colors from style.css's variables.
-4. **The bottom panel.** Today `#problems` and `#split-problems`
-   (index.html) are the problems panel; layout.js keeps its open state and
-   height in layout.json (`toggleProblems`), problems.js fills it and the
-   `#sb-problems` button. They become one bottom panel with two views:
-   layout.js keeps `{open, view: "problems" | "terminal", height}` (read
-   the old problems keys once), `nimiumLayout` gets a call to show or
-   toggle a view, the status bar gets the dot and `#sb-terminal`.
-   Problems keep working as now.
-5. **The page: `src/web/terminal.js`**: the tabs (+, trash, tabdrag.js),
-   one xterm per terminal, fit on resize (a ResizeObserver, then
-   `terminalResize`), rebuilding from `terminalList()` on load, the
-   ordered writes (step 2), Ctrl+\` (caught on `window` in the capture
-   phase, as layout.js catches Ctrl+H), the link provider (compiler
-   locations and paths into `nimiumEditor.openFile`), and Mod+L: the
-   selection's rows and the whole buffer as plain text from xterm,
-   `terminalSnapshot`, then `nimiumChat.addReferences([{path, lines}])`
-   (docs/frontend.md), as the editor's Mod+L does.
-6. **Docs and checks.** Module header comments; the new files in
-   CLAUDE.md's Layout table; the calls between modules in
-   docs/frontend.md; the terminal's checks in CHECKS.md's full pass (a
-   shell starts in the workspace; colors, resize, UTF-8; Ctrl+C; several
-   terminals; hide and show keeps them; reload keeps them with their
-   output; trash ends what runs in it; power button ends them all; `exit`
-   closes the tab; Ctrl+\`; links open the editor; Mod+L makes a
-   reference Claude can read); remove the "Next up" entry in CLAUDE.md.
-
-## To settle while building
-
-- Which page shortcuts win over the shell while the focus is in a
-  terminal (VS Code's "commands to skip shell"): surely Mod+P, Mod+Shift+F,
-  Ctrl+\`, Ctrl+H / Ctrl+Alt+H; Ctrl+C copies when there is a selection
-  and interrupts otherwise; Ctrl+V pastes.
-- Replaying scrollback that starts in the middle of an escape sequence,
-  and full-screen programs (vim, less) after a reload.
-- Knowing when a command ends (shell integration, OSC 133) is left out:
-  the 2 s disk check already shows new files, and nothing else needs it.
+- Knowing when a command ends (shell integration, OSC 133): the 2 s disk
+  check already shows new files, and nothing else needs it.

@@ -1,4 +1,4 @@
-## spikes/terminal/pty.nim - a program (a shell) in a pseudo-terminal: one
+## nimium/pty.nim - a program (a shell) in a pseudo-terminal: one
 ## interface, one backend per OS.
 ##
 ## Every OS has its own code for this, and only this module knows which:
@@ -9,8 +9,9 @@
 ##   macOS, the end of output) are `when` branches inside. Split it if they
 ##   grow.
 ##
-## Each backend is checked on its own OS (`tpty.nim`; FINDINGS.md says what
-## passed where). The rest of Nimium sees only this interface:
+## Each backend is checked on its own OS (`tests/tpty.nim`;
+## `spikes/terminal/FINDINGS.md` says what passed where). The terminal panel
+## (`terminal.nim`) is built on it. The rest of Nimium sees only this interface:
 ##
 ##   startPty(command, cwd, cols, rows, env): Pty
 ##       Starts `command` (`defaultShell()` for a shell) in a new
@@ -33,6 +34,9 @@
 ##       exit code.
 ##   p.pid
 ##       The shell's process id.
+##   backendInfo(): (name, build)
+##       "conpty" and Windows' build number, or "unix" and 0: the page's
+##       xterm.js handles ConPTY's output a little differently.
 ##
 ## So trashing a terminal is `stop`, and the reader thread, seeing "", calls
 ## `close`; a shell that exits by itself ends the same way.

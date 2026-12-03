@@ -1,4 +1,4 @@
-## spikes/terminal/pty/common.nim - what every PTY backend shares.
+## nimium/pty/common.nim - what every PTY backend shares.
 
 type
   PtyError* = object of CatchableError

@@ -1,4 +1,4 @@
-## spikes/terminal/pty/conpty.nim - the PTY backend for Windows: ConPTY.
+## nimium/pty/conpty.nim - the PTY backend for Windows: ConPTY.
 ##
 ## A pseudo console (`CreatePseudoConsole`, Windows 10 1809 or later) runs
 ## conhost without a window: programs attached to it write to a console as
@@ -144,6 +144,20 @@ proc envBlock(env: StringTableRef): seq[Utf16Char] =
       inc i
     result.add Utf16Char(0)
   result.add Utf16Char(0)
+
+type OsVersionInfoW = object
+  size, major, minor, build, platform: uint32
+  csd: array[128, uint16]
+
+proc rtlGetVersion(info: ptr OsVersionInfoW): int32 {.stdcall, dynlib: "ntdll",
+  importc: "RtlGetVersion".}
+
+proc backendInfo*(): tuple[name: string; build: int] =
+  ## ("conpty", Windows' build number): xterm.js's `windowsPty` option wants
+  ## both. RtlGetVersion, since GetVersionEx lies to an exe without a manifest.
+  var info = OsVersionInfoW(size: uint32(sizeof(OsVersionInfoW)))
+  result = ("conpty", 0)
+  if rtlGetVersion(addr info) == 0: result.build = int(info.build)
 
 proc defaultShell*(): seq[string] =
   ## pwsh when it's on PATH, else Windows PowerShell.

@@ -1,8 +1,8 @@
-## spikes/terminal/pty/unixpty.nim - the PTY backend for macOS and Linux.
+## nimium/pty/unixpty.nim - the PTY backend for macOS and Linux.
 ##
 ## NOT YET RUN on either OS (2026-12-03): written with the Windows backend,
 ## checked to compile with `nim check --os:linux` / `--os:macosx`. Running
-## `tpty.nim` on each OS is the first job when that OS is tested.
+## `tests/tpty.nim` on each OS is the first job when that OS is tested.
 ##
 ## The terminal is a POSIX pseudo-terminal pair: we keep the master, the
 ## shell gets the slave as its stdin, stdout, stderr and controlling
@@ -17,7 +17,8 @@
 ## takes the slave as controlling terminal (TIOCSCTTY), and execs. Our fds
 ## are close-on-exec (Nim opens sockets and files that way; the master and
 ## the stop pipe are set here), so the shell inherits none of Nimium's.
-## `ptsname` isn't thread-safe; the real module should guard it with a lock.
+## `ptsname` isn't thread-safe (a static buffer), so `ptsnameLock` guards it:
+## Neel's workers may start two terminals at once.
 ##
 ## Reading. `read` polls the master and a stop pipe. While the shell runs
 ## it wakes every `ExitCheckMs` to see whether the shell exited (waitpid
@@ -36,7 +37,7 @@
 ## macOS: the shell is a login shell (`-l`), so a Nimium started from Finder
 ## (no PATH from .zprofile) still gets the user's PATH, as Terminal.app does.
 
-import std/[os, posix, strtabs, monotimes, times]
+import std/[os, posix, strtabs, monotimes, times, locks]
 import common
 export common
 
@@ -56,6 +57,9 @@ type
 
 const ExitCheckMs = 250
 
+var ptsnameLock: Lock
+initLock(ptsnameLock)
+
 proc posixOpenpt(flags: cint): cint {.importc: "posix_openpt", cdecl.}
 proc grantpt(fd: cint): cint {.importc, cdecl.}
 proc unlockpt(fd: cint): cint {.importc, cdecl.}
@@ -72,6 +76,10 @@ proc fail(what: string) {.noreturn.} =
 
 proc setCloexec(fd: cint) =
   discard fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) or FD_CLOEXEC)
+
+proc backendInfo*(): tuple[name: string; build: int] =
+  ## Only Windows' ConPTY needs the page to know (see conpty.nim).
+  ("unix", 0)
 
 proc defaultShell*(): seq[string] =
   ## `$SHELL`; else zsh on macOS, bash or sh on Linux. macOS: a login shell.
@@ -95,7 +103,10 @@ proc startPty*(command: openArray[string]; cwd = ""; cols = 80; rows = 24;
   if grantpt(master) != 0 or unlockpt(master) != 0:
     discard posix.close(master)
     fail("grantpt/unlockpt")
-  let slaveName = $ptsname(master)
+  var slaveName: string
+  {.cast(gcsafe).}:
+    withLock ptsnameLock:
+      slaveName = $ptsname(master)
   let slave = posix.open(slaveName.cstring, O_RDWR or O_NOCTTY)
   if slave < 0:
     discard posix.close(master)
