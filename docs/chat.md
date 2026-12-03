@@ -163,7 +163,24 @@ a line in CLAUDE.md's "Ruled out or left for later".
   with a plain text reply at no cost. **Left out of the list** (still
   typed by hand): `fast` (ruled out) and `clear`, which moves the process
   to a new session id and would leave the tab tied to the old transcript
-  (open-ends.md). `@` mentions for files are to be discussed separately.
+  (open-ends.md).
+
+- **`@` mentions** (decided 2026-12-03): a word starting with `@`, at the
+  start of the message or after a space or a new line (not `a@b`), opens
+  a list of the workspace's files and folders over the message box.
+  **A pick becomes `(Reference: <path>)`**, the same form as Mod+L and
+  drags from the tree (relative to the workspace, a folder ending in
+  `/`), not Claude Code's own `@path`: in a terminal that pastes the
+  file's contents into the message up front, and the reference rule
+  (below) says Claude reads files itself (the user's choice). **Folders
+  first** (the user's ask), but within each match level, so a weak
+  folder match never pushes down a file whose name starts with the
+  text. **Each row shows its folder**, greyed, besides the full path on
+  hover (the user asked for hover): two files of the same name tell apart
+  with the keyboard too. A bare `@` lists the open tabs' files, then the
+  workspace's top level. The list is quick open's (`listFiles`, asked
+  each time the list opens); the folders come from the files' paths, so
+  empty folders never show. Workspace only, nothing outside it.
 
 - **References in the message box** (decided 2026-12-02): Mod+L (Cmd+L /
   Ctrl+L) in the editor adds `(Reference: src/foo.nim, lines: 12-30)` (or

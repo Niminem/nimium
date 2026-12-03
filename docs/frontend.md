@@ -38,7 +38,10 @@ and keep it up to date when you do.
   `attachSlashList(textarea, composer, getCommands)` per chat, whose
   `keydown(e)` app.js calls first from the message box's keydown (true:
   the key was used) and `update()` after each input; it knows nothing of
-  the chat.
+  the chat. `mentionlist.js` (the `@` list) is attached the same way,
+  `attachMentionList(textarea, composer, {listFiles, openPaths, format})`,
+  with `neel.listFiles`, `nimiumEditor.openPaths()` (the open tabs'
+  workspace paths) and app.js's reference form.
   `chatfind.js` (find in the chat) uses `nimiumChat.active()` (the active
   chat's tab, pane and log) and `nimium:chat-activated` (app.js), and
   nothing from the renderers. Its bar is `textfind.js`'s `TextFinder`,

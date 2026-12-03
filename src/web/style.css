@@ -1703,8 +1703,9 @@ body.chat-collapsed #fold-chat { right: 0; }
 .md-body var { font-style: italic; }
 
 /* The `/` list over the chat's message box (slashlist.js): upward over the
-   log like the pickers' popovers, one row per command. */
-.slash-list {
+   log like the pickers' popovers, one row per command. The `@` list
+   (mentionlist.js) looks the same. */
+.slash-list, .mention-list {
   position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px);
   z-index: 20;
   max-height: min(50vh, 320px); overflow-y: auto;
@@ -1713,14 +1714,16 @@ body.chat-collapsed #fold-chat { right: 0; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   font-size: 12px;
 }
-.slash-list[hidden] { display: none; }
-.slash-row {
+.slash-list[hidden], .mention-list[hidden] { display: none; }
+.slash-row, .mention-row {
   display: flex; align-items: baseline; gap: 8px; min-width: 0;
   padding: 3px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap;
 }
-.slash-row:hover { background: var(--bg-input); }
-.slash-row[aria-selected="true"] { background: var(--selection); }
+.slash-row:hover, .mention-row:hover { background: var(--bg-input); }
+.slash-row[aria-selected="true"], .mention-row[aria-selected="true"] { background: var(--selection); }
 .slash-name { flex: none; font-family: var(--mono); color: var(--text); }
 .slash-hint { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-family: var(--mono); }
 .slash-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.slash-note { padding: 3px 8px; color: var(--muted); }
+.slash-note, .mention-note { padding: 3px 8px; color: var(--muted); }
+.mention-name { flex: none; font-family: var(--mono); color: var(--text); }
+.mention-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-family: var(--mono); }

@@ -409,6 +409,19 @@ Then in Chrome by hand:
   (after a restart, before its next message) and an unsent fork or new
   chat (named on its first message); each keeps its name after a reload
   and in `claude --resume` in a terminal.
+- `@` mentions in the message box: `@` at the start of the message or
+  after a space or new line opens the list; `me@example.com` doesn't. A
+  bare `@` lists the open tabs' files first, then the top folders and
+  files. `@edit` lists names starting with `edit` first, folders before
+  files; two files of the same name show different grey folders, and
+  hovering a row shows its path; `@src/web/` lists that folder and its
+  files. Up/Down, Enter, Tab and a click put `(Reference: <path>) ` in
+  place of the word (a folder's ending in `/`), the focus staying in the
+  box; a mention in the middle of the message keeps the text after it.
+  Escape closes it until the cursor leaves the word; a word with no match
+  closes it, and Enter then sends. A file created in the tree shows up
+  the next time the list opens. A big workspace (over 20,000 files) says
+  not every file is listed.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -431,6 +444,11 @@ model, effort and mode of a running chat (`set_model`,
 
 ### Still to check
 
+- `@` mentions in the message box (2026-12-03, in the Claude desktop
+  browser pane only: a bare `@` with an open tab, `@edit`, duplicate
+  names, `@src/web/`, Down + Enter, Tab, a click on a row, Escape,
+  `me@exa`, no match). Left: all of it in Chrome, hover text, a mention
+  mid-message, a new file, a workspace over 20,000 files.
 - Slash commands in the message box (2026-12-02, by hand in Chrome: `/`
   opening at once, `/co`, arrows, Tab, a click on a row, a fully typed
   `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no

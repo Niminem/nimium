@@ -3110,17 +3110,21 @@ function unsavedPaths() {
   return [...docs.values()].filter((d) => d.isDirty()).map((d) => d.label);
 }
 
+// Workspace paths of the open tabs (files outside it left out), in order.
+const openPaths = () => [...docs.values()].filter((d) => !d.external).map((d) => d.path);
+
 // Ctrl/Cmd+P (quickopen.js). Opening focuses the editor; the open tabs
 // (workspace files only) come first in the empty list.
 setupQuickOpen({
   host: $("#docs"),
   open: (path) => openFile(path),
-  openPaths: () => [...docs.values()].filter((d) => !d.external).map((d) => d.path),
+  openPaths,
 });
 
 // For other parts of the page (app.js: clickable paths in chat, folders
-// linked from replies with `showFolder`; power.js; problems.js; search.js).
+// linked from replies with `showFolder`, the open tabs first in the `@`
+// list with `openPaths`; power.js; problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
-  selectedText, focus: focusEditor, setWrap, showFolder: showInTree,
+  selectedText, focus: focusEditor, setWrap, showFolder: showInTree, openPaths,
 };

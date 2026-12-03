@@ -203,6 +203,11 @@
 // to Claude Code as an ordinary message; local ones answer with a
 // `<synthetic>` assistant message, drawn like any reply.
 //
+// `@` mentions. A word starting with `@` opens a list of the workspace's
+// files and folders (mentionlist.js, loaded and attached the same way); a
+// pick puts "(Reference: <path>)" in place of the word, the same form as
+// the references below.
+//
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
 // on `document`, so layout.js can mark the chat's handle when it's folded.
@@ -808,6 +813,15 @@ import("./slashlist.js").then((m) => {
   for (const c of chats.values()) c.attachSlash();
 }).catch((e) => console.warn("No slash command list: slashlist.js not loaded:", e));
 
+// --- @ mentions (see "@ mentions" in the header) -------------------------------------
+
+let attachMentionList = null;   // mentionlist.js's, once loaded
+
+import("./mentionlist.js").then((m) => {
+  attachMentionList = m.attachMentionList;
+  for (const c of chats.values()) c.attachMention();
+}).catch((e) => console.warn("No @ list: mentionlist.js not loaded:", e));
+
 // The bounds are where rounding would carry into the next form: 9,950 is
 // "10k", not "10.0k"; 999,500 is "1M", not "1000k".
 function tokensText(n) {
@@ -1150,13 +1164,15 @@ class Chat {
     this.drawPickers();
     this.drawCache();
     $(".composer", this.pane).addEventListener("submit", (e) => { e.preventDefault(); this.submit(); });
-    this.slash = null;   // the `/` list (slashlist.js), once loaded
+    this.slash = null;     // the `/` list (slashlist.js), once loaded
+    this.mention = null;   // the `@` list (mentionlist.js), once loaded
     this.attachSlash();
+    this.attachMention();
     this.input.addEventListener("keydown", (e) => {
-      if (this.slash?.keydown(e)) return;
+      if (this.slash?.keydown(e) || this.mention?.keydown(e)) return;
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
     });
-    this.input.addEventListener("input", () => { this.fitInput(); this.slash?.update(); });
+    this.input.addEventListener("input", () => { this.fitInput(); this.slash?.update(); this.mention?.update(); });
     new ResizeObserver(() => this.fitInput()).observe(this.pane);
     this.dragHeight = 0;
     this.setupGrip($(".composer-grip", this.pane));
@@ -1187,6 +1203,16 @@ class Chat {
   attachSlash() {
     if (this.slash || !attachSlashList) return;
     this.slash = attachSlashList(this.input, $(".composer", this.pane), slashCommands);
+  }
+
+  // The `@` list on the message box, once mentionlist.js has loaded.
+  attachMention() {
+    if (this.mention || !attachMentionList) return;
+    this.mention = attachMentionList(this.input, $(".composer", this.pane), {
+      listFiles: () => neel.listFiles(),
+      openPaths: () => window.nimiumEditor?.openPaths() ?? [],
+      format: (path) => reference(path),
+    });
   }
 
   // Sizes the message box to its text (see the header).
