@@ -346,8 +346,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   included, compared exactly. A name cut short in its tab or the header
   keeps its number in view ("↳ Reply with ex… (2)"). **Names are stored
   in Claude Code**
-  (`custom-title`), so the tab, the history list and `claude --resume`
-  show the same name: `--name` when a session starts, `rename_session`
+  (`custom-title`), so the tab and the history list show the same name
+  (a terminal's `claude --resume` list hides Nimium's chats, headless
+  sessions, FINDINGS.md): `--name` when a session starts, `rename_session`
   while it runs, and for a chat with no process a short-lived
   `claude --resume <id> --name` (about a second, no tokens). **Renaming in
   the header**: a click on the name turns it into a text box; Enter or

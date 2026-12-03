@@ -386,8 +386,7 @@ Then in Chrome by hand:
     chat and says it's gone for Claude Code everywhere; Cancel changes
     nothing. OK: the transcript, its `<id>/` folder and
     `~/.claude/file-history/<id>/` land in the Recycle Bin / Trash, a
-    notice says so, the row goes, the focus stays in the list;
-    `claude --resume` in a terminal no longer offers it.
+    notice says so, the row goes, the focus stays in the list.
   - Delete a chat open in a tab with Claude running: the confirmation says
     the tab closes first; the tab closes, its `claude` process ends, and
     `.nimium/chats/<id>.json`, its id in `hidden-chats.json` and
@@ -408,9 +407,8 @@ Then in Chrome by hand:
   fork is still there, still showing the parent up to that reply. Send a
   message: Claude knows the conversation only up to the fork point; the
   original chat is unchanged (switch back, reload); the history list has
-  "↳ <title>"; `claude --resume` in a terminal lists it by that name.
-  After a reload the fork reads its own transcript; Load earlier works
-  in a long one, before and after its first message.
+  "↳ <title>". After a reload the fork reads its own transcript; Load
+  earlier works in a long one, before and after its first message.
 - Side questions, asides (a Haiku chat with two or three turns, one
   reading a file): a reply's hover icons are Ask aside then Fork. Ask
   aside opens the panel over the editor's bottom right ("Aside · <title>",
@@ -443,8 +441,9 @@ Then in Chrome by hand:
   tab, the header and (after reopening it) the history list; a name
   another chat has gets a number. Rename a running chat, an idle one
   (after a restart, before its next message) and an unsent fork or new
-  chat (named on its first message); each keeps its name after a reload
-  and in `claude --resume` in a terminal.
+  chat (named on its first message); each keeps its name after a reload.
+  (A terminal's `claude --resume` list never shows Nimium's chats:
+  Claude Code hides headless sessions there, FINDINGS.md.)
 - `@` mentions in the message box: `@` at the start of the message or
   after a space or new line opens the list; `me@example.com` doesn't. A
   bare `@` lists the open tabs' files first, then the top folders and
@@ -488,19 +487,15 @@ and stops, and nothing runs.
 
 ### Still to check
 
-- Slash commands in the message box (2026-12-02, by hand in Chrome: `/`
-  opening at once, `/co`, arrows, Tab, a click on a row, a fully typed
-  `/context` and Enter, Escape then `/usr/lib`, `/` mid-message, no
-  match). Left: a workspace skill in the list, "Loading commands…" right
-  after a load, a narrow chat panel.
-- Chat names (2026-12-02, by hand in Chrome with Haiku chats: numbered
-  first-message names and forks, a fork of a fork, renaming in the header
-  with Escape / Enter / clicking away, a clash, a closed and reopened
-  chat, an unsent fork, a reload; `nimble testclaude` renames a running
-  and an idle session). Left: `claude --resume`'s list in a terminal.
+Nothing.
 
 ### Last verified
 
+- 2026-12-03: the last leftovers of slash commands (a narrow chat panel
+  by hand; a workspace skill in the list and "Loading commands…" right
+  after a load in Chrome, driven by Claude in Chrome). Chat names'
+  `claude --resume` check was dropped: the terminal's list never shows
+  Nimium's chats (FINDINGS.md).
 - 2026-12-03: side questions (asides), all of their checks, by hand in
   Chrome with Haiku chats.
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in

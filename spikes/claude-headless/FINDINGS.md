@@ -390,6 +390,13 @@ Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
 - Most lines are internal metadata (`attachment`, `api-request*`,
   `queue-operation`, `last-prompt`, `cost-state`, …). Titles are in
   `custom-title` / `ai-title`. `-p` sessions get no `ai-title`.
+- A terminal's `claude --resume` list (and `/resume`) never shows Nimium's
+  chats (2.1.330, Windows, 2026-12-03): sessions whose transcript has
+  `entrypoint` `sdk-cli`, `sdk-ts` or `sdk-py` are left out unless the
+  list itself runs in such a session (its debug log says "filtered from
+  /resume: entrypoint=sdk-cli"). A folder with only Nimium chats shows "No
+  sessions in this project yet". Their `custom-title` names are there all
+  the same; terminal (`cli`) and desktop sessions are listed as usual.
 - Not documented, so it can change. Read it defensively and skip anything unknown.
 
 ### What Claude Code keeps per session (2.1.330, Windows, 2026-12-02)
