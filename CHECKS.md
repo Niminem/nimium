@@ -498,18 +498,11 @@ and stops, and nothing runs.
   with Escape / Enter / clicking away, a clash, a closed and reopened
   chat, an unsent fork, a reload; `nimble testclaude` renames a running
   and an idle session). Left: `claude --resume`'s list in a terminal.
-- Side questions (2026-12-03, by hand in Chrome with Haiku chats: Ask
-  aside from a reply, the selection button with the mouse, `/btw` with
-  and without a question, a follow-up, the refused write, Insert in chat
-  from a reply and from a selection, moving and resizing the panel,
-  switching tabs, ×, Escape, a reload, Keep as fork and a write in the
-  kept fork, an aside while the chat's turn is running, an aside from a
-  new chat; `nimble testclaude` runs a read-only fork). Left: a
-  selection made with Shift+arrows, an aside from an unsent fork,
-  closing the chat's tab with an aside open.
 
 ### Last verified
 
+- 2026-12-03: side questions (asides), all of their checks, by hand in
+  Chrome with Haiku chats.
 - 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
   the full pass, by hand in Chrome. Each feature was checked as it was
   built (2026-11-26 to 2026-12-02, Collapse All in the tree last), and the
