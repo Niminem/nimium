@@ -15,7 +15,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
 ## Decisions
 
 - **Reviewing Claude's edits** (decided 2026-12-03, modeled on Cursor;
-  not built yet). After a chat edits a file, the file shows its changes
+  built 2026-12-03: review.nim, review.js, editor.js "reviewing Claude's
+  edits", app.js). After a chat edits a file, the file shows its changes
   inline in the editor: added lines green, deleted lines red, each change
   with Keep and Undo. Keep file / Undo file, and Keep all / Undo all for
   every file, so no file-by-file review is needed: in **a floating bar at
@@ -59,21 +60,53 @@ a line in CLAUDE.md's "Ruled out or left for later".
   - **Mod+L on green lines works as it does now**: a reference to the
     lines in the file, to ask Claude why it made a change (it still has
     the edit in its conversation). No Mod+L on red lines.
-  - **Deleted text can be copied** (Cursor couldn't): select the red
-    lines and Mod+C as any text, to paste into the chat ("this is what it
-    used to say"). They are drawn between the file's lines, not part of
-    it; if the browser's selection doesn't work there, a Copy button on
-    each deleted block.
+  - **Deleted text can be copied** (Cursor couldn't), to paste into the
+    chat ("this is what it used to say"): **no Copy button** (the user's
+    choice, 2026-12-03, after trying it in Chrome): the browser's own
+    selection and Mod+C copy the red lines like any text. (A Copy button
+    was planned and built first, from a check in the Claude desktop
+    browser pane where selecting them seemed not to work.)
   - **Claude is not told about an undo** (the user's choice: they tell it
     themselves when it matters).
   - **Changes made through Bash are not tracked** (sed, scripts,
     formatters, deleted files), the same gap as `nim check`; accepted.
-  - Survives reloads and restarts (kept in `.nimium/`) until kept or
-    undone.
-  - To check before building: Edit's result carries `originalFile` (the
-    file before the edit, FINDINGS.md); if Write's doesn't, Nimium saves
-    a copy through a PreToolUse hook (as side questions do) before the
-    tool runs. Whether red lines in the merge view can be selected.
+  - Survives reloads and restarts (kept in `.nimium/review/`) until kept
+    or undone, and edits made while no page is connected are reviewed too
+    (the server notes them as the chat's events pass).
+  - **Where the baseline comes from** (checked 2026-12-03): both Edit's
+    and Write's results carry `originalFile`, the whole file before the
+    tool (`null` for a file Write created), so no hook is needed
+    (FINDINGS.md). It comes with LF line ends and a BOM as `\ufeff`, so
+    **Undo keeps the file's current line ends and BOM**; Edit keeps a
+    file's CRLF, but a Write over a CRLF file leaves it LF, and so does
+    its Undo.
+  - **Only workspace files** (the user's choice, 2026-12-03): files outside
+    the workspace that a chat edits aren't reviewed.
+  - **A tab with unsaved changes** (2026-12-03): a per-change or per-file
+    Undo there only undoes it in the tab and leaves it unsaved (gold dot),
+    so none of the user's own typing is written without Mod+S; in a clean
+    tab, Undo saves at once. Undo all still writes everything after its
+    confirm and reloads the tabs. When Claude edits a file whose tab has
+    unsaved changes, the user is asked at the turn's end, as before.
+  - **Mod+Z after a per-change Undo** acts like any edit (2026-12-03):
+    Claude's text comes back in the tab, marked again, unsaved until
+    Mod+S. A Keep isn't in the undo history. A file back at its baseline
+    leaves the review by itself, so after an Undo that saved the file's
+    last change, Mod+Z brings the text back unmarked.
+  - **Up to 50 MB** (2026-12-03): files the editor opens as text are
+    reviewed; an open reviewed tab counts its baseline in the memory
+    budget (docs/memory.md). Files over 50 MB aren't reviewed.
+  - **Changes from anywhere** (2026-12-03): reviewed files join the 2 s
+    disk check even when they aren't open, so the counts and colors
+    follow edits made outside Nimium. A file that comes back to its
+    baseline drops out of the review by itself, and so does a reviewed
+    file deleted on disk. A move or rename in the tree takes its review
+    along.
+  - **In a file Claude created** (all green, one change) the change's Keep
+    and Undo act on the whole file. A per-change Keep in it can only
+    happen once the user has edited it (a partial keep): it is a changed
+    file from then on, and its Undo writes the kept part back instead of
+    trashing it.
 
 - **Preview tab** (decided 2026-11-30, as in VS Code / Cursor): browsing
   files fills one preview tab (name in italics) instead of piling up tabs.
@@ -169,7 +202,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   `@codemirror/lang-*` packages where they exist, `@codemirror/legacy-modes`
   for Shell, TOML and WebAssembly text. They live in their own vendor file
   (`codemirror-langs.js`, 477 KB) loaded the first time a tab or code block
-  needs one, like Mermaid; the core bundle stays (415 KB, +14 KB for the
+  needs one, like Mermaid; the core bundle stays (415 KB, 436 KB since
+  `@codemirror/merge` joined it for reviewing Claude's edits, +14 KB for the
   names the two share). Anything else is plain text, in the editor, the
   preview and the chat (no more Nim colors for other or unnamed fences).
   The same colors everywhere (`languages.js`'s `syn-*` classes, Nim's palette).

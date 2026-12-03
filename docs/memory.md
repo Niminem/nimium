@@ -62,7 +62,10 @@ Features that work on the whole text have their own, lower limits:
 
 Chrome doesn't report a page's memory reliably, so the budget is an
 estimate: 3 bytes per character of every open text tab (`docCost` in
-editor.js; image and viewer tabs count nothing). The status bar shows it
+editor.js; image and viewer tabs count nothing). A tab whose file is
+under review (Claude's edits, docs/editor.md) holds its baseline too, the
+file before Claude's edits, and counts it the same way (decided
+2026-12-03); files over 50 MB are never reviewed. The status bar shows it
 from 100 MB on, amber from 400 MB. A file that would take it past 500 MB
 doesn't open; a banner lists the biggest open tabs with a Close button
 each, and the file opens by itself once there is room. Files under 1 MB
@@ -156,7 +159,12 @@ The server keeps no file text between calls. Per call it holds:
   ([search.nim](../src/nimium/search.nim));
 - for a chat, the part of the transcript being sent, read back from the end
   of the file ([history.nim](../src/nimium/history.nim)); the page asks for
-  more by naming the first event it shows.
+  more by naming the first event it shows;
+- for reviewing Claude's edits, an Edit or Write result line while it
+  notes the baseline (as big as the file, twice for a Write), and a file
+  and its baseline whole while their counts are worked out
+  ([review.nim](../src/nimium/review.nim)); the baselines themselves live
+  on disk in `.nimium/review/`, only the counts in memory.
 
 nimsuggest is its own process, stopped past 500 MB after an answer
 ([suggest.nim](../src/nimium/suggest.nim)).

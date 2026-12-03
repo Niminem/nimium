@@ -73,6 +73,22 @@
         <div id="md-preview" hidden></div>
         <div id="img-view" hidden></div>
         <div id="big-view" hidden></div>
+        <!-- Reviewing Claude's edits (editor.js): the active file's changes. -->
+        <div id="review-bar" role="toolbar" aria-label="Review Claude's changes" hidden>
+          <button type="button" class="icon rb-prev" title="Previous change (Shift+Alt+F5)" aria-label="Previous change">‹</button>
+          <span class="rb-count"></span>
+          <button type="button" class="icon rb-next" title="Next change (Alt+F5)" aria-label="Next change">›</button>
+          <span class="rb-sep" aria-hidden="true"></span>
+          <button type="button" class="rb-undo-file" title="Undo Claude's changes in this file">Undo file</button>
+          <button type="button" class="rb-keep-file primary" title="Keep the changes in this file">Keep file</button>
+          <span class="rb-sep" aria-hidden="true"></span>
+          <button type="button" class="icon rb-prev-file" title="Previous changed file" aria-label="Previous changed file">‹</button>
+          <span class="rb-file"></span>
+          <button type="button" class="icon rb-next-file" title="Next changed file" aria-label="Next changed file">›</button>
+          <span class="rb-gap" aria-hidden="true"></span>
+          <button type="button" class="rb-undo-all" title="Undo Claude's changes in every file">Undo all</button>
+          <button type="button" class="rb-keep-all" title="Keep the changes in every file">Keep all</button>
+        </div>
       </div>
       <div id="doc-empty" class="placeholder">
         <h1>Nimium</h1>
@@ -174,6 +190,16 @@
         <span class="status"></span>
       </header>
       <div class="log" aria-live="polite" tabindex="-1"></div>
+      <!-- Reviewing Claude's edits (app.js): the files under review. -->
+      <div class="review-strip" hidden>
+        <div class="review-head">
+          <button type="button" class="review-toggle" aria-expanded="false"
+                  title="Show the changed files"><span class="review-caret" aria-hidden="true">›</span><span class="review-summary"></span></button>
+          <button type="button" class="review-undo-all" title="Undo Claude's changes in every file">Undo all</button>
+          <button type="button" class="review-keep-all primary" title="Keep the changes in every file">Keep all</button>
+        </div>
+        <ul class="review-files" hidden></ul>
+      </div>
       <form class="composer">
         <div class="ctx-pop" role="dialog" aria-label="Context and usage" hidden></div>
         <div class="pick-pop" role="dialog" hidden></div>

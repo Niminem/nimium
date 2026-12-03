@@ -456,6 +456,26 @@ Then in Chrome by hand:
   Escape closes it until the cursor leaves the word; a word with no match
   closes it, and Enter then sends. A file created in the tree shows up
   the next time the list opens.
+- Reviewing Claude's edits (a Haiku chat in Accept edits that edits two
+  files and creates one with Write): the chat's bar says "3 files
+  changed" and opens into the list with `+N −M` (green: created, amber:
+  changed); a click opens the file at its first change. The tree and
+  tabs show the names green / amber, a folder holding one a faint dot.
+  In the file: added lines green, deleted ones red above them with Keep
+  and Undo (the buttons stay at the right edge of the screen in a file
+  with long lines); the red lines can be selected and copied with Mod+C. Per-change Keep (the counts drop; Mod+Z doesn't undo it),
+  per-change Undo in a clean tab (saved at once) and in a tab with
+  unsaved changes (stays unsaved; Mod+Z brings Claude's text back,
+  marked). The editor's bar: `‹ 1 of 2 ›`, Alt+F5 / Shift+Alt+F5, Undo
+  file in a clean tab (written back) and an unsaved one (only the tab,
+  unsaved), Keep file, `‹ file 1 of 3 ›`, Undo all (asks "Undo Claude's
+  changes in 3 files?", reloads the tabs, unsaved ones too) and Keep all.
+  Undo on a created file sends it to the Recycle Bin / Trash and closes
+  its tab. A CRLF file keeps CRLF after Undo. An edit from a terminal to
+  a reviewed file changes its counts within 2 s; a file typed back to
+  what it was, or deleted, leaves the list. Rename a reviewed file in the
+  tree: it stays under review. Reload the page and restart Nimium: the
+  review is still there.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -491,6 +511,9 @@ Nothing.
 
 ### Last verified
 
+- 2026-12-03: reviewing Claude's edits, all of its checks, by hand in
+  Chrome with Haiku chats, a 3.3 MB file and a file with long lines
+  included.
 - 2026-12-03: the last leftovers of slash commands (a narrow chat panel
   by hand; a workspace skill in the list and "Loading commands…" right
   after a load in Chrome, driven by Claude in Chrome). Chat names'

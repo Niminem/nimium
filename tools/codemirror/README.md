@@ -5,8 +5,11 @@ so running Nimium never needs npm.
 
 | Bundle | Entry | Size | Loaded |
 |---|---|---|---|
-| `src/web/vendor/codemirror.js` | `entry.js` | 415 KB | with the page |
+| `src/web/vendor/codemirror.js` | `entry.js` | 436 KB | with the page |
 | `src/web/vendor/codemirror-langs.js` | `langs.js` | 477 KB | by `src/web/languages.js`, the first time a tab or a Markdown code block needs a language besides Nim |
+
+The core bundle includes `@codemirror/merge` (its unified merge view,
+for reviewing Claude's edits in editor.js; 21 KB).
 
 The language bundle holds JavaScript / TypeScript (JSX, TSX), Python,
 JSON, CSS, HTML, Markdown, YAML, C / C++, Rust and XML from the official

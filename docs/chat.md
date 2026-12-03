@@ -71,11 +71,14 @@ a line in CLAUDE.md's "Ruled out or left for later".
   11): a 31 KB reply takes about 13 ms per drawing, so whole re-renders
   stay; no tail-only rendering.
 
-- **Reviewing Claude's edits** (decided 2026-12-03, not built yet): a
-  bar above the message box lists the files chats changed, with Undo all
-  / Keep all (also in the editor's own bar); the changes show inline in
-  the editor. The whole design is
-  in [editor.md](editor.md) ("Reviewing Claude's edits").
+- **Reviewing Claude's edits** (decided and built 2026-12-03): a bar
+  above every chat's message box (not an aside's), "4 files changed ·
+  Undo all · Keep all", opening into the list of files with their
+  `+12 −3` counts (green: created, amber: changed); a click opens the file
+  at its first change. It lists every file under review, whichever chat
+  changed it. Undo all asks first. The changes show inline in the editor,
+  which has its own bar. The whole design is in [editor.md](editor.md)
+  ("Reviewing Claude's edits"). Claude is not told about an undo.
 
 - **Thinking blocks** (decided 2026-12-03): each thinking block shows in
   the log as a `<details>`, **closed by default**, its summary a live

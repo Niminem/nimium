@@ -72,3 +72,20 @@ and keep it up to date when you do.
   `openExternal`. The power button
   (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
+- Reviewing Claude's edits (decided 2026-12-03; docs/editor.md).
+  `review.js` owns the list of files under review and is imported by
+  `editor.js` (`import "./review.js"`), which makes sure it is loaded;
+  it sets `window.nimiumReview`: `files()`, `get(path)`, `paths()`,
+  `mtimeOf(path)`, `refresh()`, `baseline(path)`, `keep(path)`,
+  `undo(path)`, `keepAll()`, `undoAll()` (asks first) and
+  `setBaseline(path, text)`. It listens to `nimium:file-changed`,
+  `nimium:turn-ended`, `nimium:file-saved`, `nimium:path-deleted`,
+  `nimium:path-moved` (moving the baselines first) and the window's
+  focus, and announces every change of the list as
+  `nimium:review-changed` {files, reverted}, `reverted` being the paths
+  an Undo wrote back on disk. editor.js draws the merge view, the names'
+  colors and its bar from it, and its 2 s disk check calls
+  `nimiumReview.refresh()` when a reviewed file's time changed. app.js
+  draws the bar above each chat's message box from it and opens a file
+  at its first change with `nimiumEditor.openChange(path)`; it never
+  imports review.js or editor.js.

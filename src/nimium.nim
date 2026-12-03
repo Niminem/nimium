@@ -33,7 +33,7 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, se
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, search, shell, suggest]
+import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, review, search, shell, suggest]
 
 const
   DefaultPort = 8765
@@ -50,13 +50,36 @@ var workspace: string
 proc root(): string =
   {.cast(gcsafe).}: workspace
 
+# Reviewing Claude's edits (see nimium/review): the one review of this
+# workspace, used by chats' owner threads (`pushClaudeEvents`) and Neel's
+# workers (the `review*` procs below), so always under `reviewLock`.
+var
+  reviewLock: Lock
+  theReview: Review
+initLock(reviewLock)
+
+template withReview(r, body: untyped) =
+  withLock reviewLock:
+    {.cast(gcsafe).}:
+      if theReview.root.len == 0: theReview = initReview(workspace)
+      template r: untyped = theReview
+      body
+
 proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} =
   ## `EventSink` for every chat session: forwards a batch of event lines to
   ## the window that started the session (`ctx` is its id). Events for a
   ## window that has gone away are dropped. The files the events name
   ## outside the workspace become readable first (`nimium/outside`), so a
-  ## link the page shows always opens.
-  for line in lines: notePaths(line)
+  ## link the page shows always opens, and an Edit or Write result starts
+  ## its file's review (`nimium/review`) before the page hears of the edit,
+  ## whether or not a page is connected.
+  for line in lines:
+    notePaths(line)
+    if "\"originalFile\"" in line:
+      try:
+        withReview r: discard r.noteLine(line)
+      except CatchableError as e:
+        stderr.writeLine "Nimium: could not note an edit for review: ", e.msg
   let win = window(ctx)
   if win.isSome:
     try:
@@ -362,6 +385,43 @@ proc cancelAllUploads() =
       for u in uploads.values:
         try: cancelUpload(u.upload) except OSError: discard
       uploads.clear()
+
+# --- reviewing Claude's edits (see nimium/review) ------------------------------------
+# Paths are workspace-relative, as the tree has them.
+
+proc reviewList(): seq[ReviewFile] {.expose.} =
+  ## The files under review with their line counts; files back at their
+  ## baseline or deleted drop out here.
+  withReview r: result = r.listReview()
+
+proc reviewBaseline(path: string): Baseline {.expose.} =
+  ## What `path` was before Claude's edits (LF line ends, no BOM).
+  withReview r: result = r.baselineOf(path)
+
+proc reviewKeep(path: string) {.expose.} =
+  withReview r: r.keepFile(path)
+
+proc reviewKeepAll() {.expose.} =
+  withReview r: r.keepAll()
+
+proc reviewUndo(path: string) {.expose.} =
+  ## Writes the baseline back (a file Claude created goes to the Recycle
+  ## Bin / Trash) and ends the file's review.
+  withReview r: r.undoFile(path)
+
+proc reviewUndoAll(): seq[string] {.expose.} =
+  ## `reviewUndo` for every file; what failed comes back (those stay).
+  withReview r: result = r.undoAll()
+
+proc reviewSetBaseline(path, text: string): int {.expose.} =
+  ## A per-change Keep: the page's new baseline for the file; returns its
+  ## revision.
+  withReview r: result = r.setBaseline(path, text)
+
+proc reviewMove(src, dst: string; isDir: bool) {.expose.} =
+  ## The tree moved or renamed `src`: its review (a folder's: every one in
+  ## it) follows to `dst`.
+  withReview r: r.moveReview(src, dst, isDir)
 
 # --- nim check (see nimium/nimcheck) --------------------------------------------------
 

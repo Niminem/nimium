@@ -283,6 +283,24 @@ cards and Nimium's own notes (Claude exiting, a failed turn) are kept in
 `<folder>/.nimium/chats/<chat id>.json`, so they show again after a reload,
 a restart or reopening the chat from history.
 
+Files Claude changes with its Edit and Write tools stay marked until you
+review them. The bar above the message box says how many ("3 files
+changed"); open it for the list, each file with its `+N −M` lines, and
+click one to open it at its first change. In the file tree and on the tabs
+a file Claude created is green and one it changed amber, and a folder
+holding one gets a faint dot. In the file, added lines are green and the
+deleted ones show in red above them (select them to copy them). Each change
+has **Keep** and **Undo**; the bar at the bottom of the editor steps
+through the changes (Alt+F5 / Shift+Alt+F5) and the files, with Keep and
+Undo for the file and for all of them (only Undo all asks first). The edits
+are on disk from the start: Keep only clears the marks, and Undo writes the
+old text back (a file Claude created goes to the Recycle Bin or Trash, not
+on Linux yet). In a tab with unsaved changes, Undo changes only the tab.
+Your own typing in a marked file shows as changes too. The review is kept
+in `<folder>/.nimium/review/` across reloads and restarts. Changes made
+through Bash (`sed`, scripts) and files outside the folder or over 50 MB
+aren't marked.
+
 The meter left of **Send** shows how full the chat's context window is
 (`32k / 1M · 3%`, amber as it nears the point where Claude Code compacts
 the chat). Click it for details: the context by category, as `/context`
@@ -365,6 +383,7 @@ and Ctrl+Alt+H, and Option where it says Alt.
 | Double-click | Markdown preview | Go to that word in the source |
 | Ctrl+click, Ctrl+I | editor | Go to definition (popup) |
 | Alt+click | editor | Add a cursor |
+| Alt+F5 / Shift+Alt+F5 | editor, file with Claude's changes | Next / previous change |
 | Ctrl+Space | editor | Completion list |
 | Enter / Tab | completion list | Insert the selected entry |
 | Esc | definition popup, completion list | Close it |

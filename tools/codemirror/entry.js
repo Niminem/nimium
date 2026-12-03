@@ -29,3 +29,7 @@ export {
   setDiagnostics, lintGutter, forEachDiagnostic,
 } from "@codemirror/lint";
 export { tags, Tag, tagHighlighter, highlightTree } from "@lezer/highlight";
+export {
+  unifiedMergeView, acceptChunk, rejectChunk, getChunks, getOriginalDoc, originalDocChangeEffect,
+  updateOriginalDoc, goToNextChunk, goToPreviousChunk,
+} from "@codemirror/merge";

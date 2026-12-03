@@ -39,6 +39,9 @@
 // NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
 // may have changed anything). Paths in tool cards open through
 // `window.nimiumEditor.openFile`, an Edit's at the edit (see "tool cards").
+// The files Claude changed are under review (review.js, the server's
+// review.nim); each chat shows them in a bar above its message box (see
+// "reviewing Claude's edits").
 //
 // Earlier chats. `neel.chatHistory` lists the workspace's Claude Code
 // transcripts (including sessions started outside Nimium) and
@@ -1252,6 +1255,7 @@ class Chat {
     this.dragHeight = 0;
     this.setupGrip($(".composer-grip", this.pane));
     this.stopBtn.addEventListener("click", () => this.stop());
+    setupReviewStrip(this);
     // Links and copy buttons in replies (see "replies as Markdown").
     this.log.addEventListener("click", (e) => {
       const copy = e.target.closest?.(".chat-copy");
@@ -1323,6 +1327,7 @@ class Chat {
     }
     this.input.placeholder = $("#pane-template").content.querySelector("textarea").placeholder;
     $("#panes").append(this.pane);
+    drawReviewStrip(this);
   }
 
   // The `/` list on the message box, once slashlist.js has loaded.
@@ -2902,6 +2907,61 @@ class Chat {
     this.refresh();
   }
 }
+
+// --- reviewing Claude's edits ---
+// Decided 2026-12-03 (docs/chat.md, docs/editor.md "Reviewing Claude's
+// edits"). Above every chat's message box (asides have none), a bar
+// "4 files changed · Undo all · Keep all" while files are under review,
+// whichever chat changed them (one review per workspace). Its summary
+// opens the list of files, each with its `+added −removed` counts, green
+// for a file Claude created and amber for one it changed; a click opens
+// the file at its first change (`nimiumEditor.openChange`). The list and
+// the Keep / Undo calls are review.js's (`window.nimiumReview`); Undo all
+// asks there. Redrawn on `nimium:review-changed`.
+
+function setupReviewStrip(chat) {
+  const strip = chat.reviewStrip = $(".review-strip", chat.pane);
+  const toggle = $(".review-toggle", strip);
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open));
+    $(".review-files", strip).hidden = !open;
+  });
+  $(".review-undo-all", strip).addEventListener("click", () => window.nimiumReview?.undoAll());
+  $(".review-keep-all", strip).addEventListener("click", () => window.nimiumReview?.keepAll());
+  $(".review-files", strip).addEventListener("click", (e) => {
+    const row = e.target.closest?.(".review-file");
+    if (row) window.nimiumEditor?.openChange(row.dataset.path);
+  });
+  drawReviewStrip(chat);
+}
+
+function drawReviewStrip(chat) {
+  const strip = chat.reviewStrip;
+  const files = window.nimiumReview?.files() ?? [];
+  strip.hidden = !!chat.aside || files.length === 0;
+  if (strip.hidden) return;
+  $(".review-summary", strip).textContent = `${files.length} file${files.length === 1 ? "" : "s"} changed`;
+  $(".review-files", strip).replaceChildren(...files.map((f) => {
+    const row = el("button", `review-file ${f.created ? "review-created" : "review-changed"}`);
+    row.type = "button";
+    row.dataset.path = f.path;
+    row.title = `${f.path} (${f.created ? "created" : "changed"} · open at the first change)`;
+    const slash = f.path.lastIndexOf("/");
+    row.append(el("span", "review-name", f.path.slice(slash + 1)),
+               el("span", "review-dir", slash > 0 ? f.path.slice(0, slash) : ""),
+               el("span", "review-added", `+${f.added}`),
+               el("span", "review-removed", `−${f.removed}`));
+    const li = el("li");
+    li.append(row);
+    return li;
+  }));
+}
+
+document.addEventListener("nimium:review-changed", () => {
+  for (const chat of chats.values()) drawReviewStrip(chat);
+  for (const aside of asides.values()) drawReviewStrip(aside);
+});
 
 // --- earlier chats ---------------------------------------------------------------
 

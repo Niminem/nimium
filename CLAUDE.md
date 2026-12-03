@@ -23,6 +23,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier); free chat names (`freeTitle`: " (2)", " (3)", ...); deleting a chat (`trashChat`: the transcript and what else Claude Code keeps of the session, to the Recycle Bin / Trash) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
+| `src/nimium/review.nim` | Reviewing Claude's edits, server side: one baseline per file from the Edit / Write results' `originalFile` (noted in `pushClaudeEvents`), kept in `.nimium/review/`, `+N −M` line counts, Keep / Undo (a created file to the Recycle Bin / Trash), per-change baselines, moves |
 | `src/nimium/bigfile.nim` | The viewer for files over 50 MB, server side: a sparse line index per file, line ranges, find in chunks |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
@@ -32,11 +33,12 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the review bar above the message box (files Claude changed, Undo all / Keep all), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/review.js` | The list of files under review (`window.nimiumReview`, `nimium:review-changed`): refreshes, Keep / Undo calls, Undo all's confirm |
 | `src/web/aside.js` | Side questions' panel over the editor (placing, dragging, Escape) and the button by a selection in a chat's log ("Ask aside") or an aside's ("Insert in chat"); the asides themselves are app.js's |
 | `src/web/slashlist.js` | The `/` list over a chat's message box: Claude Code's commands and skills while the message starts with `/`, keys and clicks to pick one |
 | `src/web/mentionlist.js` | The `@` list over a chat's message box: the workspace's files and folders while the cursor is in a word starting with `@`; a pick becomes "(Reference: <path>)" |
-| `src/web/editor.js` | File tree (drag and drop, rows dragged onto the chat as references, copy and paste of rows and files copied in the OS, Duplicate, Copy Path, Collapse All, Mod+Z undoes moves and copies, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
+| `src/web/editor.js` | File tree (drag and drop, rows dragged onto the chat as references, copy and paste of rows and files copied in the OS, Duplicate, Copy Path, Collapse All, Mod+Z undoes moves and copies, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Claude's edits under review (the merge view, Keep / Undo per change, the bar at the bottom, Alt+F5, green / amber names); Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
@@ -67,7 +69,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `treview`, `tsearch`, `tshell`, `tsuggest`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -256,17 +258,12 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Agent↔editor, in this order (suggested 2026-11-27):
-   - Reviewing Claude's edits: inline diffs with Keep / Undo per change,
-     per file and for every file, as in Cursor. Designed 2026-12-03 in
-     [docs/editor.md](docs/editor.md) ("Reviewing Claude's edits"),
-     including what to check before building.
-2. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
+1. Build/run panel: Build, Run, Stop for `nim c` / `nim r` on the current
    file or a chosen project file, output in a bottom panel, error lines
    clickable (reuse `parseMessages` in `nimcheck.nim`). When a build or run
    ends, call `syncWithDisk` (editor.js) so its output shows at once, not
    on the next 2 s disk check.
-3. The open ends in [docs/open-ends.md](docs/open-ends.md).
+2. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
 

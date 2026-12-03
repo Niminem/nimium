@@ -124,8 +124,19 @@ The order of one turn:
    ```
    `structuredPatch` is a unified diff of the file after the edit, with 3
    lines of context: the first changed line is `newStart` plus the context
-   lines before the first `+`/`-` (here line 7). Write has the same field
-   (`type: "create"` with `[]`, or `"update"`); Read returns `{type:
+   lines before the first `+`/`-` (here line 7). Write has the same fields
+   (checked 2026-12-03 on 2.1.330, Haiku): `{"type": "update", "filePath",
+   "content", "structuredPatch", "originalFile": "<the whole file before
+   the write>", "userModified": false}` over an existing file, and `type:
+   "create"` with `structuredPatch: []` and `originalFile: null` for a new
+   one, so both tools tell what a file was before Claude changed it, with
+   no hook needed (Nimium's review of Claude's edits takes its baselines
+   from it, review.nim). `originalFile` is the file as Claude Code read it,
+   not its bytes (checked 2026-12-03, 2.1.330, Haiku, on Windows): CRLF
+   comes as `\n`, and a UTF-8 BOM stays as a leading `﻿`. Edit keeps
+   the file's CRLF and BOM on disk; Write writes its `content` as it is,
+   with `\n` line ends, so a Write over a CRLF file leaves it LF (the BOM
+   stays only if `content` starts with `﻿`). Read returns `{type:
    "text", file: {...}}`. MultiEdit is gone from 2.1.330's tool list
    (`--tools MultiEdit` leaves only the others); older transcripts still
    have it. Transcripts store the same object as `toolUseResult`.

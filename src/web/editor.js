@@ -57,6 +57,14 @@
 // never globally. A row keeps its focus across tree refreshes; after a
 // delete it moves to the row that took the deleted one's place.
 //
+// Claude's edits are reviewed in the tabs (decided 2026-12-03): a file in
+// review.js's list shows its changes against the file before Claude's
+// edits (CodeMirror's unified merge view), with Keep and Undo on each
+// change, a bar at the bottom of the editor (Keep / Undo file, all,
+// previous / next change with Alt+F5 / Shift+Alt+F5 and file), and names
+// in the tree and on tabs colored green (created) or amber (changed); see
+// "reviewing Claude's edits".
+//
 // The chat (app.js) stays loosely coupled: it calls `window.nimiumEditor`
 // and fires DOM events on `document`:
 //   nimium:file-changed  {path}  Claude's Edit/Write/... tool changed a file
@@ -140,6 +148,7 @@ import {
   indentWithTab, syntaxHighlighting, indentOnInput, indentUnit,
   bracketMatching, search, searchKeymap, highlightSelectionMatches, closeBrackets,
   closeBracketsKeymap, setDiagnostics, lintGutter, Decoration, ViewPlugin,
+  unifiedMergeView, acceptChunk, rejectChunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk,
 } from "./vendor/codemirror.js";
 import { highlighter, languageForPath, loadedLanguage, loadLanguage } from "./languages.js";
 import { definitionExtension, closeDefinition } from "./definition.js";
@@ -152,6 +161,7 @@ import {
 } from "./imageview.js";
 import { setupBigView } from "./bigview.js";
 import { setupTabDrag } from "./tabdrag.js";
+import "./review.js";   // window.nimiumReview: the files under review (see "reviewing Claude's edits")
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -294,6 +304,29 @@ const theme = EditorView.theme({
   ".cm-lint-marker": { width: "0.9em", height: "0.9em" },
   ".cm-gutter-lint": { width: "1.1em" },
   ".cm-gutter-lint .cm-gutterElement": { padding: "0 0 0 4px" },
+  // Claude's edits under review (see "reviewing Claude's edits"): added
+  // lines green, deleted ones red, in the colors of --ok and --error.
+  "&.cm-merge-b .cm-changedLine": { backgroundColor: "rgba(108, 199, 136, .12)" },
+  "&.cm-merge-b .cm-changedText": { background: "rgba(108, 199, 136, .28)" },
+  ".cm-deletedChunk": { backgroundColor: "rgba(229, 114, 122, .12)", position: "relative", paddingLeft: "6px" },
+  ".cm-deletedChunk .cm-deletedText": { background: "rgba(229, 114, 122, .3)" },
+  ".cm-deletedLine": { color: "#b9a3a6" },
+  "&.cm-merge-b .cm-changedLineGutter": { background: "var(--ok)" },
+  ".cm-deletedLineGutter": { background: "var(--error)" },
+  "&.cm-merge-b .cm-content": { paddingBottom: "56px" },   // room for the bar at the bottom
+  // At the right edge of what is on screen (`chunkButtonsPlace`), not of
+  // the longest line, on the editor's background so text under them can't
+  // show through.
+  ".cm-deletedChunk .cm-chunkButtons": {
+    top: "0", insetInlineEnd: "auto", left: "var(--review-right, 0px)", transform: "translateX(calc(-100% - 8px))",
+    zIndex: "1", display: "flex", gap: "4px", padding: "0 0 0 4px", background: "var(--bg)", borderRadius: "4px",
+  },
+  ".cm-deletedChunk button.review-act": {
+    fontFamily: "var(--sans)", fontSize: "11px", lineHeight: "16px", padding: "0 8px", margin: "1px 0",
+    color: "var(--text)", background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: "4px",
+  },
+  ".cm-deletedChunk button.review-act:hover": { borderColor: "var(--muted)" },
+  ".cm-deletedChunk button.review-keep": { color: "var(--accent-text)", background: "var(--ok)", borderColor: "var(--ok)" },
 }, { dark: true });
 
 // The wavy underline CodeMirror's lint theme uses, in our colors.
@@ -316,6 +349,7 @@ const hasPreview = (path) => isMarkdown(path) || isSvg(path);
 const language = new Compartment();
 const readOnly = new Compartment();   // external tabs, until unlocked
 const wrapping = new Compartment();   // word wrap, the same for every doc (setWrap)
+const reviewing = new Compartment();  // the merge view while the file is under review
 // Marks the transaction of a reload from disk (loadFromDisk): the one doc
 // change that doesn't pin the preview tab (see "the preview tab").
 const fromDisk = StateEffect.define();
@@ -352,6 +386,8 @@ class Doc {
     this.recheck = false;     // ... and another was asked for meanwhile
     this.recheckLoud = false; // ... by a check that may ask (not the timed one)
     this.missing = false;     // deleted on disk (reported once)
+    this.review = null;       // {rev, created, length}: the baseline shown (see "reviewing Claude's edits")
+    this.reviewFetch = null;  // {rev, promise}: the baseline being fetched
     this.state = EditorState.create({ doc: file.text, extensions: extensionsFor(path, this.locked) });
     if (!image && !big) this.awaitLanguage();
     const known = problemsFor(path);
@@ -752,12 +788,16 @@ function extensionsFor(path, locked = false) {
       { key: "Ctrl-g", run: gotoLine, preventDefault: true },
       { key: "Mod-Alt-g", run: gotoLine, preventDefault: true },
       { key: "Mod-l", run: () => { referenceToChat(); return true; }, preventDefault: true },
+      // Next / previous change under review, as in VS Code.
+      { key: "Alt-F5", run: goToNextChunk, preventDefault: true },
+      { key: "Shift-Alt-F5", run: goToPreviousChunk, preventDefault: true },
       ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap,
       indentWithTab,
     ]),
     theme,
     language.of(languageOf(path)),
     wrapping.of(wrapExtension()),
+    reviewing.of([]),
     EditorView.updateListener.of((u) => {
       if (u.docChanged && active) active.setDirty(!u.state.doc.eq(active.savedDoc));
       // An edit pins the preview tab; a reload from disk doesn't.
@@ -959,7 +999,9 @@ const MEMORY_AMBER = 400 * MB;
 const MEMORY_BUDGET = 500 * MB;
 const ALWAYS_ROOM = 1 * MB;
 
-const docCost = (doc) => (doc.image || doc.big ? 0 : doc.currentState.doc.length * COST_PER_CHAR);
+// A reviewed tab holds its baseline too (see "reviewing Claude's edits").
+const docCost = (doc) => (doc.image || doc.big ? 0
+  : (doc.currentState.doc.length + (doc.review?.length ?? 0)) * COST_PER_CHAR);
 const megabytes = (n) => `${Math.round(n / MB)} MB`;
 
 function memoryUsed() {
@@ -1060,6 +1102,7 @@ async function openFile(path, { focus = true, preview = true } = {}) {
   const doc = new Doc(path, file);
   addDoc(doc, preview);
   activateDoc(doc, focus);
+  syncReview(doc);
   return doc;
 }
 
@@ -1085,6 +1128,7 @@ function closeDoc(doc, force = false, focus = true) {
 
 function updateStatus() {
   showMemory();
+  showReviewBar();
   if (!active || !view) {
     $("#sb-path").textContent = "";
     $("#sb-info").textContent = "";
@@ -1819,6 +1863,7 @@ async function fillDir(ul, path, depth, stamps = null) {
   }
   if (focused !== null) rowOf(focused)?.focus({ preventScroll: true });
   markActiveInTree();
+  markReviewInTree();
 }
 
 // The list an open folder's rows go in ("" is the tree itself), and the
@@ -2869,6 +2914,275 @@ async function undoTree() {
 $("#tree-new-file").addEventListener("click", () => startCreate(false));
 $("#tree-new-folder").addEventListener("click", () => startCreate(true));
 
+// --- reviewing Claude's edits --------------------------------------------------------
+// Decided 2026-12-03 (docs/editor.md "Reviewing Claude's edits"). review.js
+// keeps the list of files under review (`window.nimiumReview`); the server
+// keeps each one's baseline, the file before Claude's first edit not yet
+// reviewed. A tab of a file in the list shows CodeMirror's unified merge
+// view against its baseline (`reviewing` compartment, `syncReview`): added
+// lines green, deleted lines red above them, drawn between the file's
+// lines and not part of the document (Mod+L never takes them; the
+// browser's own selection copies them, so there's no Copy button, decided
+// 2026-12-03). Every change has Keep and Undo at the
+// top of its block (`chunkControls`). Keep moves the change into the
+// baseline (`acceptChunk`, then `nimiumReview.setBaseline`), and isn't in
+// the undo history. Undo puts the baseline's text back in the tab
+// (`rejectChunk`): a clean tab is saved at once, one with unsaved changes
+// stays unsaved, so none of the user's own typing is written without
+// Mod+S; Mod+Z brings Claude's text back, marked again. In a file Claude
+// created (all green, one change) Keep and Undo act on the whole file.
+//
+// The bar at the bottom of the editor (`#review-bar`, `showReviewBar`)
+// shows while the active source tab has changes to review: previous /
+// next change and "2 of 5" (Alt+F5 / Shift+Alt+F5 too), Undo file, Keep
+// file, previous / next changed file, then Undo all and Keep all.
+// Undo file in a clean tab (or a file not open) writes the baseline back
+// on the server (a created file goes to the Recycle Bin / Trash and its tab
+// closes); in a tab with unsaved changes it only puts the baseline in the
+// tab. Undo all asks first (review.js) and reloads every reverted tab,
+// unsaved changes and all (`nimium:review-changed`'s `reverted`). Names in
+// the tree and on tabs are green for a file Claude created and amber for
+// one it changed; a folder holding any gets a faint dot. A new baseline
+// (a revision the tab doesn't have) is swapped in by turning the merge view
+// off and on: its state fields keep their value across a reconfigure.
+
+const reviewList = () => window.nimiumReview?.files() ?? [];
+const pathKey = (p) => (winPaths() ? p.toLowerCase() : p);
+
+function reviewEntry(doc) {
+  if (doc.external || doc.image || doc.big) return null;
+  return window.nimiumReview?.get(doc.path) ?? null;
+}
+
+// Keeps each change's buttons at the right edge of the text on screen
+// (`--review-right`, from the content's left edge): a deleted block is as
+// wide as the longest line, which may be far off to the right.
+const chunkButtonsPlace = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.view = view;
+    this.onScroll = () => this.view.requestMeasure(this.measure);
+    this.measure = {
+      read: (v) => v.scrollDOM.getBoundingClientRect().left + v.scrollDOM.clientWidth -
+        v.contentDOM.getBoundingClientRect().left,
+      // On the scroller: CodeMirror rewrites the content's style attribute.
+      write: (right, v) => v.scrollDOM.style.setProperty("--review-right", `${Math.round(right)}px`),
+      key: this,
+    };
+    view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+    view.requestMeasure(this.measure);
+  }
+  update(u) { if (u.geometryChanged || u.viewportChanged) u.view.requestMeasure(this.measure); }
+  destroy() {
+    this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+    this.view.scrollDOM.style.removeProperty("--review-right");
+  }
+});
+
+// Puts the merge view on `doc` against `base` ({text, created, rev}), or
+// takes it off (null).
+function setMerge(doc, base) {
+  doc.apply({ effects: reviewing.reconfigure([]) });
+  doc.review = base ? { rev: base.rev, created: base.created, length: base.text.length } : null;
+  if (base) {
+    doc.apply({
+      effects: reviewing.reconfigure([
+        unifiedMergeView({ original: base.text, mergeControls: chunkControls }), chunkButtonsPlace,
+      ]),
+    });
+  }
+  markDocTab(doc);
+  if (doc === active) updateStatus(); else showMemory();
+}
+
+// Brings the doc's merge view in line with the list: on with the baseline
+// of the revision listed (fetched once), or off. Settles once it is.
+function syncReview(doc) {
+  markDocTab(doc);
+  const entry = reviewEntry(doc);
+  if (!entry) {
+    doc.reviewFetch = null;
+    if (doc.review) setMerge(doc, null);
+    return Promise.resolve();
+  }
+  if (doc.review?.rev === entry.rev) {
+    doc.review.created = entry.created;
+    return Promise.resolve();
+  }
+  if (doc.reviewFetch?.rev === entry.rev) return doc.reviewFetch.promise;
+  const fetch = { rev: entry.rev, promise: null };
+  doc.reviewFetch = fetch;
+  fetch.promise = (async () => {
+    let base = null;
+    try { base = await window.nimiumReview.baseline(doc.path); } catch { /* left the review meanwhile */ }
+    if (doc.reviewFetch !== fetch) return;
+    doc.reviewFetch = null;
+    if (base && docs.get(doc.path) === doc) setMerge(doc, base);
+  })();
+  return fetch.promise;
+}
+
+function markDocTab(doc) {
+  const entry = reviewEntry(doc);
+  doc.tab.classList.toggle("review-created", entry?.created === true);
+  doc.tab.classList.toggle("review-changed", entry?.created === false);
+}
+
+function markReviewInTree() {
+  const list = reviewList().map((f) => ({ key: pathKey(f.path), created: f.created }));
+  const byKey = new Map(list.map((f) => [f.key, f]));
+  for (const li of document.querySelectorAll("#tree li[data-path]")) {
+    const row = li.querySelector(":scope > .row");
+    const key = pathKey(li.dataset.path);
+    if ("dir" in li.dataset) {
+      row.classList.toggle("review-holds", list.some((f) => f.key.startsWith(key + "/")));
+    } else {
+      const f = byKey.get(key);
+      row.classList.toggle("review-created", f?.created === true);
+      row.classList.toggle("review-changed", f?.created === false);
+    }
+  }
+}
+
+// Keep and Undo at the top of each change, for
+// unifiedMergeView's `mergeControls`: called with "accept" and "reject",
+// and `action` keeps or undoes the change the buttons sit on.
+function chunkControls(type, action) {
+  const keep = type === "accept";
+  const btn = el("button", `review-act ${keep ? "review-keep" : "review-undo"}`, keep ? "Keep" : "Undo");
+  btn.type = "button";
+  btn.title = keep ? "Keep this change" : "Undo this change";
+  btn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    chunkAction(keep, action, e);
+  });
+  return btn;
+}
+
+async function chunkAction(keep, action, e) {
+  const doc = active;
+  if (!doc?.review || !view) return;
+  if (doc.review.created) {   // one change, the whole file
+    if (keep) keepReviewed(doc); else undoReviewed(doc);
+    return;
+  }
+  const wasClean = !doc.isDirty();
+  action(e);
+  if (keep) {
+    const rev = await window.nimiumReview.setBaseline(doc.path, getOriginalDoc(doc.currentState).toString());
+    if (rev !== null && doc.review) {
+      doc.review.rev = rev;
+      doc.review.length = getOriginalDoc(doc.currentState).length;
+    }
+  } else if (wasClean) {
+    await doc.save();
+  }
+}
+
+async function keepReviewed(doc) {
+  await window.nimiumReview.keep(doc.path);
+}
+
+// Undo file: in a tab with unsaved changes only the tab goes back to the
+// baseline (left unsaved); otherwise the server writes it back.
+async function undoReviewed(doc) {
+  if (doc.isDirty() && doc.review) {
+    const old = doc.currentState.doc.toString();
+    const text = getOriginalDoc(doc.currentState).toString();
+    if (old !== text) doc.apply({ changes: lineChanges(old, text), userEvent: "revert" });
+    return;
+  }
+  await window.nimiumReview.undo(doc.path);
+}
+
+// A file an Undo wrote back (or sent to the trash): its tab follows at
+// once, unsaved changes and all (Undo all asked first).
+async function revertDoc(doc) {
+  try {
+    const stat = await doc.stat();
+    if (docs.get(doc.path) !== doc) return;
+    if (!stat.exists) { closeDoc(doc, true, false); return; }
+    const file = await doc.read();
+    if (docs.get(doc.path) === doc) loadFromDisk(doc, file);
+  } catch (e) {
+    notice(`Could not reload ${doc.label}: ${e.message}`, true);
+  }
+}
+
+// The chunks of the active tab, if it is under review in the source view.
+function activeChunks() {
+  if (!active?.review || !view || modeOf(active) !== "source") return null;
+  return getChunks(view.state)?.chunks ?? [];
+}
+
+function showReviewBar() {
+  const bar = $("#review-bar");
+  const chunks = activeChunks();
+  if (!chunks || (!chunks.length && !active.review.created)) { bar.hidden = true; return; }
+  const head = view.state.selection.main.head;
+  const at = chunks.findIndex((c) => c.fromB <= head && head <= c.endB);
+  $(".rb-count", bar).textContent = at >= 0 ? `${at + 1} of ${chunks.length}`
+    : `${chunks.length} change${chunks.length === 1 ? "" : "s"}`;
+  const files = reviewList();
+  const i = files.findIndex((f) => pathKey(f.path) === pathKey(active.path));
+  $(".rb-file", bar).textContent = `file ${i + 1} of ${files.length}`;
+  for (const b of bar.querySelectorAll(".rb-prev, .rb-next")) b.disabled = chunks.length === 0;
+  for (const b of bar.querySelectorAll(".rb-prev-file, .rb-next-file")) b.disabled = files.length < 2;
+  bar.hidden = false;
+}
+
+// Opens a file under review at its first change (`last`: its last one):
+// the chat's list, the bar's previous / next file.
+async function openChange(path, { last = false, preview = true } = {}) {
+  const doc = await openFile(findDoc(path)?.path ?? path, { preview });
+  if (!doc || doc.image || doc.big) return;
+  await syncReview(doc);
+  if (doc !== active) return;
+  if (doc.preview) setPreview(doc, false);
+  const chunks = getChunks(view.state)?.chunks ?? [];
+  const chunk = last ? chunks.at(-1) : chunks[0];
+  if (!chunk) return;
+  view.dispatch({ selection: { anchor: chunk.fromB } });
+  view.focus();
+  // After activateDoc's frame, which restores the tab's old scroll position.
+  requestAnimationFrame(() => {
+    if (doc === active) view.dispatch({ effects: EditorView.scrollIntoView(chunk.fromB, { y: "center" }) });
+  });
+}
+
+{
+  const bar = $("#review-bar");
+  const on = (cls, run) => {
+    const b = $(cls, bar);
+    b.addEventListener("mousedown", (e) => e.preventDefault());   // the focus stays in the text
+    b.addEventListener("click", run);
+  };
+  const move = (command) => () => { if (activeChunks()?.length) { command(view); view.focus(); } };
+  on(".rb-prev", move(goToPreviousChunk));
+  on(".rb-next", move(goToNextChunk));
+  on(".rb-undo-file", () => { if (active?.review) undoReviewed(active); });
+  on(".rb-keep-file", () => { if (active?.review) keepReviewed(active); });
+  const moveFile = (step) => () => {
+    const files = reviewList();
+    const i = files.findIndex((f) => pathKey(f.path) === pathKey(active?.path ?? ""));
+    if (files.length < 2) return;
+    openChange(files[(i + step + files.length) % files.length].path, { last: step < 0 });
+  };
+  on(".rb-prev-file", moveFile(-1));
+  on(".rb-next-file", moveFile(1));
+  on(".rb-undo-all", () => window.nimiumReview.undoAll());
+  on(".rb-keep-all", () => window.nimiumReview.keepAll());
+}
+
+document.addEventListener("nimium:review-changed", async (e) => {
+  const reverted = e.detail?.reverted ?? [];
+  await Promise.all(reverted.map((p) => findDoc(p)).filter(Boolean).map(revertDoc));
+  for (const doc of [...docs.values()]) syncReview(doc);
+  markReviewInTree();
+  updateStatus();
+  if (reverted.length) refreshTree([...new Set(reverted.map(parentOf))]);
+});
+
 // --- changes on disk ---------------------------------------------------------------
 // Claude (or anything else) may change open files. A clean tab reloads
 // silently; a tab with unsaved changes asks first. The reload is one
@@ -3056,14 +3370,18 @@ async function checkDiskTimes() {
   const folders = shownFolders().filter((f) => folderStamps.has(f));
   const files = [...docs.values()].filter((d) =>
     !d.external && !d.checking && !d.saving && !d.isDirty());
-  if (!folders.length && !files.length) return;
-  const times = await neel.diskStamps([...folders, ...files.map((d) => d.path)]);
+  // Files under review, open or not: their counts and colors follow the disk.
+  const reviewed = window.nimiumReview?.paths() ?? [];
+  if (!folders.length && !files.length && !reviewed.length) return;
+  const times = await neel.diskStamps([...folders, ...files.map((d) => d.path), ...reviewed]);
   const changed = folders.filter((f, i) => times[i] !== folderStamps.get(f));
   if (changed.length) refreshTree(changed);
   files.forEach((doc, i) => {
     const t = times[folders.length + i];
     if (t !== doc.mtime && !(t === -1 && doc.missing)) checkDoc(doc, { quiet: true });
   });
+  const at = folders.length + files.length;
+  if (reviewed.some((p, i) => times[at + i] !== window.nimiumReview.mtimeOf(p))) window.nimiumReview.refresh();
 }
 
 (function diskCheckLoop() {
@@ -3126,5 +3444,5 @@ setupQuickOpen({
 // list with `openPaths`; power.js; problems.js; search.js).
 window.nimiumEditor = {
   openFile, openExternal, refreshTree, syncWithDisk, unsavedPaths, setProblems, reveal, toRel, notice,
-  selectedText, focus: focusEditor, setWrap, showFolder: showInTree, openPaths,
+  selectedText, focus: focusEditor, setWrap, showFolder: showInTree, openPaths, openChange,
 };

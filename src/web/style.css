@@ -1810,3 +1810,90 @@ body.chat-collapsed #fold-chat { right: 0; }
 .slash-note, .mention-note { padding: 3px 8px; color: var(--muted); }
 .mention-name { flex: none; font-family: var(--mono); color: var(--text); }
 .mention-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-family: var(--mono); }
+
+/* Reviewing Claude's edits (editor.js, review.js, app.js). Names are green
+   for a file Claude created and amber for one it changed (the gold dot on
+   a tab stays "unsaved"); a folder holding any gets a faint dot. */
+.tree .row.review-created > .name, .doc-tab.review-created .name,
+.review-file.review-created .review-name { color: var(--ok); }
+.tree .row.review-changed > .name, .doc-tab.review-changed .name,
+.review-file.review-changed .review-name { color: var(--warning); }
+.tree .row.review-holds > .name::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--warning);
+  opacity: .5;
+}
+/* The editor's bar: at the bottom of the text (the find bar has the top),
+   over the editor, while the active file has changes to review. */
+#review-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  max-width: calc(100% - 24px);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .45);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#review-bar[hidden] { display: none; }
+#doc-host:is(.md-previewing, .img-viewing, .big-viewing) #review-bar { display: none; }
+#review-bar button { padding: 2px 10px; font-size: 12px; }
+#review-bar button.icon { padding: 0 6px; font-size: 16px; line-height: 1; }
+#review-bar button:disabled { opacity: .4; cursor: default; }
+#review-bar .rb-count, #review-bar .rb-file { color: var(--muted); min-width: 4.5em; text-align: center; }
+#review-bar .rb-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+#review-bar .rb-gap { width: 16px; }
+
+
+/* The chat's bar above the message box: the files under review, opening
+   into the list with each file's counts. */
+.review-strip { border-top: 1px solid var(--border); background: var(--bg-raised); font-size: 12px; }
+.review-strip[hidden] { display: none; }
+.review-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.review-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  text-align: left;
+  color: var(--text);
+}
+.review-toggle .review-caret { width: 10px; color: var(--muted); transition: transform .1s; }
+.review-toggle[aria-expanded="true"] .review-caret { transform: rotate(90deg); }
+.review-head > button:not(.review-toggle) { padding: 1px 10px; font-size: 12px; }
+.review-files { list-style: none; margin: 0; padding: 0 0 4px; max-height: 180px; overflow-y: auto; }
+.review-files[hidden] { display: none; }
+.review-file {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 2px 12px 2px 26px;
+  text-align: left;
+}
+.review-file:hover { background: var(--bg-input); }
+.review-file .review-name { flex: none; }
+.review-file .review-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.review-file .review-added { color: var(--ok); font-family: var(--mono); }
+.review-file .review-removed { color: var(--error); font-family: var(--mono); }

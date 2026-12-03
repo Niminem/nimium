@@ -46,7 +46,7 @@ const coreSource = [
   ...[...needed].map(([pkg, names]) => `export { ${[...names].sort().join(", ")} } from "${pkg}";`),
 ].join("\n");
 const corePkgs = ["@codemirror/state", "@codemirror/view", "@codemirror/commands", "@codemirror/language",
-  "@codemirror/search", "@codemirror/autocomplete", "@codemirror/lint"];
+  "@codemirror/search", "@codemirror/autocomplete", "@codemirror/lint", "@codemirror/merge"];
 await build({
   ...common,
   stdin: { contents: coreSource, resolveDir: ".", sourcefile: "core.js" },
