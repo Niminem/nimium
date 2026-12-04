@@ -180,7 +180,8 @@ proc diskStamps(relPaths: seq[string]): seq[float] {.expose.} =
 
 proc listFiles(): FileList {.expose.} =
   ## Every file in the workspace for quick open, walked when it opens (see
-  ## `listFilesIn`: no dot-folders or nimcache, capped at `MaxListedFiles`).
+  ## `listFilesIn`: no dot-folders, nimcache or files git ignores, capped at
+  ## `MaxListedFiles`).
   listFilesIn(root())
 
 proc findInFiles(query: string; matchCase = false; wholeWord = false; seq = 0): SearchResult {.expose.} =

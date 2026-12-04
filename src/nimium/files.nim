@@ -9,8 +9,9 @@
 ##
 ## `listFilesIn` walks the whole workspace for quick open and find in files
 ## (`search.nim`), only when the page asks (no index kept, no watcher). It
-## skips dot-folders and `nimcache`, doesn't read `.gitignore`, and stops at
-## `MaxListedFiles`.
+## skips dot-folders, `nimcache` and what git ignores (`.gitignore` files
+## read by `gitignore.nim`, no git needed), and stops at `MaxListedFiles`.
+## The tree (`listDirIn`) still lists ignored files.
 ##
 ## There is no watcher for the tree either: the page asks every 2 s for the
 ## modified times of the folders it shows and the files it has open
@@ -46,6 +47,7 @@
 ## keeping its permissions, or is written into it where that can't be done.
 
 import std/[os, strutils, algorithm, times, unicode]
+import gitignore
 
 when defined(windows):
   import std/winlean
@@ -248,37 +250,54 @@ proc listFilesIn*(root: string; maxFiles = MaxListedFiles): FileList =
   ## files by name, case insensitive, then its subfolders), so a list cut at
   ## `maxFiles` keeps the files nearest the root; `truncated` says it was
   ## cut. Folders whose name starts with a dot and `SkippedFolders` are not
-  ## walked. Links to folders are not followed (no loops, nothing outside);
-  ## links to files are listed when they resolve inside the workspace.
+  ## walked, nor is anything git ignores (`gitignore.nim`). Links to folders
+  ## are not followed (no loops, nothing outside); links to files are listed
+  ## when they resolve inside the workspace.
   let top = resolveInside(root, "")
-  var queue = @[""]
+  let (rootIgn, lead) = workspaceIgnores(top)
+  proc keyOf(rel: string): string =
+    if lead.len == 0: rel elif rel.len == 0: lead else: lead & "/" & rel
+  var queue = @[(rel: "", ign: rootIgn)]
   var head = 0
   while head < queue.len:
-    let rel = queue[head]
+    let (rel, outer) = queue[head]
     inc head
+    let dir = if rel.len == 0: top else: top / rel
     var files, dirs: seq[string]
-    for kind, name in walkDir(if rel.len == 0: top else: top / rel, relative = true):
+    var hasGitignore, isRepo = false
+    for kind, name in walkDir(dir, relative = true):
       let path = if rel.len == 0: name else: rel & "/" & name
       case kind
       of pcFile:
         if not name.isPart: files.add name
+        if name == ".gitignore": hasGitignore = true
+        elif name == ".git": isRepo = true
       of pcDir:
-        if not name.startsWith('.') and name notin SkippedFolders: dirs.add name
+        if name == ".git": isRepo = true
+        elif not name.startsWith('.') and name notin SkippedFolders: dirs.add name
       of pcLinkToFile:
         try:
           discard resolveInside(root, path)
           files.add name
+          if name == ".gitignore": hasGitignore = true
         except PathError: discard
       of pcLinkToDir: discard
+    # A folder with its own `.git` inside the workspace starts over.
+    var ign = if isRepo and rel.len > 0: repoIgnores(dir, keyOf(rel)) else: outer
+    if hasGitignore: ign = withIgnoreFile(ign, dir / ".gitignore", keyOf(rel))
     files.sort(cmpName)
     dirs.sort(cmpName)
     for name in files:
+      let path = if rel.len == 0: name else: rel & "/" & name
+      if ign.len > 0 and isIgnored(ign, keyOf(path), isDir = false): continue
       if result.paths.len >= maxFiles:
         result.truncated = true
         return
-      result.paths.add(if rel.len == 0: name else: rel & "/" & name)
+      result.paths.add path
     for name in dirs:
-      queue.add(if rel.len == 0: name else: rel & "/" & name)
+      let path = if rel.len == 0: name else: rel & "/" & name
+      if ign.len > 0 and isIgnored(ign, keyOf(path), isDir = true): continue
+      queue.add((path, ign))
 
 proc statAt*(path: string): FileStat =
   ## `statIn` for an absolute path (no workspace check; see `suggest.nim`).

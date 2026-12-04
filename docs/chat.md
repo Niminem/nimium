@@ -592,9 +592,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the header**: a click on the name turns it into a text box; Enter or
   clicking away renames, Escape cancels; no Save button (like F2 in the
   tree). A name the user types is numbered too when taken. Chats from
-  before this keep the names they have. A name made by Haiku after the
-  first turn would be one more source going through the same check (not
-  built).
+  before this keep the names they have. **No names made by Haiku** (said
+  2026-12-04): people rename their chats themselves.
 
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged
   anywhere along their bar, the same way as editor tabs (tabdrag.js; see

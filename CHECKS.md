@@ -105,7 +105,11 @@ Then in Chrome by hand:
   tree and the chat input (no print dialog, the key isn't Chrome's); Esc
   closes quick open and leaves find in files, the focus back where it was.
   Find in files: search on Enter, Aa and ab, Unicode matches, the 2,000
-  cap, collapse, ⟳ shows the results after an edit.
+  cap, collapse, ⟳ shows the results after an edit. In a workspace whose
+  `.gitignore` names `node_modules/`, `/build` and `*.log` with
+  `!keep.log`, a `src/.gitignore` with `gen/`, and `secret.txt` in
+  `.git/info/exclude`: quick open, find in files and `@` in the chat leave
+  out every file under those (`keep.log` stays); the tree shows them all.
 - The editor's find bar (Mod+F): at the top, Enter / Shift+Enter, the
   toggles, the replace row, Esc; its counter ("3 of 12", "No results",
   "N matches" after an edit).
@@ -659,6 +663,10 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: files git ignores (in the quick open check), by hand in
+  Chrome: quick open, find in files and `@` in the chat leave them out,
+  the tree shows them.
 
 - 2026-12-04: the task list's last two checks, by hand in Chrome with
   Sonnet chats: a fork made mid-list whose fork point and own finished

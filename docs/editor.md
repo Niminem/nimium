@@ -219,6 +219,16 @@ a line in CLAUDE.md's "Ruled out or left for later".
   machines lack; if it ever comes back, use the pure-Nim nim-regex
   package, not `std/pegs`, whose syntax isn't regex.)
 
+- **Quick open and find in files leave out what git ignores** (decided
+  2026-12-04): every `.gitignore` in the workspace, the repository's
+  `info/exclude`, and the `.gitignore` files above a workspace that is a
+  folder inside a repository; not the user's global excludes file.
+  Nimium reads them itself (`gitignore.nim`), no git needed. **No
+  toggle** to search ignored files: open them from the tree, or ask an
+  agent. The same list feeds the chat's `@` mentions, bare file names in
+  replies and Tidy's names, so they leave them out too. The tree still
+  shows every file.
+
 - **Files from the OS** (decided 2026-11-27). Chrome gives a dropped
   file's contents, never its path. On the tree: always a copy, sent in
   8 MiB chunks to `PUT /upload/<id>` (Neel reads whole bodies; no size

@@ -76,11 +76,9 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   list leaves it out. `/model` and `/effort` with an argument change the
   running chat without the pickers following. The `/` list is read once
   per page load, so a skill added while Nimium runs shows after a reload.
-- Chats are named after their first message (numbered when taken, see
-  "Chat names" in chat.md): headless sessions make no AI title. Later:
-  name them with a short Haiku call after the first turn. Two chats
-  started at the same moment could still get the same number (the check
-  and the name being stored aren't one step).
+- Chat names ("Chat names" in chat.md): two chats started at the same
+  moment could get the same number (the check and the name being stored
+  aren't one step).
 - Deleting a chat from the history list leaves its prompts in Claude
   Code's shared `~/.claude/history.jsonl` (the terminal's up-arrow
   history, with the session id; FINDINGS.md). Hidden ids of chats deleted
@@ -96,9 +94,10 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
 - `claudeSessionState` (reload replay of approvals and busy state) has been
   checked by hand in the browser but has no automated test. `tests/tclaude.nim`
   could cover it.
-- Quick open and find in files list every file but dot-folders and
-  `nimcache`; they don't read `.gitignore` yet (`node_modules`, `build/`
-  etc. show up). The `listFiles` link test in `tfiles` only covers file symlinks where the OS
+- Quick open and find in files leave out what git ignores, but not from
+  the user's global excludes file, and a tracked file that matches a
+  pattern is left out too (git would show it; `gitignore.nim`). The
+  `listFiles` link test in `tfiles` only covers file symlinks where the OS
   lets the user make them (not on Windows without Developer Mode); folder
   links (junctions on Windows) are covered everywhere.
 - Find in files has no replace across files and no include/exclude globs.

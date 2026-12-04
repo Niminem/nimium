@@ -8,8 +8,9 @@
 // The box sits at the top of the editor area (#docs). Each time it opens it
 // asks the server for the workspace's files (`neel.listFiles`, see
 // `listFilesIn` in src/nimium/files.nim): no index is kept and nothing
-// watches the disk. The server skips dot-folders and nimcache and stops at
-// a cap; when it was hit, a note in the box says so.
+// watches the disk. The server skips dot-folders, nimcache and what git
+// ignores (src/nimium/gitignore.nim) and stops at a cap; when it was hit, a
+// note in the box says so.
 //
 // Typing filters on the page. A file matches when the query's characters
 // appear in its path in order (a subsequence, case insensitive; spaces are

@@ -2,7 +2,7 @@
 ##
 ## Only when the page asks (Enter in the search view): no index, no
 ## watcher. The files are quick open's list (`listFilesIn` in `files.nim`:
-## no dot-folders or `nimcache`, no `.gitignore`, at most `MaxListedFiles`),
+## no dot-folders, `nimcache` or files git ignores, at most `MaxListedFiles`),
 ## searched in that order (breadth first, so a capped search keeps the files
 ## nearest the root). Files with a NUL byte, not valid UTF-8, or unreadable
 ## are skipped and counted.

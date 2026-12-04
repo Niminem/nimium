@@ -23,10 +23,11 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/haiku.nim` | Short Haiku calls for read aloud and Tidy: one lean `claude -p` per call (low effort, our system prompt, no tools, no transcript) in an empty folder outside the workspace, text streamed to a sink, one call per kind, cancel and timeouts; the names Tidy gathers (declared `.nim` names, file and folder names) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier), with the task calls before the loaded part; free chat names (`freeTitle`: " (2)", " (3)", ...); deleting a chat (`trashChat`: the transcript and what else Claude Code keeps of the session, to the Recycle Bin / Trash); subagents' transcripts by their `Agent` call (`loadSubagent`, meta.json, read again from an offset) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
+| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open (leaving out what git ignores), chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
 | `src/nimium/review.nim` | Reviewing Claude's edits, server side: one baseline per file from the Edit / Write results' `originalFile` (noted in `pushClaudeEvents`), kept in `.nimium/review/`, `+N −M` line counts, Keep / Undo (a created file to the Recycle Bin / Trash), per-change baselines, moves |
 | `src/nimium/bigfile.nim` | The viewer for files over 50 MB, server side: a sparse line index per file, line ranges, find in chunks |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
+| `src/nimium/gitignore.nim` | What git ignores, read without git: `.gitignore` files (also those above a workspace inside a repository), `info/exclude`, nested repositories starting over, gitignore(5) patterns; used by the walk for quick open |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
 | `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser, placing problems in the workspace |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
@@ -78,7 +79,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thaiku`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim`, `fakehaiku.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus`, `thaiku` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `tgitignore`, `thaiku`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim`, `fakehaiku.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus`, `thaiku` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -244,6 +245,7 @@ Each area's doc has the reasons.
 - Regex in find in files: not planned (editor.md).
 - Web images in the chat: shown as links, never requested (chat.md).
 - Fast mode; logging or alerts for unhandled CLI events (chat.md).
+- Naming chats with Haiku: people rename them themselves (chat.md).
 - Restoring files when forking a chat: forks copy the conversation only;
   undoing a fork's file changes waits for the diff with Accept / Revert
   (chat.md).

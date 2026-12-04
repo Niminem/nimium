@@ -10,8 +10,8 @@
 // hands it in as `format`): the path relative to the workspace, a folder's
 // ending in `/`. Nothing of the file is copied; Claude reads it itself.
 //
-// The list is quick open's (`neel.listFiles`: no dot-folders or nimcache,
-// capped): asked for each time the list opens, kept while it stays open.
+// The list is quick open's (`neel.listFiles`: no dot-folders, nimcache or
+// files git ignores, capped): asked for each time the list opens, kept while it stays open.
 // It has files only, so the folders are the files' parent folders; an
 // empty folder never shows.
 //
