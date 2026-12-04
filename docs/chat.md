@@ -100,6 +100,32 @@ a line in CLAUDE.md's "Ruled out or left for later".
   control request (claude.nim "Thinking", FINDINGS.md); without it the
   thinking is empty. No extra cost: the model thinks the same either way.
 
+- **Task list** (decided 2026-12-03; designed, not built): the
+  checklist Claude Code's apps show for multi-step work, a step at a time
+  with a spinner on the current one. It comes from Claude's own
+  `TaskCreate` / `TaskUpdate` tool calls, which headless sessions get only
+  with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (FINDINGS.md "Task lists"; the
+  desktop app's own list is a tool of its own that `claude -p` doesn't
+  have). **Always on**: every chat's process gets the variable
+  (`childEnv`), no setting; set only once the panel is built, since the
+  docs say to opt in only when the app reads the calls. **Pinned above
+  the message box**, like the review bar, so it stays in view however long
+  the log gets: each task's `subject`, the one in progress with a spinner
+  and its `activeForm` ("Creating count.nim"; the `subject` when the model
+  left it out, as Sonnet does), done ones checked. **Folds to one line**
+  ("2 / 4 · Creating count.nim"). **When it goes**: it stays until a turn
+  ends with every task done, then becomes a short "4 / 4 done" line in the
+  log; a new list replaces the old one. **No tool cards for it**: the
+  `TaskCreate`, `TaskUpdate` and the `ToolSearch` that loads them (its
+  query names only task tools) leave no card in the log, or a plan would
+  add about ten. **Rebuilt from the transcript** after a reload, a
+  replay, Load earlier or a fork (the calls and their results are there,
+  as with thinking), not from `~/.claude/tasks/`. **Haiku is left as it
+  is**: it doesn't make lists unless asked (tried 2026-12-03; Sonnet and
+  Opus do), and no system prompt pushes it. **No panel in asides**:
+  read-only and short. Parse defensively: `active_form`, `id` and
+  `task_id` occur besides `activeForm` and `taskId`.
+
 - **Context and usage** (decided 2026-11-30): a context meter left of
   Send (where the session's cost used to be) shows how full the chat's
   context window is (`32k / 1M · 3%`), live from each API call's usage

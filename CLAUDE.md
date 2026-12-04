@@ -274,7 +274,9 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. The open ends in [docs/open-ends.md](docs/open-ends.md).
+1. The chat's task list panel: designed in [docs/chat.md](docs/chat.md)
+   ("Task list").
+2. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
 

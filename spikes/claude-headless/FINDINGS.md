@@ -390,6 +390,59 @@ rewrite a reply for speaking or clean up dictation (docs/chat.md "Voice").
 - Starting the process is about 0.7 s of each call (`system/init` at
   0.6–1.1 s).
 
+## Task lists: TaskCreate / TaskUpdate (2.1.330, Windows, 2026-12-03)
+
+For the chat's task list panel (docs/chat.md "Task list"). Tried with
+`claude -p` in a scratch folder, `--permission-mode acceptEdits`, both a
+plain-text prompt and Nimium's `--input-format stream-json`, on Haiku 5.5,
+Sonnet 5.5 and Opus 5.5.
+
+- **Off by default.** A plain `claude -p` offers only `Task` (subagents)
+  and `TaskStop` (background tasks); no `TodoWrite`, `TaskCreate`,
+  `TaskUpdate`, `TaskList` or `TaskGet`. Claude Code's docs (Agent SDK,
+  "Todo tracking") say that since v2.1.268 the task tools are on by
+  default only for Opus 4.7, Sonnet 4.6, Haiku 4.5 and older models;
+  newer ones, and model ids Claude Code doesn't know, get them only on
+  request, because "newer models track multi-step work without a written
+  todo list".
+- **`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` turns them on**: `TaskCreate`,
+  `TaskGet`, `TaskList`, `TaskUpdate` appear in `init`'s `tools`.
+  `CLAUDE_CODE_ENABLE_TASKS=1` alone does nothing here;
+  `CLAUDE_CODE_ENABLE_TASKS=0` is documented to give `TodoWrite` instead
+  of the four (not tried). Listing a tool in `--allowedTools` or `--tools`
+  is documented to opt in too (not tried).
+- **Deferred**: the model loads them first with
+  `ToolSearch {"query": "select:TaskCreate,TaskUpdate"}` (result
+  `{"matches": [...], "query", "total_deferred_tools"}` in
+  `tool_use_result`).
+- **Who uses them unasked** (the same four-step prompt, ending "Track
+  your progress as you go", which names no tool): Sonnet and Opus did,
+  with plain text and with stream-json input alike; Haiku never did (two
+  runs), but did when the prompt named the tools. A prompt with no hint
+  at all wasn't tried. The docs say Claude creates them "for most
+  multi-step work" (three or more actions, a list from the user, long
+  operations, or when asked).
+- **The pattern** every model followed: the whole plan up front, one
+  `TaskCreate` per step, then per step `TaskUpdate` to `in_progress`, the
+  work, `TaskUpdate` to `completed`.
+- **Shapes**: `TaskCreate {subject, description, activeForm?}`; its
+  result (`tool_use_result`, also `toolUseResult` in the transcript)
+  `{"task": {"id": "1", "subject", "description"}}`, so the id is only in
+  the result; ids are `"1"`, `"2"`, ... per session. `TaskUpdate
+  {taskId, status}`; result `{"success": true, "taskId", "updatedFields":
+  ["status"], "statusChange": {"from", "to"}}`. Statuses: `pending`,
+  `in_progress`, `completed`, and `deleted` (documented, removes the
+  task; not seen). **`activeForm` is optional**: Opus wrote it ("Creating
+  fruits.txt"), Sonnet didn't. The docs say the model may write
+  `active_form`, `id` or `task_id`; Claude Code fixes them before the tool
+  runs, but the stream shows what the model wrote.
+- **On disk**: `~/.claude/tasks/<session id>/<n>.json` per task (`id`,
+  `subject`, `description`, `activeForm`, `status`, `blocks`,
+  `blockedBy`) and a `.lock`. The calls and their results are in the
+  transcript as well.
+- Not tried: a list across several turns of one session (do ids go on
+  from the last one?), `TaskList` / `TaskGet` output, `deleted`.
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.
