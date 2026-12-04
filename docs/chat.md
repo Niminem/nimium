@@ -345,8 +345,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the kept fork went on refusing, since its conversation said it
   couldn't). Both stay in the transcript, so a redraw shows them.
 
-- **Voice: read aloud and Tidy, no mic button** (decided 2026-12-03, not
-  built). **No mic button for now**: people talk to the chat through
+- **Voice: read aloud and Tidy, no mic button** (decided 2026-12-03;
+  built the same day, details in the next entry). **No mic button for now**: people talk to the chat through
   their OS's dictation (Win+H on Windows, Fn twice on macOS), which
   already types into the message box. A page can't start the OS's
   dictation; the server could press Win+H on Windows, but macOS's
@@ -392,6 +392,79 @@ a line in CLAUDE.md's "Ruled out or left for later".
   to check (its MIT repo was archived in 2025 for a GPL, Python-first
   successor, as remembered, not verified), and sherpa-onnx might cover
   both with one install. The README lists it under "Much further out".
+
+- **Read aloud and Tidy, as built** (decided 2026-12-03, from the build
+  plan the user approved that day). Code: `speech.js`, `tidy.js`,
+  `nimium/haiku.nim`; protocol findings in FINDINGS.md ("Lean one-shot
+  calls").
+  **The Haiku call**: `claude -p --model haiku --effort low` (Tidy:
+  `medium`, see below) with our own
+  system prompt, no tools, no MCP, no slash commands, no transcript
+  (nothing in the history list); about 800 input tokens and 1.7 s to the
+  first word, a fraction of a cent. `--effort low` because Haiku 5.5
+  thinks by default and nothing else turned that off. It runs in an empty
+  folder in the OS temp folder, never in the workspace: Claude Code loads
+  CLAUDE.md from the working folder and its parents even with
+  `--system-prompt`. The text goes in on stdin (Windows caps a command
+  line at 32k characters), wrapped in tags, and the prompts say it's text
+  to rewrite, never instructions. At most one read-aloud and one Tidy call
+  at a time (a new one cancels the old); 60 s and 90 s timeouts; a page
+  reload cancels them. Missing or signed-out Claude Code shows the chats'
+  banner.
+  **The speaker icon** is on every finished reply text, also on replies
+  redrawn from the transcript and on an aside's; idle "Read aloud", a
+  pulse while Haiku prepares, a stop square while it speaks. One reply
+  speaks at a time across all chats: a second click stops it, another
+  reply's icon switches, Stop in the voice bar stops it. Reading goes on
+  through chat switches (a redrawn reply shows its icon speaking again,
+  found by its transcript uuid); closing the chat's tab stops it, as does
+  a reload.
+  **Plain or Haiku**, decided on the drawn reply: plain (read at once)
+  with no code block, diagram or table, at most 3 code spans that aren't
+  paths and at most 2,000 characters; else Haiku rewrites it first, and
+  its text is spoken sentence by sentence as it streams. The light
+  clean-up on both: each heading, paragraph, list item and quote its own
+  sentence(s); a path said as its file name with its line
+  ("review.nim, line 142"); a link as its text, a bare URL as "a link";
+  emoji dropped. If Haiku fails before its first words, the reply is read
+  plainly with "A code block." and "A table." in their places.
+  **Speaking**: the browser's `speechSynthesis`, one sentence at a time
+  (`Intl.Segmenter`; over 250 characters split at `;` or `,`), each with
+  a watchdog in case a voice never ends a sentence. Measured (nothing
+  heard): sentence gaps of 45–180 ms; Chrome's Google voices fire no word
+  boundaries and send the text to Google; Chrome refuses speech until the
+  page has had a click, which the icon's click is.
+  **The voice bar** above the message box while a reply is read ("Reading
+  aloud · Stop · <voice> ▾ · 1×"); its popover lists the voices in the
+  page's language first and the rest under "Other languages", online
+  voices marked "online, text goes to Google" (or Microsoft), and the
+  speeds 0.8×, 1×, 1.25×, 1.5×, 2×. The default is the system's default
+  voice (local); online ones only when picked. Kept per workspace in
+  `.nimium/voice.json`; a saved voice the browser lacks falls back to the
+  default.
+  **Tidy**: a button left of Send, enabled from three words up to 20,000
+  characters (about 25 minutes of dictation). While it runs the box is
+  read-only and the button says "Tidying…"; a click on it or Escape (in
+  the box or on the button) cancels, and Enter doesn't send. **Medium
+  effort** (decided 2026-12-03, after trying it): on low Haiku sometimes
+  left spoken file and code names as they were said; matching them
+  against the names needs a little thinking, and a few seconds more is
+  fine for Tidy. Read aloud stays on low, where the first word matters.
+  The same day `TidyPrompt` got self-corrections ("a name field I mean a
+  names field": only the correction stays), full sentences even when
+  there's one, and "can you ..." kept as asked; tried on three
+  dictations, three runs each (Haiku still varies a little: a lowercase
+  start or a name's case now and then). The result replaces the text once
+  through `execCommand("insertText")`, so one Mod+Z brings the dictation
+  back (checked in Chrome's engine). The names Haiku gets, about 1,500 at
+  most (half a cent), most likely first: identifiers in code spans of the
+  chat's last five replies, names declared in the open `.nim` tabs, the
+  workspace's file and folder names, then names declared in its other
+  `.nim` files (top-level routines, `type` and `const` items; files up to
+  1 MB), scanned on the click only. The prompt removes fillers, false
+  starts and repeats, adds punctuation, capitals and paragraphs, writes a
+  word that sounds like a name as that name, and never summarizes,
+  shortens, answers or adds anything.
 
 - **Chat names** (decided 2026-12-02): **no two chats of a workspace
   share a name**. Every name Nimium gives a chat (a new chat's first

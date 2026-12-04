@@ -512,6 +512,36 @@ Then in Chrome by hand:
   selected lines in that file (long wrapped lines joined); a Haiku chat
   asked about them reads them. Restarting Nimium empties
   `.nimium/terminals/`.
+- Read aloud (docs/chat.md "Voice"), with a Haiku chat. Every finished
+  reply text has a speaker icon on hover (left of Ask aside and Fork; an
+  aside's reply has it left of Insert in chat). A prose reply with a list,
+  a path in code (`src/a.nim:12`) and an emoji is read at once, the voice
+  bar shows "Reading aloud · Stop · <voice> ▾ · 1×", each list item is its
+  own sentence, the path is said "a.nim, line 12", the emoji is left out,
+  and at the end the icon and the bar go back. A reply with a code block
+  and a table: the icon pulses ("Preparing to read…") and speech starts in
+  about 2 s with the code described, not read out. A second click stops it
+  at once; a click on another reply switches to it; Stop in the bar stops
+  it. While one is read, switching to another chat and back shows the
+  icon still speaking; closing that chat's tab stops it; a reload stops
+  it. The voice ▾ / 1× open the popover: the page's language first,
+  "Other languages" folded, Google's voices marked "online, text goes to
+  Google"; picking a voice and 1.5× applies from the next sentence and is
+  in `.nimium/voice.json` after a reload; a saved voice this browser
+  doesn't have falls back to the default. In a fresh Chrome tab where
+  nothing was clicked yet, the first click on the icon still speaks. With
+  Claude Code missing (a `PATH` without it) a code reply is read anyway,
+  "A code block." in its place, and the banner shows.
+- Tidy, with the OS's dictation (Win+H on Windows, Fn twice on macOS) or
+  typed text. The button left of Send is disabled until the box has three
+  words. Dictate a message with fillers that names a proc of an open
+  `.nim` file and a file name: Tidy makes the box read-only and says
+  "Tidying…", then the text comes back with the fillers out, punctuation
+  in, and the names written as in the code; nothing is sent. One Mod+Z
+  brings the dictation back. A click on "Tidying…" or Escape (right after
+  that click, with the focus on the button, and in the box) cancels and
+  leaves the text as it was; Enter doesn't send while it runs. Over 20,000
+  characters the button is disabled and its tooltip says why.
 
 ## After a Claude Code upgrade
 
@@ -534,6 +564,13 @@ undocumented part of the control protocol (`initialize` with `hooks`,
 `hook_callback`; verified on 2.1.330, Windows 11, 2026-12-03, and in
 `nimble testclaude`). If Claude Code refuses the hook, the aside says so
 and stops, and nothing runs.
+Read a reply with a code block aloud and use Tidy: both run a lean
+`claude -p` (`--effort low` for read aloud, `medium` for Tidy,
+`--system-prompt`, `--tools ""`,
+`--no-session-persistence`; FINDINGS.md "Lean one-shot calls", verified on
+2.1.330, Windows 11, 2026-12-03, and in `nimble testclaude`). If Haiku
+starts thinking again (a slower first word), check that `--effort low`
+still turns it off.
 
 ## Windows
 
@@ -543,6 +580,11 @@ Nothing.
 
 ### Last verified
 
+- 2026-12-03: read aloud and Tidy, all of their checks, by hand in
+  Chrome (listening, dictation with Win+H, Mod+Z, Escape on the Tidy
+  button), after the browser pane and Claude in Chrome had covered them
+  (speech timed through its events, the refusal before the first click,
+  the Google voices).
 - 2026-12-03: the terminals, all of their checks, by hand in Chrome with
   a real keyboard (Windows PowerShell 5.1; no `pwsh` on this machine),
   and a Haiku chat reading a Mod+L snapshot. Restarting Nimium emptied

@@ -352,6 +352,44 @@ For side questions (read-only forks; claude.nim "Read-only sessions").
   `api-request-blob` (`hash`, `message`), `api-request-shape` (system,
   tools).
 
+## Lean one-shot calls: read aloud and Tidy (2.1.330, Windows, 2026-12-03)
+
+`nimium/haiku.nim` runs one short `claude -p` per call to have Haiku
+rewrite a reply for speaking or clean up dictation (docs/chat.md "Voice").
+
+| Call | First word | Total | Input tokens | Cost |
+|---|---|---|---|---|
+| Bare `claude -p --model haiku` | 1.75 s | 2.1 s | 28.7k (11k cache write) | $0.0025 |
+| Lean: short system prompt, no tools | 2.7–4.8 s | 3.0–5.1 s | 818 | $0.0002–0.0004 |
+| Lean plus `--effort low` | 1.6–1.7 s (once 3.2 s) | 2.1–2.3 s | 818 | $0.00005 |
+| Lean plus `--effort low`, cwd = the repo | 4.0 s | 4.6 s | 11.2k | $0.0025 |
+| Lean plus `--effort medium`, a Tidy with ~10 names | 1.5–1.8 s | 3.7–4.1 s | | |
+
+- The flags: `-p --model haiku --effort low --system-prompt <ours>
+  --tools "" --strict-mcp-config --disable-slash-commands
+  --no-session-persistence --input-format stream-json --output-format
+  stream-json --verbose --include-partial-messages`. About 600 of the
+  ~800 input tokens are Claude Code's own.
+- **Haiku 5.5 thinks by default** (about 300 thinking tokens, 2–3 s).
+  `set_max_thinking_tokens` with `max_thinking_tokens: 0` and
+  `--settings {"alwaysThinkingEnabled":false}` both left it thinking;
+  **`--effort low` brings it to 0** (`thinking_tokens: 0` in the result).
+- Tidy runs on `--effort medium` (decided 2026-12-03): on low Haiku wrote
+  "Greet everyone" and "Greeter.nim" where medium wrote `greetEveryone`
+  and `greeter.nim` (three dictations, same names). Read aloud stays low.
+- **`--system-prompt` doesn't stop CLAUDE.md from loading**, from the
+  working folder and the folders above it: in the repo the call took in
+  11k tokens and Haiku took on a role from the notes. Nimium runs the call
+  in an empty folder in the OS temp folder.
+- `--bare` skips CLAUDE.md but takes only `ANTHROPIC_API_KEY` or an
+  apiKeyHelper, never the user's login: no use here.
+- `--no-session-persistence`: no transcript, nothing in the history list.
+- **Closing stdin right after the one `user` line works**: claude finishes
+  the turn, prints `result`, and exits 0 by itself. No need to wait for
+  the `result` before closing.
+- Starting the process is about 0.7 s of each call (`system/init` at
+  0.6–1.1 s).
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.

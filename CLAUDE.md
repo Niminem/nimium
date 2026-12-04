@@ -20,6 +20,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
 | `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state, info requests for `/context` and `/usage` data, a fork's first start, renaming a running or idle session, read-only sessions for side questions through a PreToolUse hook), the chats' environment, `claudeStatus` (installed, signed in) |
+| `src/nimium/haiku.nim` | Short Haiku calls for read aloud and Tidy: one lean `claude -p` per call (low effort, our system prompt, no tools, no transcript) in an empty folder outside the workspace, text streamed to a sink, one call per kind, cancel and timeouts; the names Tidy gathers (declared `.nim` names, file and folder names) |
 | `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier); free chat names (`freeTitle`: " (2)", " (3)", ...); deleting a chat (`trashChat`: the transcript and what else Claude Code keeps of the session, to the Recycle Bin / Trash) |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
 | `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open, chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
@@ -35,7 +36,9 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run yet; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the review bar above the message box (files Claude changed, Undo all / Keep all), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the speaker icon on replies and the `haikuText` push for speech.js and tidy.js, the review bar above the message box (files Claude changed, Undo all / Keep all), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/speech.js` | Read aloud: plain or Haiku (rules on the drawn reply), the light clean-up (paths as file names), sentences one at a time through `speechSynthesis`, stop, following a redrawn reply, the voice bar and its voice / speed popover, `voice.json` |
+| `src/web/tidy.js` | Tidy: the button left of Send, the names from code spans, the undo-safe replace (`execCommand("insertText")`), cancel |
 | `src/web/review.js` | The list of files under review (`window.nimiumReview`, `nimium:review-changed`): refreshes, Keep / Undo calls, Undo all's confirm |
 | `src/web/aside.js` | Side questions' panel over the editor (placing, dragging, Escape) and the button by a selection in a chat's log ("Ask aside") or an aside's ("Insert in chat"); the asides themselves are app.js's |
 | `src/web/slashlist.js` | The `/` list over a chat's message box: Claude Code's commands and skills while the message starts with `/`, keys and clicks to pick one |
@@ -74,7 +77,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `thaiku`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim`, `fakehaiku.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus`, `thaiku` and `tshell` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -194,7 +197,7 @@ into this file.
 
 | Before you touch... | Read |
 |---|---|
-| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the prompt cache clock, the model / effort / mode pickers, the message box, forks and side questions, voice (read aloud, Tidy, dictation), the Claude-missing banner | [docs/chat.md](docs/chat.md) |
+| The chat: replies as Markdown, file links and paths in replies, tool cards, the context meter, the prompt cache clock, the model / effort / mode pickers, the message box, forks and side questions, voice (read aloud, Tidy, dictation, the Haiku calls), the Claude-missing banner | [docs/chat.md](docs/chat.md) |
 | The Markdown preview, raw HTML, emoji, Mermaid, copying into Google Docs / Gmail | [docs/markdown.md](docs/markdown.md) |
 | Editor tabs and the preview tab, the tree, changes on disk, select all, folding the panels, word wrap, the image viewer, languages and colors, find in files, files from the OS, Open with Default App | [docs/editor.md](docs/editor.md) |
 | `nim check`, nimsuggest, definitions, completion | [docs/code-intelligence.md](docs/code-intelligence.md) |
@@ -271,9 +274,7 @@ Each area's doc has the reasons.
 The plan as of 2026-11-26, in order. Remove an entry when it's done.
 Discuss each step with the user before starting it.
 
-1. Read aloud on Claude's replies and Tidy for dictated messages, both
-   with Haiku: designed in [docs/chat.md](docs/chat.md) ("Voice").
-2. The open ends in [docs/open-ends.md](docs/open-ends.md).
+1. The open ends in [docs/open-ends.md](docs/open-ends.md).
 
 ## Working with the user
 

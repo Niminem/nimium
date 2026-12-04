@@ -7,12 +7,33 @@
 ##   nim r tests/tclaude.nim
 
 import std/[os, json, locks, strutils, sequtils, times, exitprocs]
-import ../src/nimium/[claude, history]
+import ../src/nimium/[claude, haiku, history]
 
 var
   evLock: Lock
   events {.guard: evLock.}: seq[(string, JsonNode)]
+  haikuText {.guard: evLock.}: string
+  haikuDone {.guard: evLock.}: (bool, string)
 initLock(evLock)
+
+proc haikuSink(ctx: int; id, text: string; done: bool; error, errorKind: string) {.nimcall, gcsafe.} =
+  withLock evLock:
+    {.cast(gcsafe).}:
+      haikuText.add text
+      if done: haikuDone = (true, error)
+
+proc haikuCall(kind: HaikuKind; prompt, message: string): (string, string, float) =
+  ## The text, the error and the seconds a real lean call took.
+  withLock evLock:
+    haikuText = ""
+    haikuDone = (false, "")
+  let t0 = epochTime()
+  haikuStart("tclaude-" & $kind, kind, prompt, message, haikuSink)
+  while epochTime() - t0 < 90:
+    withLock evLock:
+      if haikuDone[0]: return (haikuText, haikuDone[1], epochTime() - t0)
+    sleep 20
+  raise newException(AssertionDefect, "timed out waiting for Haiku")
 
 proc collect(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} =
   doAssert ctx == 42
@@ -233,6 +254,23 @@ try:
   check "reads the parent's prompt cache", firstUsage != nil and
     firstUsage{"cache_read_input_tokens"}.getInt > 0, $firstUsage
   stopSession(aside)
+
+  echo "Haiku helper (nimium/haiku)"
+  let haikuFiles = toSeq(walkDirRec(haikuWorkDir())).len
+  let (spoken, speakErr, speakSecs) = haikuCall(hkSpeak, SpeakPrompt, speakMessage(
+    "Build it with `nim c src/app.nim`:\n\n```nim\nfor i in 1..3:\n  echo i\n```\n\nThat prints 1 to 3."))
+  echo "  spoken in ", speakSecs.formatFloat(ffDecimal, 1), " s: ", spoken
+  check "read aloud: an answer", speakErr == "" and spoken.strip.len > 0, speakErr
+  check "read aloud: no Markdown", '`' notin spoken and "```" notin spoken, spoken
+  check "read aloud: under 15 s", speakSecs < 15, $speakSecs
+  let (tidied, tidyErr, _) = haikuCall(hkTidy, TidyPrompt, tidyMessage(
+    "um so open the uh review dot nim file and um add a a keep all button there", ["review.nim", "keepAll"]))
+  echo "  tidied: ", tidied
+  check "tidy: an answer", tidyErr == "" and tidied.strip.len > 0, tidyErr
+  check "tidy: fillers out", " um " notin " " & tidied.toLowerAscii & " ", tidied
+  check "tidy: names written as given", "review.nim" in tidied, tidied
+  check "tidy: no tags", "<dictation>" notin tidied, tidied
+  check "the working folder stays empty", toSeq(walkDirRec(haikuWorkDir())).len == haikuFiles
 
   echo "all passed"
 finally:

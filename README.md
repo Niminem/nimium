@@ -296,6 +296,29 @@ again. The icon on its answers (or a selection in them) puts the answer
 into the chat's message box, quoted under "(From a side question: …)",
 for you to send or edit.
 
+**Read aloud.** The speaker icon on a reply (on hover, next to the fork
+icon) reads it aloud with your browser's voices; click it again to stop,
+or another reply's to switch. Plain prose is read as written, with paths
+said as file names ("greeter.nim, line 7"). A reply with code, tables or
+diagrams goes to Claude Haiku first, which rewrites it for listening
+(saying what the code does instead of spelling it out); that takes a
+second or two. While it reads, a bar above the message box has Stop and
+**voice ▾** for the voice and speed, which Nimium remembers per folder.
+It starts with your system's voice; voices marked online (Chrome's
+Google voices) send the text to their provider. Chrome won't speak until
+you've clicked somewhere on the page.
+
+**Tidy.** Dictate into the message box with your system's dictation
+(Win+H on Windows, Fn twice on macOS), then click **Tidy** next to Send.
+Claude Haiku takes out fillers and false starts, keeps only your
+corrections, adds punctuation, and writes code and file names as they
+are in your project (`greet everyone` becomes `greetEveryone`). Nothing is
+sent: read it over, and Ctrl+Z brings your dictation back. A click on
+**Tidying…** or Esc cancels.
+
+Read aloud and Tidy use your Claude Code login, cost a fraction of a cent
+per use, and leave nothing in the chat or its history.
+
 Claude asks before using tools, and you answer with Allow / Deny in the
 chat. A file named in a tool card opens in the editor when you click it.
 Tabs are saved in `<folder>/.nimium/chats.json` and pick up where they left
@@ -421,6 +444,8 @@ Ctrl+Alt+H and Ctrl+\`, and Option where it says Alt.
 | Shift+F10, Menu key | clicked or focused row in the file tree | Open the right-click menu |
 | Ctrl+Z | file tree | Undo the last move or rename |
 | Enter / Shift+Enter | chat | Send / new line |
+| Esc | chat's message box or Tidy button, while tidying | Cancel Tidy |
+| Ctrl+Z | chat's message box, after Tidy | Bring the dictation back |
 | Ctrl+A | chat (its tab or messages) | Select that chat's messages |
 | Ctrl+F | chat (its tab, messages or message box) | Find in that chat (bar at the top of the chat) |
 | Enter / Shift+Enter, Up / Down, F3 / Shift+F3 | chat's find bar | Next / previous match |

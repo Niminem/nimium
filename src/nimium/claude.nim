@@ -231,10 +231,12 @@ proc readOnlyDecision*(request: JsonNode): JsonNode =
   %*{"hookSpecificOutput": {"hookEventName": "PreToolUse",
      "permissionDecision": "deny", "permissionDecisionReason": ReadOnlyRefusal}}
 
-proc claudeCommand(opts: SessionOptions): tuple[exe: string; pre: seq[string]] =
+proc claudeCommand*(opts: SessionOptions): tuple[exe: string; pre: seq[string]] =
   ## The executable to start and any arguments that go before claude's own.
   ## An npm install puts a `claude.cmd` shim on PATH on Windows, which
   ## CreateProcess cannot start directly, so that goes through `cmd /c`.
+  ## Raises `ClaudeSessionError` when claude isn't found (also used by
+  ## nimium/haiku).
   let exe = if opts.claudePath.len > 0: opts.claudePath else: findExe("claude")
   if exe.len == 0 or not fileExists(exe):
     raise newException(ClaudeSessionError,

@@ -33,8 +33,8 @@ import std/[os, strutils, locks, net, nativesockets, browsers, times, tables, se
 when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
-import nimium/[bigfile, claude, files, history, instance, nimcheck, outside, pty, review, search,
-               shell, suggest, terminal]
+import nimium/[bigfile, claude, files, haiku, history, instance, nimcheck, outside, pty, review,
+               search, shell, suggest, terminal]
 
 const
   DefaultPort = 8765
@@ -151,6 +151,14 @@ proc loadChatItems(sessionId: string): JsonNode {.expose.} =
 proc saveChatItems(sessionId: string; items: JsonNode) {.expose.} =
   ## Replaces the chat's list (the page caps it). `deleteChat` deletes it.
   saveState(chatItemsName(sessionId), items)
+
+proc loadVoice(): JsonNode {.expose.} =
+  ## Read aloud's voice and speed (web/speech.js): per workspace, since
+  ## Nimium has no per-user state yet.
+  loadState("voice.json", newJObject())
+
+proc saveVoice(settings: JsonNode) {.expose.} =
+  saveState("voice.json", settings)
 
 proc loadLayout(): JsonNode {.expose.} =
   ## Panel widths and the like (see web/layout.js).
@@ -699,6 +707,44 @@ proc discardAsides(): seq[string] {.expose.} =
     try: discardOne(id)
     except CatchableError as e: result.add e.msg
 
+# --- read aloud and Tidy (see nimium/haiku; docs/chat.md "Voice") ----------------------
+# One lean Haiku call each, never in the workspace. The text streams to the
+# page as `haikuText({id, text, done, error, kind})` pushes; the page picks
+# the id and matches the pushes to it, as it does `info` answers.
+
+proc pushHaiku(ctx: int; id, text: string; done: bool; error, errorKind: string) {.nimcall, gcsafe.} =
+  ## `HaikuSink`: to the window that asked; dropped when it is gone.
+  let win = window(ctx)
+  if win.isNone: return
+  try:
+    jsSend(win.get.js, "haikuText", @[%*{"id": id, "text": text, "done": done,
+                                         "error": error, "kind": errorKind}])
+  except CatchableError:
+    discard  # disconnected between the lookup and the send
+
+proc haikuSpeak(id, text: string) {.expose.} =
+  ## Read aloud: Haiku rewrites a reply for speaking. A read-aloud call
+  ## still running is cancelled. `ClaudeSessionError` when claude is missing.
+  if text.runeCount > MaxSpeakChars:
+    raise newException(ValueError, "the reply is too long to read aloud (over " &
+      $MaxSpeakChars & " characters)")
+  haikuStart(id, hkSpeak, SpeakPrompt, speakMessage(text), pushHaiku, currentWindowId())
+
+proc tidyText(id, text: string; names, openPaths: seq[string]) {.expose.} =
+  ## Tidy: Haiku cleans up dictated text. `names` are the page's (code
+  ## spans of the chat's last replies); the server adds the open `.nim`
+  ## files' declared names, the workspace's file and folder names and its
+  ## other `.nim` files' names (`workspaceNames`, scanned on this call only).
+  if text.runeCount > MaxTidyChars:
+    raise newException(ValueError, "the text is too long to tidy (over " &
+      $MaxTidyChars & " characters)")
+  let all = workspaceNames(root(), names, openPaths)
+  haikuStart(id, hkTidy, TidyPrompt, tidyMessage(text, all), pushHaiku, currentWindowId())
+
+proc haikuCancel(id: string) {.expose.} =
+  ## Stops a read-aloud or Tidy call ("" = all of them: the page loaded).
+  haiku.haikuCancel(id)
+
 # --- earlier chats (see nimium/history) -----------------------------------------------
 
 proc hiddenChats(): HashSet[string] =
@@ -968,6 +1014,7 @@ proc main() =
     stopSearches()
     stopSuggest()
     stopTerminals()
+    haikuStopAll()
     stopAll()
 
 when isMainModule:

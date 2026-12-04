@@ -101,3 +101,22 @@ and keep it up to date when you do.
   draws the bar above each chat's message box from it and opens a file
   at its first change with `nimiumEditor.openChange(path)`; it never
   imports review.js or editor.js.
+- Read aloud and Tidy (decided 2026-12-03; docs/chat.md "Voice").
+  `speech.js` and `tidy.js` are imported by `app.js` (`import()`, like
+  `slashlist.js`) and know nothing of the chat or the editor. app.js owns
+  the one `haikuText` push (`neel.expose`), sent by the server's
+  nimium/haiku.nim for `neel.haikuSpeak` and `neel.tidyText` calls, and
+  hands both modules `haikuCall(start, onText)`: it picks the call's id,
+  routes the pushes with that id to `onText`, and returns `{id, done,
+  cancel}` (`done` rejects with the server's `kind`: "missing",
+  "signedOut", "timeout", "cancelled"; the first two show the Claude
+  banner). `setupSpeech({haikuCall, notice})` returns `toggle(node,
+  ownerId)` (the speaker icon's click: the reply's `.msg` node, the chat's
+  or aside's id), `decorate(node)` (app.js drew a reply's icon, maybe
+  again), `stopFor(ownerId)` (the chat or aside closed) and
+  `attachBar(el)` (each pane's `.voice-bar`). `attachTidy(textarea,
+  actions, {haikuCall, codeTexts, openPaths, notice, onReplaced})` puts
+  the button before Send and returns `keydown(e)` (called first from the
+  box's keydown), `update()` (after each input) and `busy()` (no send
+  while it runs); `openPaths` is `nimiumEditor.openPaths()`. A page load
+  calls `neel.haikuCancel("")`.

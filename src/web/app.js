@@ -247,6 +247,13 @@
 // pick puts "(Reference: <path>)" in place of the word, the same form as
 // the references below.
 //
+// Read aloud and Tidy (decided 2026-12-03, docs/chat.md "Voice"). Every
+// finished reply text gets a speaker icon (`speakButton`, in
+// `addReplyActs`); speech.js does the rest and draws the voice bar above
+// the message box. tidy.js puts the Tidy button left of Send. Both are
+// loaded with `import()` and use Haiku through `haikuCall` (see "read aloud
+// and Tidy" below), which matches the server's `haikuText` pushes by id.
+//
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
 // chats are mid-turn. Each approval request fires `nimium:approval-waiting`
 // on `document`, so layout.js can mark the chat's handle when it's folded.
@@ -397,6 +404,19 @@ function asideButton() {
   b.title = "Ask aside: a side question about the conversation up to this reply; nothing goes into this chat";
   b.setAttribute("aria-label", "Ask aside");
   b.append(icon("icon-aside", "M2.5 3.5h8a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1H6l-2.5 2.5V10h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1ZM11.5 6h2a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-.5v2l-2-2H8.5"));
+  return b;
+}
+
+// Read aloud, on every finished reply text (see "read aloud and Tidy"):
+// speech.js draws its states (preparing: a pulse; speaking: a stop square).
+function speakButton() {
+  const b = el("button", "chat-speak");
+  b.type = "button";
+  b.title = "Read aloud";
+  b.setAttribute("aria-label", "Read aloud");
+  b.setAttribute("aria-pressed", "false");
+  b.append(icon("icon-speak", "M2.5 6h2.5l3.5-3v10l-3.5-3H2.5zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.25 3.75a6 6 0 0 1 0 8.5"),
+           icon("icon-stop", "M4.5 4.5h7v7h-7z"));
   return b;
 }
 
@@ -1244,18 +1264,22 @@ class Chat {
     $(".composer", this.pane).addEventListener("submit", (e) => { e.preventDefault(); this.submit(); });
     this.slash = null;     // the `/` list (slashlist.js), once loaded
     this.mention = null;   // the `@` list (mentionlist.js), once loaded
+    this.tidy = null;      // the Tidy button (tidy.js), once loaded
     this.attachSlash();
     this.attachMention();
+    this.attachTidy();
     this.input.addEventListener("keydown", (e) => {
-      if (this.slash?.keydown(e) || this.mention?.keydown(e)) return;
+      if (this.tidy?.keydown(e) || this.slash?.keydown(e) || this.mention?.keydown(e)) return;
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); }
     });
-    this.input.addEventListener("input", () => { this.fitInput(); this.slash?.update(); this.mention?.update(); });
+    this.input.addEventListener("input", () => { this.fitInput(); this.slash?.update(); this.mention?.update(); this.tidy?.update(); });
     new ResizeObserver(() => this.fitInput()).observe(this.pane);
     this.dragHeight = 0;
     this.setupGrip($(".composer-grip", this.pane));
     this.stopBtn.addEventListener("click", () => this.stop());
     setupReviewStrip(this);
+    this.voiceBar = $(".voice-bar", this.pane);
+    speech?.attachBar(this.voiceBar);
     // Links and copy buttons in replies (see "replies as Markdown").
     this.log.addEventListener("click", (e) => {
       const copy = e.target.closest?.(".chat-copy");
@@ -1264,6 +1288,12 @@ class Chat {
       if (fork) { forkChat(this, fork.closest(".msg")?.dataset.uuid); return; }
       const ask = e.target.closest?.(".chat-aside");
       if (ask) { openAside(this, { at: ask.closest(".msg")?.dataset.uuid ?? "" }); return; }
+      const speak = e.target.closest?.(".chat-speak");
+      if (speak) {
+        if (!speech) window.nimiumEditor?.notice("Read aloud isn't loaded yet.", true);
+        else speech.toggle(speak.closest(".msg"), this.id);
+        return;
+      }
       const insert = e.target.closest?.(".chat-insert");
       if (insert) { insertFromAside(this, insert.closest(".msg")); return; }
       const link = e.target.closest?.("a.md-link");
@@ -1345,6 +1375,20 @@ class Chat {
       listFiles: () => neel.listFiles(),
       openPaths: () => window.nimiumEditor?.openPaths() ?? [],
       format: (path) => reference(path),
+    });
+  }
+
+  // The Tidy button left of Send, once tidy.js has loaded (see "read aloud
+  // and Tidy"). Its names: code spans of the last few replies in this log.
+  attachTidy() {
+    if (this.tidy || !attachTidyButton) return;
+    this.tidy = attachTidyButton(this.input, $(".composer-actions", this.pane), {
+      haikuCall,
+      codeTexts: () => [...this.log.querySelectorAll(".msg.assistant")].slice(-TIDY_REPLIES).reverse()
+        .flatMap((m) => [...m.querySelectorAll("code")].map((c) => c.textContent)),
+      openPaths: () => window.nimiumEditor?.openPaths() ?? [],
+      notice: (text, isError) => window.nimiumEditor?.notice(text, isError),
+      onReplaced: () => { this.fitInput(); this.slash?.update(); this.mention?.update(); },
     });
   }
 
@@ -1735,18 +1779,24 @@ class Chat {
   markForkable(node, uuid) {
     if (!node || !uuid || node.dataset.uuid) return;
     node.dataset.uuid = uuid;
-    if (!node.classList.contains("streaming") && node.classList.contains("md-body")) this.addReplyActs(node);
+    if (!node.classList.contains("streaming") && node.classList.contains("md-body")) {
+      this.addReplyActs(node);
+      speech?.decorate(node);   // its key is the uuid now
+    }
   }
 
-  // The icons on a finished reply's corner: Ask aside and Fork in a chat
-  // (only with its entry's uuid, where both stop), Insert in chat in an aside.
+  // The icons on a finished reply's corner: Read aloud on every one; Ask
+  // aside and Fork in a chat (only with its entry's uuid, where both stop,
+  // so they may come later: `markForkable`), Insert in chat in an aside.
   addReplyActs(node) {
-    if (node.querySelector(":scope > .reply-acts")) return;
-    const acts = el("span", "reply-acts");
-    if (this.aside) acts.append(insertButton());
-    else if (node.dataset.uuid) acts.append(asideButton(), forkButton());
-    else return;
-    node.append(acts);
+    let acts = node.querySelector(":scope > .reply-acts");
+    if (!acts) node.append(acts = el("span", "reply-acts"));
+    if (!acts.querySelector(".chat-speak")) {
+      acts.prepend(speakButton());
+      speech?.decorate(node);
+    }
+    if (this.aside) { if (!acts.querySelector(".chat-insert")) acts.append(insertButton()); }
+    else if (node.dataset.uuid && !acts.querySelector(".chat-fork")) acts.append(asideButton(), forkButton());
   }
 
   // Draws `text` into `node`. While streaming, Mermaid blocks are plain code.
@@ -2100,7 +2150,7 @@ class Chat {
 
   async submit() {
     const text = this.input.value.trim();
-    if (!text) return;
+    if (!text || this.tidy?.busy()) return;   // Tidy replaces the text first
     this.input.value = "";
     this.dragHeight = 0;
     this.fitInput();
@@ -3378,6 +3428,7 @@ async function openAside(parent, { at = "", quote = "", question = "" } = {}) {
 // first message). Its panel goes with it.
 function discardAsideChat(a) {
   asides.delete(a.aside.id);
+  speech?.stopFor(a.id);
   a.closeDetails();
   a.closePicker();
   a.pane.remove();
@@ -3498,6 +3549,7 @@ async function closeChat(id) {
   if (!chat) return;
   const ids = [...chats.keys()];
   if (asides.has(id)) discardAsideChat(asides.get(id));
+  speech?.stopFor(id);   // its reply stops being read
   chats.delete(id);
   chat.tab.remove();
   chat.pane.remove();
@@ -3544,6 +3596,63 @@ document.addEventListener("mousedown", (e) => {
     pastChats.close();
   }
 });
+
+// --- read aloud and Tidy ---
+// Decided 2026-12-03 (docs/chat.md "Voice"). speech.js reads replies aloud
+// (the speaker icon on each reply, the voice bar above the message box);
+// tidy.js is the Tidy button left of Send. Both are imported here like
+// slashlist.js, and both use Haiku through `haikuCall`: the server's lean
+// `claude -p` (nimium/haiku.nim) streams its text back as `haikuText`
+// pushes {id, text, done, error, kind}, matched here by id, the way `info`
+// answers are. Missing or signed-out Claude Code shows the banner; the
+// callers say anything else. A page reload cancels every call (startup).
+
+const haikuCalls = new Map();   // id -> {onText, resolve, reject}
+let haikuSeq = 0;
+
+// Starts a call: `start(id)` is the neel call that starts it, `onText(text)`
+// gets its text as it streams. Returns {id, done, cancel}: `done` settles
+// when it ends, rejected with an Error whose `kind` is the server's
+// ("missing", "signedOut", "timeout", "cancelled", "").
+function haikuCall(start, onText) {
+  const id = `haiku-${Date.now().toString(36)}-${++haikuSeq}`;
+  const done = new Promise((resolve, reject) => haikuCalls.set(id, { onText, resolve, reject }));
+  start(id).catch((e) => {
+    const w = haikuCalls.get(id);
+    haikuCalls.delete(id);
+    const err = new Error(e?.message ?? String(e));
+    err.kind = /not found/i.test(err.message) ? "missing" : "";
+    if (err.kind === "missing") claudeBanner.check();
+    w?.reject(err);
+  });
+  return { id, done, cancel: () => neel.haikuCancel(id).catch(() => { /* already over */ }) };
+}
+
+neel.expose("haikuText", (p) => {
+  const w = haikuCalls.get(p?.id);
+  if (!w) return;
+  if (p.text) { try { w.onText?.(p.text); } catch (e) { console.error(e); } }
+  if (!p.done) return;
+  haikuCalls.delete(p.id);
+  if (!p.error) { w.resolve(); return; }
+  const err = new Error(p.error);
+  err.kind = p.kind ?? "";
+  if (err.kind === "missing" || err.kind === "signedOut") claudeBanner.check();
+  w.reject(err);
+});
+
+const TIDY_REPLIES = 5;           // replies whose code spans give Tidy names
+let attachTidyButton = null;      // tidy.js's attachTidy, once loaded
+import("./tidy.js").then((m) => {
+  attachTidyButton = m.attachTidy;
+  for (const c of [...chats.values(), ...asides.values()]) c.attachTidy();
+}).catch((e) => console.warn("No Tidy button: tidy.js not loaded:", e));
+
+let speech = null;   // speech.js's {toggle, decorate, stopFor, attachBar}, once loaded
+import("./speech.js").then(({ setupSpeech }) => {
+  speech = setupSpeech({ haikuCall, notice: (text, isError) => window.nimiumEditor?.notice(text, isError) });
+  for (const c of chats.values()) speech.attachBar(c.voiceBar);
+}).catch((e) => console.warn("No read aloud: speech.js not loaded:", e));
 
 // --- references in the message box ---
 // "(Reference: <path>)", or "(Reference: <path>, lines: 12-30)" from the
@@ -3721,6 +3830,8 @@ window.addEventListener("keydown", (e) => {
   $("#workspace").textContent = workspace;
   document.title = `Nimium — ${workspace.split(/[\\/]/).pop()}`;
   claudeBanner.check();  // not awaited: the page doesn't wait for claude
+  // Read aloud and Tidy calls from before a reload are dropped (see "read aloud and Tidy").
+  neel.haikuCancel("").catch((e) => console.warn("Haiku calls not cancelled:", e));
   // Side questions left from before the reload are thrown away (see "side questions").
   neel.discardAsides().then((errors) => {
     for (const m of errors) console.warn("Side question not deleted:", m);
