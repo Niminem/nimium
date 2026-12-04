@@ -310,9 +310,38 @@ for the chat's model and mode pickers.
 - **`/clear` changes the session id** in the same process: the next
   `result`'s `session_id` is new (and `background_tasks_changed` comes
   before it), so the conversation continues in a new transcript. Nimium
-  ties a tab to its session id, so the list leaves `clear` out.
+  ties a tab to its session id, so it handles `/clear` itself (chat.md).
 - `/model <name>` and `/effort <level>` change the session like
-  `set_model` / `apply_flag_settings`, without Nimium's pickers knowing.
+  `set_model` / `apply_flag_settings`, without Nimium's pickers knowing
+  (so Nimium handles them itself too).
+
+## Aliases, /model and /effort (2.1.330, Windows, 2026-12-04)
+
+- **`initialize`'s commands have `aliases`** (missing when none):
+  `clear` has `["reset", "new"]`, `usage` `["cost", "stats"]`, `config`
+  `["settings"]`, `rename` `["name"]`, `code-review` `["review", ...]`;
+  a claude.ai-synced skill has its long name (`anthropic-skills:docx`) as
+  an alias of the short one. An alias runs the command: `/new` sends a
+  `conversation_reset` event (type, no subtype), `background_tasks_changed`,
+  then an `init` and `result` with the new session id.
+- **`/model`** bare: "Current model: `Haiku 5.5`", then "Usage: /model
+  <name>. Available: sonnet, opus, haiku, fable, best, sonnet[1m],
+  opus[1m], fable[1m], opusplan, default, or a full model ID." Unknown:
+  "Model 'bogus' not found" (no change). Known: "Set model to `Sonnet
+  5.5` for this session only"; the next `init`'s `model` is the new one.
+  **`set_model` checks too**: an unknown model is an `error` control
+  response ("Model 'bogus' not found"); `best` answers `{"model":
+  "claude-opus-5-5"}`, a full id itself. **`--model` checks nothing**: a
+  process started with `--model bogus` runs, lists `bogus` among
+  `list_models`' values and reports it in `init`.
+- **`/effort`** bare: "Usage: /effort <low|medium|high|xhigh|max|auto|
+  ultracode [on|off]>". Unknown: "Unknown option: bogus. Options: ...".
+  `auto`: "Effort level set to auto (this session only)", back to the
+  settings'. `apply_flag_settings` takes any `effortLevel` string, even
+  `bogus` (success).
+- **`/config key=value`** sets a setting by key; bare, it lists them,
+  `model=` among them. Not tried with an argument (it may write the
+  user's settings).
 
 ## Hooks and a fork's prompt cache (2.1.330, Windows, 2026-12-03)
 

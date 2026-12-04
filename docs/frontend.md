@@ -47,7 +47,9 @@ and keep it up to date when you do.
   popup for its notes (`showNote`). So is `quickopen.js`: `setupQuickOpen`
   gets the host element, `open(path)` (`openFile`) and the open tabs' paths.
   `slashlist.js` is imported by `app.js` (`import()`, like `tabdrag.js`):
-  `attachSlashList(textarea, composer, getCommands)` per chat, whose
+  `attachSlashList(textarea, composer, getCommands)` per chat
+  (`getCommands()`: `{name, argumentHint, description, aliases}` each,
+  null while loading), whose
   `keydown(e)` app.js calls first from the message box's keydown (true:
   the key was used) and `update()` after each input; it knows nothing of
   the chat. `mentionlist.js` (the `@` list) is attached the same way,

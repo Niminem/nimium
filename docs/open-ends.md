@@ -69,13 +69,12 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   inline tags across emphasis, `</div>` closing past a table) can come out
   differently from GitHub. Relative links and images don't
   resolve in files outside the workspace.
-- Slash commands typed by hand that change the session behind Nimium's
-  back: `/clear` moves the process to a new session id, so the tab keeps
-  the old transcript (a reload or restart shows the conversation from
-  before the clear) and the history list gets a second chat; the `/`
-  list leaves it out. `/model` and `/effort` with an argument change the
-  running chat without the pickers following. The `/` list is read once
-  per page load, so a skill added while Nimium runs shows after a reload.
+- Slash commands: `/config model=<name>` (and other `/config` keys)
+  changes Claude Code's settings without the pickers following; not
+  handled like `/model` (chat.md), since it's unclear whether it changes
+  the session only or the settings file. A `/model` name Nimium doesn't
+  list, typed in a chat that isn't running, is only checked at the next
+  message.
 - Chat names ("Chat names" in chat.md): two chats started at the same
   moment could get the same number (the check and the name being stored
   aren't one step).

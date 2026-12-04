@@ -231,16 +231,38 @@ a line in CLAUDE.md's "Ruled out or left for later".
   list is already on the page, so it opens at once; Escape closes it until
   the message stops starting with `/`, so a path like `/usr/lib` can be
   typed. Arrow keys, Enter or Tab, or a click put `/name ` in place of the
-  first word; Enter on a fully typed name sends. Each row has the name,
-  the argument hint and the description. **The list comes from Claude
+  first word; Enter on a fully typed name (or alias) sends. Each row has
+  the name, the argument hint and the description; a command's aliases
+  find it too (`/new` finds `/clear`). **The list comes from Claude
   Code**, never hardcoded: `initialize`'s `commands`, in the short-lived
   process that already answers the pickers (no tokens; FINDINGS.md), so
-  the workspace's own commands and skills come too. Checked 2026-12-02 on
-  2.1.330: nearly every listed command works headless; local ones answer
-  with a plain text reply at no cost. **Left out of the list** (still
-  typed by hand): `fast` (ruled out) and `clear`, which moves the process
-  to a new session id and would leave the tab tied to the old transcript
-  (open-ends.md).
+  the workspace's own commands and skills come too. A list over a minute
+  old is asked for again when it shows (decided 2026-12-04), so a skill
+  added while Nimium runs appears a moment later, with no reload.
+  Checked 2026-12-02 on 2.1.330: nearly every listed command works
+  headless; local ones answer with a plain text reply at no cost. **Left
+  out of the list** (still typed by hand): `fast` (ruled out).
+- **Commands that would change the session behind Nimium's back**
+  (decided 2026-12-04) are Nimium's own, typed or picked from the list:
+  - **`/clear`, and its aliases `/new` and `/reset`** (Claude Code's
+    aliases too), open a new chat in a new tab, as the + button does, with
+    the chat's model, effort and mode; the chat it was typed in stays as
+    it is. `/clear <name>` names the new chat, as Claude Code's
+    `/clear [name]` does. Claude Code's own `/clear` would move the
+    process to a new session id while the tab stays tied to the old
+    transcript. The user asked for `/new` as an alias before we knew
+    Claude Code has it. Not in a side question (a note says so).
+  - **`/model <name>` and `/effort <level>`** go through the pickers'
+    own change, so the pickers follow, with a note in the chat ("Model:
+    Sonnet 5.5 · High"). `/model` takes what the picker lists (its value
+    or its name, any case) or `default`, and any other name Claude Code
+    takes (`best`, a full model id): a running chat's `set_model` refuses
+    an unknown one (the note says so, the picker stays); a chat not running
+    keeps it unchecked, since `--model` takes any name, and the note says
+    Claude Code checks it at the next message. `/effort auto` goes back to
+    the settings' effort; a level the model doesn't have gets a note
+    instead. Other `/effort` values (`ultracode`, typos) and both commands
+    without an argument still go to Claude Code, which answers them.
 
 - **`@` mentions** (decided 2026-12-03): a word starting with `@`, at the
   start of the message or after a space or a new line (not `a@b`), opens

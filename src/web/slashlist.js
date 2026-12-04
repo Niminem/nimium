@@ -11,10 +11,11 @@
 //
 // Order: names that start with the text, then names with a word that does
 // (`deep` finds `anthropic-skills:deep-research`), then names that contain
-// it; alphabetical within each. Arrow keys move, Enter or Tab puts
-// `/name ` in place of the first word (the rest of the message stays), a
-// click does the same. Enter when the word already is the whole name lets
-// the message go, so `/compact` Enter sends at once. Escape closes the list
+// it; alphabetical within each. A command's `aliases` count as names (`new`
+// finds `clear`), but the row shows its name. Arrow keys move, Enter or
+// Tab puts `/name ` in place of the first word (the rest of the message
+// stays), a click does the same. Enter when the word already is the whole
+// name or an alias lets the message go, so `/compact` Enter sends at once. Escape closes the list
 // until the message stops starting with `/` (a path like `/usr/lib` can be
 // typed in peace).
 //
@@ -51,14 +52,22 @@ export function attachSlashList(input, host, getCommands) {
     return { word: v.slice(1, end), typed: v.slice(1, caret), end };
   }
 
-  function rank(name, q) {
-    if (!q) return 0;
+  function rankName(name, q) {
     const n = name.toLowerCase();
     if (n.startsWith(q)) return 0;
     if (n.split(/[:\-_]/).some((part) => part.startsWith(q))) return 1;
     if (n.includes(q)) return 2;
     return -1;
   }
+
+  // The best of the name's and the aliases' ranks (`/new` finds `/clear`).
+  function rank(c, q) {
+    if (!q) return 0;
+    const ranks = [c.name, ...(c.aliases ?? [])].map((n) => rankName(n, q)).filter((r) => r >= 0);
+    return ranks.length ? Math.min(...ranks) : -1;
+  }
+
+  const isName = (c, word) => [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase() === word.toLowerCase());
 
   function close() {
     if (list.hidden) return;
@@ -77,7 +86,7 @@ export function attachSlashList(input, host, getCommands) {
     const prev = items[selected]?.name;
     if (all) {
       items = all
-        .map((c) => ({ c, r: rank(c.name, q) }))
+        .map((c) => ({ c, r: rank(c, q) }))
         .filter((x) => x.r >= 0)
         .sort((a, b) => a.r - b.r || a.c.name.localeCompare(b.c.name))
         .slice(0, MAX_ROWS)
@@ -167,8 +176,9 @@ export function attachSlashList(input, host, getCommands) {
     } else if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Tab" && !e.shiftKey)) {
       if (!n) return false;
       const at = firstWord();
-      // Already the whole name: Enter sends (app.js), Tab adds the space.
-      if (e.key === "Enter" && at && at.word === items[selected].name) {
+      // Already the whole name or an alias: Enter sends (app.js), Tab adds
+      // the space.
+      if (e.key === "Enter" && at && isName(items[selected], at.word)) {
         close();
         return false;
       }

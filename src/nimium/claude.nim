@@ -408,8 +408,8 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
   ## the effort settings (`effortLevel`, per resolved model) and
   ## `permissions.defaultMode`, "" where unset; `commands`, the slash
   ## commands and skills `initialize` lists for a headless session (`name`,
-  ## `description`, `argumentHint`; internal `__` names left out), for the
-  ## chat's `/` list. The account's details in `initialize` are never kept.
+  ## `description`, `argumentHint`, `aliases`; internal `__` names left
+  ## out), for the chat's `/` list and the commands the page handles itself. The account's details in `initialize` are never kept.
   ## Raises when claude doesn't answer.
   let cmd = claudeCommand(SessionOptions(claudePath: claudePath))
   let p = startProcess(cmd.exe, workingDir = cwd, env = childEnv(keepHostEnv),
@@ -469,8 +469,11 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
     if c.kind != JObject: continue
     let name = c{"name"}.getStr
     if name.len == 0 or name.startsWith("__"): continue   # `__remote-workflow`: internal
+    var aliases = newJArray()
+    for a in c{"aliases"}.getElems:
+      if a.kind == JString and a.getStr.len > 0: aliases.add a
     commands.add %*{"name": name, "description": c{"description"}.getStr,
-                    "argumentHint": c{"argumentHint"}.getStr}
+                    "argumentHint": c{"argumentHint"}.getStr, "aliases": aliases}
   let s = answers["s"]
   var efforts = newJObject()
   let ms = s{"effective", "modelSettings"}

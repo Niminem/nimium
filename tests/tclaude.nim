@@ -109,6 +109,10 @@ try:
   check "slash commands listed", compact.len == 1 and compact[0]["description"].getStr.len > 0,
     $commands.len & " commands"
   check "internal commands left out", not commands.anyIt(it["name"].getStr.startsWith("__"))
+  # The page handles /clear and its aliases itself (app.js, "slash commands").
+  let clear = commands.filterIt(it["name"].getStr == "clear")
+  check "aliases listed", clear.len == 1 and "new" in clear[0]["aliases"].getElems.mapIt(it.getStr),
+    if clear.len == 1: $clear[0]["aliases"] else: "no clear"
 
   let id = newSessionId()
   echo "session ", id

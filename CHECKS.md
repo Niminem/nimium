@@ -262,15 +262,31 @@ Then in Chrome by hand:
 - Slash commands in the message box: `/` at the start of a message opens
   the list at once (a new chat too, and right after a page load: "Loading
   commands…" until the list comes); `/co` narrows it, names starting with
-  `co` first; a skill of the workspace's `.claude/skills/` is in it; no
-  `/clear` or `/fast`; `/` after other text, a word with no match, a space
-  after the word, and a click or arrow past the word close it. Up/Down
+  `co` first; a skill of the workspace's `.claude/skills/` is in it; a
+  skill added while Nimium runs shows a minute later with no reload (the
+  list shown again after a minute, then a moment's wait); no `/fast`;
+  `/ne` shows `/clear` first (its alias `new`); `/` after other text, a
+  word with no match, a space after the word, and a click or arrow past
+  the word close it. Up/Down
   wrap around; Tab and Enter put `/name ` in place of the word and keep the
   rest of the message; a click on a row does the same, the focus staying
   in the box; `/context` fully typed and Enter sends it, its reply a table.
   Escape closes the list (the chat stays as it was) and typing `/usr/lib`
   doesn't open it again; clearing the message and typing `/` does. A
   narrow chat panel cuts long descriptions with an ellipsis.
+- Slash commands Nimium handles itself: `/new`, `/clear` and `/reset`
+  each open a new chat tab with the chat's model, effort and mode, the
+  chat they were typed in unchanged (a reload shows it as it was);
+  `/clear Release notes` names the new tab "Release notes"; in an aside
+  `/clear` only gives a note. `/model sonnet`, `/model Haiku 5.5`, `/MODEL
+  opus`, `/model default` and `/model claude-opus-4-8` change the picker
+  and add a "Model: ..." note, in a new chat and in a running one; Claude
+  Code's bare `/model` then names the same model and effort. `/model
+  bogus` in a running chat: an error note, the picker unchanged; in a
+  chat not running: kept, with a note that Claude Code checks it at the
+  next message. `/effort low` and `/effort auto` follow in the picker;
+  `/effort xhigh` on Opus 4.6 and any effort on Haiku 4.5 give an error
+  note; `/effort nope` gets Claude Code's own answer.
 - References from the editor (Mod+L): in a text tab, lines 12-30 selected
   with the cursor ending at the start of line 31 give
   `(Reference: <path>, lines: 12-30)`, part of one line `line: 12`,
@@ -663,6 +679,11 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: slash commands Nimium handles itself (`/clear`, `/new`,
+  `/reset`, `/model`, `/effort`, the aside's note, a reload after `/new`)
+  and the `/` list asked for again after a minute (a skill added from the
+  tree), by hand in Chrome.
 
 - 2026-12-04: files git ignores (in the quick open check), by hand in
   Chrome: quick open, find in files and `@` in the chat leave them out,

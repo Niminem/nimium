@@ -280,9 +280,17 @@
 // Code's commands and skills over the message box (slashlist.js, loaded
 // with `import()` and attached to each chat's box; it gets the first look
 // at the box's keys). The list is `choices.commands`, from the same
-// `initialize` answer as the pickers, minus SLASH_HIDDEN. A command goes
-// to Claude Code as an ordinary message; local ones answer with a
-// `<synthetic>` assistant message, drawn like any reply.
+// `initialize` answer as the pickers, minus SLASH_HIDDEN, asked for again
+// when it shows and is over a minute old. A command goes to Claude Code as
+// an ordinary message; local ones answer with a `<synthetic>` assistant
+// message, drawn like any reply. Three would change the session behind the
+// page's back, so `submit` handles them itself (decided 2026-12-04):
+// `/clear` and its aliases `/new` and `/reset` (by name or alias,
+// `slashTyped`) open a new chat in a new tab (`clearChat`) instead of moving
+// the process to a new session id; `/model <name>` and `/effort <level>`
+// go through the pickers' `choose` (`slashSetting`), so the pickers follow.
+// `/effort` values Nimium doesn't know (`ultracode`, typos) still go to
+// Claude Code, which answers them.
 //
 // `@` mentions. A word starting with `@` opens a list of the workspace's
 // files and folders (mentionlist.js, loaded and attached the same way); a
@@ -950,13 +958,22 @@ function modelLabel(value) {
     ?? e.displayName;
 }
 
-async function loadChoices() {
+let choicesAt = 0;         // when loadChoices last finished (Date.now())
+let choicesLoading = null;  // its promise while one runs
+
+function loadChoices() {
+  choicesLoading ??= fetchChoices().finally(() => { choicesLoading = null; });
+  return choicesLoading;
+}
+
+async function fetchChoices() {
   try {
     choices = await neel.claudeChoices();
     choicesError = "";
   } catch (e) {
-    choicesError = `Couldn't list the models: ${e.message}`;
+    choicesError = `Couldn't list the models: ${e.message}`;   // an older list stays
   }
+  choicesAt = Date.now();
   for (const c of chats.values()) {
     c.drawPickers();
     if (!c.pickPop.hidden) c.drawPicker();
@@ -966,22 +983,40 @@ async function loadChoices() {
 
 // --- slash commands (see "slash commands" in the header) ----------------------------
 
-// Left out of the list (they can still be typed): `fast` (ruled out, and off
-// headless anyway), `clear` (it moves the process to a new session id, which
-// would leave the tab tied to the old transcript).
-const SLASH_HIDDEN = new Set(["fast", "clear"]);
+// Left out of the list (it can still be typed): `fast` (ruled out, and off
+// headless anyway).
+const SLASH_HIDDEN = new Set(["fast"]);
 let attachSlashList = null;   // slashlist.js's, once loaded
+const SLASH_STALE_MS = 60_000;   // an older list is asked for again when it shows
 
-// Nimium's own command (see "side questions"): headless Claude Code has none.
+// Nimium's own commands: /btw (see "side questions"; headless Claude Code
+// has none), and /clear with Claude Code's aliases for it (see `slashTyped`).
 const BTW = { name: "btw", argumentHint: "<question>",
               description: "Ask a side question: Claude sees this chat, read-only, and nothing goes into it" };
+const CLEAR = { name: "clear", argumentHint: "[name]", aliases: ["new", "reset"],
+                description: "Start a new chat in a new tab, with this one's model, effort and mode; this chat stays as it is (also /new, /reset)" };
 
 // The commands for the list: null while the pickers' data loads. `btw`:
-// with Nimium's /btw (a chat's box, not an aside's).
+// with Nimium's /btw and /clear (a chat's box, not an aside's). A list
+// older than a minute is asked for again (skills added meanwhile), shown
+// as it is until the answer comes (loadChoices updates the open lists).
 function slashCommands(btw = true) {
-  if (!choices) return choicesError ? (btw ? [BTW] : []) : null;
-  const list = (choices.commands ?? []).filter((c) => !SLASH_HIDDEN.has(c.name) && c.name !== "btw");
-  return btw ? [BTW, ...list] : list;
+  if (choices && Date.now() - choicesAt > SLASH_STALE_MS) loadChoices();
+  if (!choices) return choicesError ? (btw ? [BTW, CLEAR] : []) : null;
+  const list = (choices.commands ?? []).filter((c) => !SLASH_HIDDEN.has(c.name) && c.name !== "btw" && c.name !== "clear");
+  return btw ? [BTW, CLEAR, ...list] : list;
+}
+
+// The command a message starts with, by its name or an alias ("clear" for
+// "/new"), in any case to be safe; null for none. CLEAR's aliases count
+// even before Claude Code's list is in.
+function slashTyped(text) {
+  const m = /^\/(\S+)/.exec(text);
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  const c = choices?.commands?.find((c) => c.name.toLowerCase() === word || c.aliases?.some((a) => a.toLowerCase() === word));
+  if (c) return c.name;
+  return CLEAR.aliases.includes(word) ? CLEAR.name : word;
 }
 
 import("./slashlist.js").then((m) => {
@@ -1855,8 +1890,9 @@ class Chat {
     }
   }
 
-  // A pick from the popover: kept for the next start, sent at once to a
-  // running process (and taken back if it refuses).
+  // A pick from the popover, or a typed /model or /effort (slashSetting):
+  // kept for the next start, sent at once to a running process (and taken
+  // back if it refuses). False when it was refused.
   async choose(kind, value) {
     const before = { model: this.model, effort: this.effort, mode: this.mode };
     if (kind === "model") {
@@ -1869,16 +1905,54 @@ class Chat {
     if (kind === "mode") this.closePicker(true); else if (!this.pickPop.hidden) this.drawPicker();
     this.drawPickers();
     saveChats();
-    if (!this.running) return;
+    if (!this.running) return true;
     try {
       await this.request((id) => neel.claudeSet(this.id, id, kind, kind === "mode" ? this.currentMode() : value));
+      return true;
     } catch (e) {
       Object.assign(this, before);
       this.drawPickers();
       if (!this.pickPop.hidden) this.drawPicker();
       saveChats();
       this.note(`Couldn't change the ${SETTING_NAMES[kind]}: ${e.message}`, true);
+      return false;
     }
+  }
+
+  // `/model <name>` and `/effort <level>` typed by hand (see "slash
+  // commands"): the pickers' own change, so they follow. False leaves the
+  // message to Claude Code (`/effort ultracode`, a typo, which it answers).
+  async slashSetting(kind, arg) {
+    const word = arg.toLowerCase();
+    let value, unchecked = false;
+    if (kind === "effort") {
+      if (word !== "auto" && !(word in EFFORTS)) return false;
+      value = word === "auto" ? "" : word;   // auto: the settings' effort, as the picker's ""
+      const levels = modelEntry(this.model)?.supportedEffortLevels;
+      if (value && levels && !levels.includes(value)) {
+        this.note(levels.length
+          ? `${modelLabel(this.model)} has no ${effortName(value)} effort; it has ${levels.map(effortName).join(", ")}.`
+          : `${modelLabel(this.model)} has no effort setting.`, true);
+        return true;
+      }
+    } else {
+      // A name the picker lists (its value or its name), "default", or any
+      // other: Claude Code takes more names than it lists (`best`, a full
+      // model id). A running chat's `set_model` refuses an unknown one; a
+      // chat not running starts with it unchecked (`--model` takes any
+      // name), so a wrong one fails at its first message.
+      const entry = choices?.models.find((m) => m.value.toLowerCase() === word || m.displayName.toLowerCase() === word);
+      value = word === "default" || entry?.value === "default" ? "" : entry ? entry.value : arg;
+      unchecked = !entry && word !== "default" && !this.running;
+    }
+    if (await this.choose(kind, value)) {
+      const effort = this.currentEffort();
+      this.note(kind === "model"
+        ? `Model: ${modelLabel(this.model)}${effort ? ` · ${effortName(effort)}` : ""}` +
+          (unchecked ? " (a name Nimium doesn't know: Claude Code checks it at the next message)" : "")
+        : `Effort: ${effort ? effortName(effort) : "the model's own"}`);
+    }
+    return true;
   }
 
   // A mode Claude Code reports (`init`, `status`): it may have changed it itself.
@@ -2354,7 +2428,17 @@ class Chat {
       openAside(this, { question: text.slice(4).trim() });
       return;
     }
+    // Commands that would change the session behind the page's back (see
+    // "slash commands").
+    const command = slashTyped(text);
+    const arg = command ? text.replace(/^\/\S+/, "").trim() : "";
+    if (command === "clear") {
+      if (this.aside) this.note("A side question can't start a new chat: type /clear in the chat.", true, "none");
+      else clearChat(this, arg);
+      return;
+    }
     await this.ready;
+    if ((command === "model" || command === "effort") && arg && await this.slashSetting(command, arg)) return;
     if (this.title === "New chat" && !this.aside) {
       // Named after its first message, numbered when taken (see "names").
       const flat = text.replace(/\s+/g, " ");
@@ -3859,6 +3943,16 @@ function newChat(opts) {
   saveChats();
   activate(chat.id);
   return chat;
+}
+
+// /clear, /new or /reset typed in a chat (see "slash commands"): a new chat
+// in a new tab, as the + button makes, with `from`'s model, effort and mode
+// (Claude Code's /clear keeps them too), named `name` when one was typed
+// (its `/clear [name]`); `from` stays as it is.
+async function clearChat(from, name) {
+  const short = name.replace(/\s+/g, " ").slice(0, 80).trim();
+  const title = short ? await freeTitle(short) : "New chat";
+  newChat({ title, model: from.model, effort: from.effort, mode: from.mode });
 }
 
 // Forks (see "forks"): a new tab right after `parent`'s with the
