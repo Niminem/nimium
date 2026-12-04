@@ -727,12 +727,32 @@ machine's `~/.claude`:
   seen. Nimium removes it when empty.
 - Shared, not per session, left alone: `~/.claude/history.jsonl` (every
   prompt typed, with `project` and `sessionId`: the terminal's up-arrow
-  history), `~/.claude/sessions/<pid>.json` (live processes), the project
+  history), `~/.claude/sessions/<pid>.json` (live processes, "Live
+  sessions" below), the project
   folder's `memory/` (auto memory, per project).
 - The desktop app's own delete removes the transcript, the `<session>/`
   folder, `file-history/<session>` and `session-env/<session>`, and
   leaves a `<session>.desktop-released.json` marker (`{"v": 1,
   "releasedAt": …, "reason": "delete"}`) in the project folder.
+
+### Live sessions (2.1.330, Windows, 2026-12-04)
+
+- **`~/.claude/sessions/<pid>.json`, one per running process**, written
+  when it starts (before any message) and removed when it exits. Seen
+  for the desktop app's sessions (2.1.334), the terminal's `claude` and
+  `claude -p` with stream-json input, ours included. VS Code was not
+  checked. Fields: `pid`, `sessionId`, `cwd`, `startedAt` (ms),
+  `procStart`, `version`, `kind` (`"interactive"`, even for `-p`),
+  `entrypoint` (`claude-desktop`; `sdk-cli` for a `-p` started with the
+  host's `CLAUDE*` variables dropped, as Nimium does), `name`, `status`
+  (`idle` / `busy`), `updatedAt`, a peer protocol's
+  `messagingSocketPath` and features. A `<pid>.<hash>.key` file beside
+  it holds a peer token: never read it.
+- **`sessionId` is the session the process writes**: the resumed id for
+  `--resume <id>`, the fork's own id for `--resume <id> --fork-session
+  --session-id <new>` (the original isn't held by the fork).
+- A killed process leaves its file behind, so a file counts only while
+  its `pid` lives (history.nim's `openChats`).
 
 ## Caveats
 

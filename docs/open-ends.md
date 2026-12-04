@@ -54,12 +54,6 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   type shows `type Obj = Obj`: nimsuggest gives the type's own name as its
   signature there.
 
-- Continuing a chat that's still open in another Claude app (terminal,
-  VS Code, desktop) makes both processes write to the same transcript. Nimium
-  only shows a warning when the transcript changed in the last 10 minutes.
-  Opening it as a fork (`--fork-session`, with `--session-id` so Nimium
-  keeps choosing the id, as forks do) would avoid this, at the cost of a
-  second chat in the history list.
 - Forks: a fork not sent yet shows and copies its parent's transcript, so
   deleting the parent (or moving its transcript) first leaves the fork
   with a note and nothing to start from. An unsent fork has no transcript

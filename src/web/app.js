@@ -118,6 +118,13 @@
 // chats (N)") and deletes one after a `confirm`: its tab closes first, then
 // `neel.deleteChat` moves what Claude Code keeps of it to the Recycle Bin /
 // Trash and forgets Nimium's state for it (history.nim's `trashChat`).
+// A chat another Claude Code has open right now (`neel.chatOpenIn`, read
+// from Claude Code's live-session files: history.nim "Chats open
+// elsewhere") opens as a fork of its newest entry instead (decided
+// 2026-12-04, `openPastAsFork`), so two processes never write to one
+// transcript; the delete's confirm names that app. Where Claude Code keeps
+// no such files, a chat another app wrote in the last 10 minutes gets the
+// older warning instead.
 //
 // Forks (decided 2026-12-02, docs/chat.md). Each main-chain reply text
 // carries its transcript entry's uuid (`data-uuid`; a streamed one gets it
@@ -2164,7 +2171,11 @@ class Chat {
       }
       if (drawing) await this.withItems(() => {});   // the transcript places them
       if (drawing && (this.resumable || this.fork) && this.shown) await this.loadTranscript();
-      if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
+      if (past?.openIn) {
+        this.note(`"${past.title}" is open in ${past.openIn} right now, so it opened here as a fork: ` +
+                  "two apps writing to one conversation would mix it up. To continue the original here, " +
+                  "close it there and open it again from the history list.", false, "late");
+      } else if (past?.openUnknown && maybeOpenElsewhere(past)) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
                   "If it is still open there, continuing here makes both write to the same conversation.", true, "late");
       }
@@ -3849,7 +3860,10 @@ const pastChats = {
       question += `\n\nIt is open in a tab here${chats.get(c.id).running ? ", with Claude running" : ""}: ` +
         "the tab closes first.";
     }
-    if (c.origin !== "Nimium" && Date.now() / 1000 - c.modified < 600) {
+    const open = await chatOpenIn(c.id);
+    if (open.place) {
+      question += `\n\nIt is open in ${open.place} right now: Claude Code there may write to it again after the delete.`;
+    } else if (!open.known && maybeOpenElsewhere(c)) {
       question += `\n\nThis chat was active in the ${c.origin} ${ago(c.modified)}. ` +
         "If it is still open there, Claude Code may write to it again after the delete.";
     }
@@ -3894,17 +3908,64 @@ const pastChats = {
   },
 };
 
-function openPastChat(past) {
+const openingPast = new Set();   // ids being opened from the history list
+
+// Where another Claude Code has chat `id` open right now (`place`, "" for
+// nowhere), and whether that could be told (`known`: Claude Code keeps the
+// files it's read from; history.nim "Chats open elsewhere").
+async function chatOpenIn(id) {
+  try {
+    const r = await neel.chatOpenIn(id);
+    return { place: typeof r?.place === "string" ? r.place : "", known: r?.known === true };
+  } catch (_) {
+    return { place: "", known: false };   // the server is gone
+  }
+}
+
+// Recently written by another app, which may still have it open: the
+// guess when that can't be told (`chatOpenIn`'s `known`).
+const maybeOpenElsewhere = (c) => c.origin !== "Nimium" && Date.now() / 1000 - c.modified < 600;
+
+async function openPastChat(past) {
   pastChats.close();
   if (chats.has(past.id)) { activate(past.id); return; }
-  // Keep the model it last answered with when the picker has it, else its family.
-  const model = choices?.models.find((m) => m.value === past.model)?.value
-    ?? ["opus", "sonnet", "haiku", "fable"].find((a) => past.model?.includes(a)) ?? "";
-  const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
+  if (openingPast.has(past.id)) return;   // a second click while the first is asking
+  openingPast.add(past.id);
+  try {
+    // Keep the model it last answered with when the picker has it, else its family.
+    const model = choices?.models.find((m) => m.value === past.model)?.value
+      ?? ["opus", "sonnet", "haiku", "fable"].find((a) => past.model?.includes(a)) ?? "";
+    const open = await chatOpenIn(past.id);
+    if (chats.has(past.id)) { activate(past.id); return; }
+    if (open.place) { await openPastAsFork(past, model, open.place); return; }
+    const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
+    chats.set(chat.id, chat);
+    saveChats();
+    activate(chat.id);
+    chat.restore(false, { ...past, openUnknown: !open.known });
+  } finally {
+    openingPast.delete(past.id);
+  }
+}
+
+// A chat another Claude Code has open right now (`openIn`, from
+// `neel.chatOpenIn`) opens as a fork of it (decided 2026-12-04, chat.md
+// "Chats open in another app"), so the two processes never write to one
+// transcript: up to its newest entry now, what the log shows. A fork of
+// that same entry not sent yet is shown again instead of a second one.
+async function openPastAsFork(past, model, openIn) {
+  let at = "";
+  try { at = (await neel.chatTranscript(past.id, "", 1)).events.at(-1)?.uuid ?? ""; }
+  catch (_) { /* no transcript: the fork copies all of it */ }
+  const same = [...chats.values()].find((c) =>
+    !c.aside && !c.agent && !c.resumable && c.fork?.from === past.id && c.fork.at === at);
+  if (same) { activate(same.id); return; }
+  const title = await freeTitle(`↳ ${past.title.replace(/^↳ /, "")}`);
+  const chat = new Chat({ title, model, fork: { from: past.id, at } });
   chats.set(chat.id, chat);
   saveChats();
   activate(chat.id);
-  chat.restore(false, past);
+  chat.restore(false, { ...past, openIn });
 }
 
 // --- Claude Code not installed / not signed in -----------------------------------

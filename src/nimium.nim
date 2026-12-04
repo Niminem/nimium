@@ -774,6 +774,21 @@ proc chatHistory(): seq[ChatSummary] {.expose.} =
     s.hidden = s.id in hidden
     result.add s
 
+proc chatOpenIn(sessionId: string): JsonNode {.expose.} =
+  ## `place`: where another running Claude Code has this chat open right
+  ## now ("a terminal", "the Claude desktop app", ... from `openPlace`), or
+  ## "". The page then opens it as a fork (decided 2026-12-04, chat.md
+  ## "Chats open in another app"). The process this Nimium runs for it
+  ## doesn't count. `known`: false when Claude Code keeps no sessions folder
+  ## (older than these files), so "" says nothing.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  let dir = defaultSessionsDir()
+  var places = openChats(dir).getOrDefault(sessionId)
+  if sessionId in sessionIds():
+    let mine = places.find("sdk-cli")
+    if mine >= 0: places.delete(mine)
+  %*{"place": (if places.len > 0: openPlace(places[0]) else: ""), "known": dirExists(dir)}
+
 proc chatOf(n: JsonNode; id: string): bool = n.kind == JObject and n{"id"}.getStr == id
 
 proc setChatHidden(sessionId: string; hidden: bool) {.expose.} =
