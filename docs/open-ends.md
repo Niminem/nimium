@@ -50,11 +50,6 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   type shows `type Obj = Obj`: nimsuggest gives the type's own name as its
   signature there.
 
-- A chat open in another app opens as a fork (chat.md), but only from
-  the history list: a tab already open here that another app resumes
-  later still has two processes writing to one transcript. Whether
-  VS Code writes the live-session files was not checked; the terminal,
-  the desktop app and `claude -p` do (FINDINGS.md "Live sessions").
 - Forks: a fork not sent yet shows and copies its parent's transcript, so
   deleting the parent (or moving its transcript) first leaves the fork
   with a note and nothing to start from. An unsent fork has no transcript
