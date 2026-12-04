@@ -476,6 +476,28 @@ Then in Chrome by hand:
   what it was, or deleted, leaves the list. Rename a reviewed file in the
   tree: it stays under review. Reload the page and restart Nimium: the
   review is still there.
+- The task list (docs/chat.md "Task list"; Haiku makes none, so a Sonnet
+  chat on Low effort, in Auto or Accept edits, asked for four steps, one
+  of them slow, e.g. "Please do these steps in this folder, one at a time:
+  1) create count.nim that prints 1 to 3, 2) create notes.txt with one
+  line, 3) compile and run it with `nim c -r --hints:off count.nim`,
+  4) list the folder. Track your progress as you go."): the panel above
+  the review bar shows "› 0 / 4 tasks" and every task, a spinner on the
+  one in progress, checks on done ones, rings on the rest. No cards for
+  TaskCreate, TaskUpdate or the ToolSearch that loads them. A click on the
+  head folds it to "1 / 4 · <the task in progress>" with the spinner; a
+  tab switch and back keeps it as it was. Reload mid-turn: the panel comes
+  back as it was. When the turn ends the panel goes and "✓ 4 / 4 tasks
+  done" is the log's last line; it opens into the four tasks. Reload and
+  restart Nimium: the line is still there, no panel. A second multi-step
+  request in the same chat: a new list of its own (not 4 + 3), its line
+  below the first. Fork from a reply: the fork's view shows the done
+  lines up to there. Fork from a reply in the middle of a list (while
+  it runs, or later): no panel in the fork, before its first message,
+  after it, and after a reload; fork from the reply that ends a list:
+  its done line right after that reply. Keep as fork an aside of that
+  fork: no panel, after a reload either. An aside of the chat has no
+  panel. Stop a turn halfway: the unfinished list stays above the box.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -571,15 +593,28 @@ Read a reply with a code block aloud and use Tidy: both run a lean
 2.1.330, Windows 11, 2026-12-03, and in `nimble testclaude`). If Haiku
 starts thinking again (a slower first word), check that `--effort low`
 still turns it off.
+Ask a Sonnet chat for four steps: the task list must show. It needs
+`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (`nimble testclaude` checks that the
+tools are offered) and reads the undocumented results of `TaskCreate`
+(the id) and `TaskUpdate` (FINDINGS.md "Task lists", verified on 2.1.330,
+Windows 11, 2026-12-03); if those change, tasks never leave "pending" or
+never show.
 
 ## Windows
 
 ### Still to check
 
-Nothing.
+- The task list: a fork point above the last 3 MB of the fork's
+  transcript (covered by `tests/thistory.nim` only), and Keep as fork of
+  an aside made mid-list (checked in the Claude desktop browser pane
+  only, 2026-12-04).
 
 ### Last verified
 
+- 2026-12-04: the task list, all of its checks, by hand in Chrome with
+  Sonnet chats, Load earlier on two long copies of one (about 4 MB, a
+  list starting above the part loaded first). Forks made mid-list showed
+  the list for good; fixed the same day and checked again.
 - 2026-12-03: read aloud and Tidy, all of their checks, by hand in
   Chrome (listening, dictation with Win+H, Mod+Z, Escape on the Tidy
   button), after the browser pane and Claude in Chrome had covered them

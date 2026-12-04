@@ -101,6 +101,18 @@ and keep it up to date when you do.
   draws the bar above each chat's message box from it and opens a file
   at its first change with `nimiumEditor.openChange(path)`; it never
   imports review.js or editor.js.
+- The task list (decided 2026-12-03; docs/chat.md "Task list").
+  `tasklist.js` is imported by `app.js` (`import()`), which waits for it
+  before making any chat, since every chat builds its list from its
+  events; without it the task calls show as ordinary cards. It knows
+  nothing of the chat: `new TaskList()` per chat (`feed(ev)`, true when
+  the list changed; `close()`, a finished list's subjects or null;
+  `reset()`; `forked()`, where a fork was made), `attachTaskPanel(el)`
+  per pane (returns `draw(list)`), `doneLine(subjects)` and
+  `isTaskCall(block)` (no card for it). app.js feeds it every event,
+  decides when a turn ended and where the chat was forked, and seeds the
+  list with the server's `taskEvents` from `neel.chatTranscript` (its
+  `cut` argument: the fork point, marked there as a `task-cut` event).
 - Read aloud and Tidy (decided 2026-12-03; docs/chat.md "Voice").
   `speech.js` and `tidy.js` are imported by `app.js` (`import()`, like
   `slashlist.js`) and know nothing of the chat or the editor. app.js owns

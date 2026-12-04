@@ -72,7 +72,7 @@ proc check(name: string; cond: bool; detail = "") =
 
 let work = getTempDir() / "nimium-tclaude-" & $getCurrentProcessId()
 createDir work
-let opts = SessionOptions(cwd: work, model: "haiku")
+let opts = SessionOptions(cwd: work, model: "haiku", taskTools: true)
 
 proc cleanUp() =
   ## The work folder and its transcripts. Claude Code names the transcript
@@ -121,6 +121,10 @@ try:
   var (res, at) = waitFor(id, "result 1", isType("result"))
   check "pong", res["result"].getStr.strip == "pong", res["result"].getStr
   check "streamed", snapshot(id).anyIt(it{"type"}.getStr == "stream_event")
+  proc offered(sid: string; tool: string): bool =
+    snapshot(sid).anyIt(it{"type"}.getStr == "system" and it{"subtype"}.getStr == "init" and
+                        it{"tools"}.getElems.anyIt(it.getStr == tool))
+  check "task tools offered", offered(id, "TaskCreate") and offered(id, "TaskUpdate")
 
   echo "approve a tool"
   sendUserMessage(id, "Use the Write tool to create hello.txt containing hi. Do nothing else.")
@@ -244,6 +248,7 @@ try:
   check "no file written", not fileExists(work / "aside.txt")
   let read = resultOf("Read")
   check "read allowed", read != nil and not read{"is_error"}.getBool, $read
+  check "no task tools in an aside", not offered(aside, "TaskCreate")
   check "hook callbacks not passed on",
     not asideEvs.anyIt(it{"request", "subtype"}.getStr == "hook_callback")
   var firstUsage: JsonNode

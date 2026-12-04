@@ -440,8 +440,33 @@ Sonnet 5.5 and Opus 5.5.
   `subject`, `description`, `activeForm`, `status`, `blocks`,
   `blockedBy`) and a `.lock`. The calls and their results are in the
   transcript as well.
-- Not tried: a list across several turns of one session (do ids go on
-  from the last one?), `TaskList` / `TaskGet` output, `deleted`.
+- **Across turns** (Sonnet, one session, three turns, 2026-12-03): ids go
+  on: a second list in the next turn got `"5"`, `"6"`, `"7"` after
+  `"1"`..`"4"`. Tasks are never cleared: `TaskList` (also deferred,
+  loaded by its own `ToolSearch`) returns every task of the session, the
+  finished lists too, as text (`#1 [completed] Create a.txt`, one per
+  line) and as `{"tasks": [{"id", "subject", "status", "blockedBy"}]}`.
+- **No approvals**: with `--permission-prompt-tool stdio` in default
+  mode, none of the task tools sent a `can_use_tool` request.
+- **Results' text**: `TaskCreate` "Task #1 created successfully: <subject>",
+  `TaskUpdate` "Updated task #1 status". **An unknown task** (`TaskUpdate`
+  on an id the session doesn't have) answers "Task not found" with
+  `{"success": false, "taskId", "updatedFields": [], "error": "Task not
+  found"}` and **no `is_error`**.
+- **Forks** (`--resume <id> --fork-session`) don't get the parent's
+  `~/.claude/tasks/<id>/`: the fork's own ids start at `"1"` again, and
+  updating one of the parent's tasks is that "Task not found".
+- **An aside without the variable** keeps its chat's prompt cache: a
+  Sonnet fork of a chat that had loaded the task tools read the same
+  38,854 cached tokens with and without `CLAUDE_CODE_ENABLE_TODO_TOOLS`,
+  and wrote 730 instead of 563 new ones. So asides don't get it.
+- **In the transcript**: the result records' `toolUseResult` starts
+  `{"task":{"id":...` (`TaskCreate`) or `{"success":...,"taskId"`
+  (`TaskUpdate`). `attachment` records of type `deferred_tools_record`
+  and `api-request-shape` records name the tools too (`"name":"TaskCreate"`
+  in their tool lists), so a text search for the name finds more than the
+  calls.
+- Not tried: `TaskGet` output, `deleted`, `TodoWrite` (`CLAUDE_CODE_ENABLE_TASKS=0`).
 
 ## Is claude usable? (2.1.325)
 

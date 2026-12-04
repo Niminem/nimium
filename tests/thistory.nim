@@ -209,6 +209,93 @@ suite "history":
     check not evs[4].hasKey("tool_use_result")
     check not evs[6].hasKey("tool_use_result")
 
+  test "transcript: a task tool's result passes on its id, or whether it worked":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [
+      user("u1", "", "plan it"),
+      assistant("a1", "u1", %*[{"type": "tool_use", "id": "t1", "name": "TaskCreate",
+                                 "input": {"subject": "Write it", "description": "all of it"}}]),
+      user("u2", "a1", %*[{"type": "tool_result", "tool_use_id": "t1",
+                            "content": "Task #3 created successfully: Write it"}],
+           %*{"toolUseResult": {"task": {"id": "3", "subject": "Write it", "description": "all of it"}}}),
+      assistant("a2", "u2", %*[{"type": "tool_use", "id": "t2", "name": "TaskUpdate",
+                                 "input": {"taskId": "7", "status": "completed"}}]),
+      user("u3", "a2", %*[{"type": "tool_result", "tool_use_id": "t2", "content": "Task not found"}],
+           %*{"toolUseResult": {"success": false, "taskId": "7", "updatedFields": [],
+                                "error": "Task not found"}}),
+    ])
+    let evs = loadTranscript(findTranscript(projects, ws, idA))["events"].getElems
+    check evs.len == 5
+    check evs[2]["tool_use_result"] == %*{"task": {"id": "3"}}
+    check evs[4]["tool_use_result"] == %*{"success": false, "taskId": "7"}
+    check not loadTranscript(findTranscript(projects, ws, idA)).hasKey("taskEvents")
+
+  test "transcript: task calls before the part loaded come as taskEvents":
+    # Only main-chain task calls and their results, small; not a subagent's,
+    # nor the tool lists of api-request and attachment records, nor other
+    # tools' results. A line longer than the scan's 1 MiB blocks between.
+    let dir = projects / encodeCwd(ws)
+    var side = assistant("s1", "u1", %*[{"type": "tool_use", "id": "ts", "name": "TaskCreate",
+                                          "input": {"subject": "a subagent's"}}])
+    side["isSidechain"] = %true
+    var recs = @[
+      user("u1", "", "plan it"),
+      %*{"type": "api-request-shape", "shape": {"tools": [{"name": "TaskCreate"}]}},
+      assistant("a1", "u1", %*[{"type": "tool_use", "id": "t1", "name": "TaskCreate",
+                                 "input": {"subject": "Write it", "description": "long " & repeat("d", 500),
+                                           "active_form": "Writing it"}}]),
+      side,
+      user("u2", "a1", %*[{"type": "tool_result", "tool_use_id": "t1",
+                            "content": "Task #1 created successfully: Write it"}],
+           %*{"toolUseResult": {"task": {"id": "1", "subject": "Write it"}}}),
+      %*{"parentUuid": "u2", "isSidechain": false, "type": "attachment", "uuid": "x1",
+         "attachment": {"type": "deferred_tools_record", "entries": [{"name": "TaskUpdate"}]}},
+      assistant("a2", "u2", %*[{"type": "tool_use", "id": "t2", "name": "TaskUpdate",
+                                 "input": {"taskId": "1", "status": "in_progress"}},
+                                {"type": "tool_use", "id": "t3", "name": "Read",
+                                 "input": {"file_path": "a.txt"}}]),
+      user("u3", "a2", %*[{"type": "tool_result", "tool_use_id": "t2", "content": "Updated task #1 status"}],
+           %*{"toolUseResult": {"success": true, "taskId": "1", "updatedFields": ["status"]}}),
+      user("u4", "u3", %*[{"type": "tool_result", "tool_use_id": "t3", "content": "x"}],
+           %*{"toolUseResult": {"success": true, "taskId": "9"}}),
+      user("u5", "u4", "a long one " & repeat("y", 1_500_000)),
+    ]
+    var parent = "u5"
+    for i in 6..12:
+      recs.add user("u" & $i, parent, "prompt " & $i)
+      parent = "u" & $i
+    writeTranscript(dir, idA, recs)
+    let path = findTranscript(projects, ws, idA)
+    let tr = loadTranscript(path, maxBytes = 200)
+    check tr["rest"].getInt > 1_500_000
+    check tr["events"][0]["uuid"].getStr != "u5"
+    let tasks = tr["taskEvents"]
+    check tasks == %*[
+      {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
+        "name": "TaskCreate", "input": {"subject": "Write it", "active_form": "Writing it"}}]}},
+      {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
+        "is_error": false, "content": "Task #1 created successfully: Write it"}]},
+       "tool_use_result": {"task": {"id": "1"}}},
+      {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+        "name": "TaskUpdate", "input": {"status": "in_progress", "taskId": "1"}}]}},
+      {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
+        "is_error": false, "content": "Updated task #1 status"}]},
+       "tool_use_result": {"success": true, "taskId": "1"}}]
+    # Up to an earlier line's end: only what's before it.
+    let upToU2 = rec(recs[0]).len + rec(recs[1]).len + rec(recs[2]).len + 3
+    check taskEvents(path, upToU2).len == 1
+    check taskEvents(path, 0).len == 0
+    # A fork point (`cut`) in the part scanned is marked after its record,
+    # one in a subagent's or past the part isn't, and its child's
+    # `parentUuid` doesn't count.
+    let cutTr = loadTranscript(path, maxBytes = 200, cut = "u2")
+    check cutTr["taskEvents"].len == 5
+    check cutTr["taskEvents"][2] == %*{"type": "task-cut"}
+    check taskEvents(path, tr["rest"].getInt, "u3")[4] == %*{"type": "task-cut"}
+    check taskEvents(path, tr["rest"].getInt, "s1").len == 4
+    check taskEvents(path, tr["rest"].getInt, "u12").len == 4
+    check taskEvents(path, upToU2, "u2").len == 1
+
   test "transcript: results of parallel tool calls, off the parent chain, are kept":
     # As Claude Code 2.1.330 writes two Edits in one message: each result is
     # the child of its own tool_use, the second tool_use the child of the

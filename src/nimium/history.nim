@@ -28,6 +28,21 @@
 ##   `ai-title` (`aiTitle`) records; `entrypoint` on user records names the client
 ##   (`sdk-cli` is Nimium or another SDK host, `cli` a terminal).
 ##
+## Task lists (decided 2026-12-03, docs/chat.md "Task list"). The page
+## builds a chat's task list from Claude's `TaskCreate` / `TaskUpdate` calls
+## and their results. A task's id is only in its `TaskCreate` result, so
+## `pageEvent` passes that result's `toolUseResult` on as `tool_use_result`
+## (`{task: {id}}`; a `TaskUpdate`'s `{success, taskId}`, since an update of
+## an unknown task is no `is_error`). A list can begin before the part of
+## the transcript a load returns, so `loadTranscript` adds the task calls
+## and results before it (`taskEvents`): one pass from the start of the
+## file, parsing only lines that name a task tool or carry a task result
+## (`TaskMarks`), on every branch (a rewind doesn't undo Claude Code's
+## task store either). A fork's Claude Code starts with no tasks, so the
+## page drops an unfinished list at the place the fork was made (its
+## `cut`); when that place is in the part scanned, `taskEvents` marks it
+## with a `{"type": "task-cut"}` event.
+##
 ## Long chats load by size, not by event count: records range from about
 ## 100 bytes to megabytes (a tool result with a whole file in it).
 ## `loadTranscript` reads back from the end of the file (or from an event the
@@ -74,6 +89,12 @@ const
   MaxThinking = 20_000    ## characters of a thinking summary sent to the page
   MaxTitle = 80
   DefaultChunkBytes* = 3_000_000   ## transcript bytes per load (see loadTranscript)
+  TaskTools = ["TaskCreate", "TaskUpdate"]
+  TaskMarks = ["\"name\":\"TaskCreate\"", "\"name\":\"TaskUpdate\"",
+               "\"toolUseResult\":{\"task\":{", "\"toolUseResult\":{\"success\":"]
+    ## What a line with a task call or result has (see "Task lists"); a
+    ## line without one isn't parsed by `taskEvents`.
+  TaskScanBytes = 1 shl 20         ## `taskEvents` reads the file in blocks of this size
 
 proc defaultProjectsDir*(): string =
   ## Where Claude Code keeps transcripts. Nimium starts claude without the
@@ -401,6 +422,19 @@ proc editPatch(patch: JsonNode): JsonNode =
     if changed: return
   result = nil
 
+proc taskResult(r: JsonNode): JsonNode =
+  ## What the page needs of a task tool's result (see "Task lists"): a
+  ## `TaskCreate`'s `{task: {id}}`, a `TaskUpdate`'s `{success, taskId}`;
+  ## nil for any other result.
+  if r.isNil or r.kind != JObject: return nil
+  let id = r{"task", "id"}
+  if not id.isNil and id.kind in {JString, JInt}:
+    return %*{"task": {"id": id}}
+  let ok = r{"success"}
+  let taskId = r{"taskId"}
+  if not ok.isNil and ok.kind == JBool and not taskId.isNil and taskId.kind in {JString, JInt}:
+    return %*{"success": ok, "taskId": taskId}
+
 proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
@@ -491,10 +525,103 @@ proc pageEvent(n: JsonNode): JsonNode =
     if results == 1:
       let patch = editPatch(n{"toolUseResult", "structuredPatch"})
       if not patch.isNil: result["tool_use_result"] = %*{"structuredPatch": patch}
+      let task = taskResult(n{"toolUseResult"})
+      if not task.isNil: result["tool_use_result"] = task
   of "system":
     if n{"subtype"}.getStr == "compact_boundary":
       result = %*{"type": "system", "subtype": "compact_boundary", "uuid": uuid}
   else: discard
+
+proc taskInput(input: JsonNode): JsonNode =
+  ## A task call's input, only the fields the page reads (the spellings
+  ## besides Claude Code's own too: docs/chat.md "Task list").
+  result = newJObject()
+  if input.isNil or input.kind != JObject: return
+  for k in ["subject", "activeForm", "active_form", "status", "taskId", "task_id", "id"]:
+    let v = input{k}
+    if not v.isNil and v.kind in {JString, JInt}: result[k] = v
+
+proc taskEvent(n: JsonNode; calls: var HashSet[string]): JsonNode =
+  ## A main-chain record's task calls, or the results of calls in `calls`,
+  ## as a small page event; nil when it has none. `calls` gains the calls'
+  ## ids and loses the answered ones.
+  if n.isNil or n.kind != JObject or n{"isSidechain"}.getBool: return nil
+  var blocks = newJArray()
+  case n{"type"}.getStr
+  of "assistant":
+    for b in n{"message", "content"}.getElems:
+      if b{"type"}.getStr == "tool_use" and b{"name"}.getStr in TaskTools:
+        calls.incl b{"id"}.getStr
+        blocks.add %*{"type": "tool_use", "id": b{"id"}.getStr, "name": b{"name"}.getStr,
+                      "input": taskInput(b{"input"})}
+    if blocks.len > 0: result = %*{"type": "assistant", "message": {"content": blocks}}
+  of "user":
+    for b in n{"message", "content"}.getElems:
+      let id = b{"tool_use_id"}.getStr
+      if b{"type"}.getStr == "tool_result" and id in calls:
+        calls.excl id
+        blocks.add %*{"type": "tool_result", "tool_use_id": id, "is_error": b{"is_error"}.getBool,
+                      "content": clip(toolResultText(b{"content"}), 200)}
+    if blocks.len > 0:
+      result = %*{"type": "user", "message": {"content": blocks}}
+      let task = taskResult(n{"toolUseResult"})
+      if blocks.len == 1 and not task.isNil: result["tool_use_result"] = task
+  else: discard
+
+proc taskEvents*(path: string; upTo: int64; cut = ""): JsonNode =
+  ## The task calls and their results in the transcript's first `upTo`
+  ## bytes (which end at a line's end), as small page events, oldest first
+  ## (see "Task lists"), with `{"type": "task-cut"}` after the main-chain
+  ## record whose uuid is `cut` (where a fork was made). Blocks without a
+  ## `TaskMarks` text (or the cut's uuid) aren't split into lines; lines
+  ## without one aren't parsed.
+  result = newJArray()
+  if upTo <= 0: return
+  let cutMark = if cut.len > 0: "\"uuid\":\"" & cut & "\"" else: ""
+  var f: File
+  if not open(f, path): return
+  defer: f.close()
+  var calls = initHashSet[string]()
+  var buf = newString(TaskScanBytes)
+  var carry = ""                   # a line the last block cut off
+  var pos = 0'i64
+  while pos < upTo:
+    let got = f.readBuffer(addr buf[0], int(min(TaskScanBytes.int64, upTo - pos)))
+    if got <= 0: break
+    pos += got
+    let text = carry & buf[0 ..< got]
+    let last = if pos >= upTo: text.len else: text.rfind('\n') + 1   # whole lines end here
+    carry = text[last .. ^1]
+    if last == 0: continue        # (`find` reads a `last` of -1 as the end)
+    var marked = cutMark.len > 0 and text.find(cutMark, 0, last - 1) >= 0
+    for m in TaskMarks:
+      if text.find(m, 0, last - 1) >= 0:
+        marked = true
+        break
+    if not marked: continue
+    var start = 0
+    while start < last:
+      var stop = text.find('\n', start, last - 1)
+      if stop < 0: stop = last
+      block line:
+        if text[start] != '{' or text.continuesWith("{\"type\":\"api-request", start): break line
+        if stop == start: break line
+        let atCut = cutMark.len > 0 and text.find(cutMark, start, stop - 1) >= 0
+        var hit = atCut
+        if not hit:
+          for m in TaskMarks:
+            if text.find(m, start, stop - 1) >= 0:
+              hit = true
+              break
+        if not hit: break line
+        var n: JsonNode
+        try: n = parseJson(text[start ..< stop])
+        except CatchableError: break line
+        let ev = taskEvent(n, calls)
+        if not ev.isNil: result.add ev
+        if atCut and n{"uuid"}.getStr == cut and not n{"isSidechain"}.getBool:
+          result.add %*{"type": "task-cut"}
+      start = stop + 1
 
 iterator linesBackward(f: File; endPos: int64): tuple[at: int64; line: string] =
   ## The lines of `f` that start before `endPos`, newest first, with the byte
@@ -531,7 +658,7 @@ proc linkOf(n: JsonNode): string =
   if result.len == 0: result = n{"logicalParentUuid"}.getStr
 
 proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
-                     through = ""): JsonNode =
+                     through = ""; cut = ""): JsonNode =
   ## `{"events": [...], "at": [...], "rest": n, "total": n}`: the records
   ## on the conversation's current branch as page events, oldest first, read
   ## back from the end of the transcript (or from the record `before`, left
@@ -542,6 +669,9 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
   ## the first event that may hold more of the branch (0: none), `total`
   ## the file's size (with `through`: where that record ends, so the last
   ## event's size is its own).
+  ## With `rest` > 0, `taskEvents` holds the task calls and results in
+  ## those first `rest` bytes, and the fork point `cut` when it's there
+  ## (`taskEvents`, see "Task lists").
   ##
   ## The current branch is found by walking `parentUuid` back from the last
   ## main-chain message (and across compactions through
@@ -644,4 +774,5 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
   for i in countdown(events.high, 0):
     evs.add events[i]
     ats.add %offsets[i]
-  %*{"events": evs, "at": ats, "rest": rest, "total": shownEnd}
+  result = %*{"events": evs, "at": ats, "rest": rest, "total": shownEnd}
+  if rest > 0: result["taskEvents"] = taskEvents(path, rest, cut)

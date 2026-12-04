@@ -1976,6 +1976,64 @@ body.chat-collapsed #fold-chat { right: 0; }
 .review-file .review-added { color: var(--ok); font-family: var(--mono); }
 .review-file .review-removed { color: var(--error); font-family: var(--mono); }
 
+/* The chat's task list (tasklist.js; docs/chat.md "Task list"): a panel
+   above the message box like the review bar, its head the count (folded,
+   with the task in progress: "2 / 4 · Creating count.nim"), then every task: a spinner
+   on the one in progress, a check on done ones, a ring on those to come.
+   A finished list leaves a line in the log that opens into its tasks. */
+.task-panel { border-top: 1px solid var(--border); background: var(--bg-raised); font-size: 12px; }
+.task-panel[hidden] { display: none; }
+.task-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 5px 12px;
+  text-align: left;
+  color: var(--text);
+}
+.task-toggle .task-caret { width: 10px; flex: none; color: var(--muted); transition: transform .1s; }
+.task-toggle[aria-expanded="true"] .task-caret { transform: rotate(90deg); }
+.task-count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.task-now { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-now[hidden] { display: none; }
+.task-toggle[aria-expanded="true"] .task-now { display: none; }   /* the list shows it */
+.task-toggle[aria-expanded="false"] .task-word { display: none; }
+.task-now::before { content: "·"; margin-right: 6px; color: var(--muted); }
+.task-now > .task-spin { position: relative; top: 1px; margin-right: 6px; }
+.task-items { list-style: none; margin: 0; padding: 0 0 5px; max-height: 180px; overflow-y: auto; }
+.task-items[hidden] { display: none; }
+.task-row { display: flex; align-items: baseline; gap: 8px; padding: 2px 12px 2px 28px; line-height: 1.45; }
+.task-mark { position: relative; top: 2px; flex: none; width: 11px; height: 11px; }
+.task-text { min-width: 0; overflow-wrap: anywhere; }
+.task-pending .task-mark { box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 50%; opacity: .7; }
+.task-pending .task-text { color: var(--muted); }
+.task-done .task-text { color: var(--muted); }
+.task-done .task-mark::before {
+  content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 8px;
+  border: solid var(--ok); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.task-active .task-text { color: var(--text); }
+.task-spin {
+  display: inline-block; flex: none; box-sizing: border-box;
+  width: 11px; height: 11px; border-radius: 50%;
+  border: 1.5px solid var(--border); border-top-color: var(--accent);
+  animation: task-spin .8s linear infinite;
+}
+.task-mark > .task-spin { position: absolute; inset: 0; }
+@keyframes task-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .task-spin { animation-duration: 2.4s; } }
+.task-summary { font-size: 12px; color: var(--muted); }
+.task-summary > summary { cursor: pointer; list-style: none; width: fit-content; user-select: none; }
+.task-summary > summary::-webkit-details-marker { display: none; }
+.task-summary > summary::before { content: "✓ "; color: var(--ok); }
+.task-summary > summary:hover, .task-summary > summary:focus-visible { color: var(--text); outline: none; }
+.task-summary > ol { margin: 4px 0 0; padding-left: 28px; line-height: 1.5; }
+
 /* --- read aloud (speech.js; app.js "read aloud and Tidy") ---
    The speaker icon on a reply (with Ask aside and Fork): a pulse while
    Haiku prepares the text, a stop square while it speaks, and then shown

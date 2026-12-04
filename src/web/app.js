@@ -34,6 +34,23 @@
 // again), and finished ones come back from the transcript (history.nim
 // keeps their text), drawn closed. A subagent's thinking isn't shown.
 //
+// Task list (decided 2026-12-03, docs/chat.md "Task list"). Claude's
+// `TaskCreate` / `TaskUpdate` calls make a checklist (tasklist.js builds
+// and draws it). Each chat has a `TaskList` fed with every event, drawn or
+// not, live or replayed (`feedTasks`), and draws it in the panel above its
+// message box (`drawTasks`; never in an aside). The calls leave no card,
+// nor does the ToolSearch that loads them. When a turn ends (its `result`;
+// in a transcript the next prompt, or its end while no turn runs) a list
+// with every task done leaves the panel for a "4 / 4 tasks done" line in
+// the log (`finishTasks`). A redraw starts the list again from the
+// server's `taskEvents` (the task calls before the loaded part of the
+// transcript; `seedTasks`), then the events. Load earlier draws its part
+// with a list of its own (`earlierTasks`), for the done lines in it; the
+// panel stays as it is. A fork's Claude Code starts with no tasks, so at
+// the place a chat was forked (`taskCutAt`: a fork's `at`, a kept aside's
+// newest entry when kept) an unfinished list goes (`cutTasks`); the server
+// marks that place when it's above the loaded part.
+//
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
 // NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
@@ -337,6 +354,12 @@ let md = null;   // {render, DiagramSet} once loaded
 const mdReady = Promise.all([import("./markdown.js"), import("./diagrams.js"), import("./richcopy.js")])
   .then(([m, d]) => { md = { render: m.renderMarkdown, DiagramSet: d.DiagramSet }; })
   .catch((e) => console.warn("Chat replies stay plain text: Markdown not loaded:", e));
+
+// The task list (see "task list"): tasklist.js, loaded before any chat
+// exists, since every chat builds its list from its events.
+let taskMod = null;   // tasklist.js once loaded; null: no task lists, the calls show as cards
+const tasksReady = import("./tasklist.js").then((m) => { taskMod = m; })
+  .catch((e) => console.warn("No task lists: tasklist.js not loaded:", e));
 
 const STREAM_RENDER_MS = 100;
 
@@ -1092,6 +1115,7 @@ function saveChats() {
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
     ...(c.fork ? { fork: c.fork } : {}),
     ...(c.keptNote ? { keptNote: true } : {}),
+    ...(c.taskCut ? { taskCut: c.taskCut } : {}),
     ...(c.effort ? { effort: c.effort } : {}), ...(c.mode ? { mode: c.mode } : {}),
     ...(c.meter.max ? { context: { model: c.meter.model, max: c.meter.max, compactAt: c.meter.compactAt } } : {}),
     ...(c.toolNames.length ? { tools: c.toolNames } : {}),
@@ -1121,7 +1145,7 @@ async function freeTitle(title, chat = null) {
 class Chat {
   constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
                 resumable = false, context = null, tools = null, fork = null, aside = null,
-                keptNote = false } = {}) {
+                keptNote = false, taskCut = "" } = {}) {
     this.id = id;
     this.title = title;
     // A side question (see "side questions"): the chat it is about. Its
@@ -1129,6 +1153,9 @@ class Chat {
     this.aside = aside;
     // A kept aside whose next message must say it can edit again (KEPT_NOTE).
     this.keptNote = keptNote === true;
+    // A kept aside's newest entry when it was kept: its task list starts
+    // after it (see "task list").
+    this.taskCut = typeof taskCut === "string" ? taskCut : "";
     // A fork (see "forks"): the chat it copies and the entry it stops at.
     // Until its first message it shows that chat's transcript up to there.
     this.fork = typeof fork?.from === "string" && typeof fork.at === "string" ? { from: fork.from, at: fork.at } : null;
@@ -1173,6 +1200,10 @@ class Chat {
     this.renderCost = 0;          // ms the last one took
     this.diagrams = null;         // DiagramSet, made for the first Mermaid block
     this.recent = [];             // the last live user/assistant events
+    // The task list (see "task list"): built from the events, live or
+    // replayed; Load earlier's part of the transcript gets its own.
+    this.taskList = taskMod ? new taskMod.TaskList() : null;
+    this.earlierTasks = null;
     this.lateNotes = [];          // unsaved notes made while hidden ("late")
     // Page-only items (see the header): the chat's saved list, its loading
     // and saving, which item each node on the page shows, the newest uuid.
@@ -1278,6 +1309,8 @@ class Chat {
     this.setupGrip($(".composer-grip", this.pane));
     this.stopBtn.addEventListener("click", () => this.stop());
     setupReviewStrip(this);
+    this.taskPanel = $(".task-panel", this.pane);
+    this.drawTaskPanel = taskMod ? taskMod.attachTaskPanel(this.taskPanel) : null;
     this.voiceBar = $(".voice-bar", this.pane);
     speech?.attachBar(this.voiceBar);
     // Links and copy buttons in replies (see "replies as Markdown").
@@ -1358,6 +1391,7 @@ class Chat {
     this.input.placeholder = $("#pane-template").content.querySelector("textarea").placeholder;
     $("#panes").append(this.pane);
     drawReviewStrip(this);
+    this.drawTasks();
   }
 
   // The `/` list on the message box, once slashlist.js has loaded.
@@ -1891,6 +1925,64 @@ class Chat {
     if (!busy && this.running) this.setStatus("ready");
   }
 
+  // --- the task list (see the header) -----------------------------------------
+
+  // The list the events being handled belong to: Load earlier's own while
+  // it draws (its finished lists leave their lines, the panel stays).
+  tasksInUse() {
+    return this.target ? this.earlierTasks : this.taskList;
+  }
+
+  feedTasks(ev) {
+    const list = this.tasksInUse();
+    if (list?.feed(ev) && list === this.taskList) this.drawTasks();
+  }
+
+  // Where this chat's conversation was forked from another's ("" for none).
+  taskCutAt() {
+    return this.fork?.at || this.taskCut;
+  }
+
+  // The fork point was handled: the copied list ends there (TaskList's
+  // `forked`), a finished one with its done line.
+  cutTasks() {
+    const list = this.tasksInUse();
+    const subjects = list?.forked();
+    if (list === this.taskList) this.drawTasks();
+    if (subjects && this.shown && !this.aside) this.append(taskMod.doneLine(subjects));
+  }
+
+  drawTasks() {
+    if (!this.drawTaskPanel) return;
+    if (this.aside) this.taskPanel.hidden = true;   // asides have none
+    else this.drawTaskPanel(this.taskList);
+  }
+
+  // A turn ended (live: its result; in a transcript: the next prompt, or
+  // its end while no turn runs): a list with every task done leaves the
+  // panel and becomes a line in the log.
+  finishTasks() {
+    const list = this.tasksInUse();
+    const subjects = list?.close();
+    if (!subjects) return;
+    if (list === this.taskList) this.drawTasks();
+    if (this.shown && !this.aside) this.append(taskMod.doneLine(subjects));
+  }
+
+  // Starts `list` again from the task calls before the part of the
+  // transcript about to be drawn (history.nim's `taskEvents`). A list
+  // finished there has its line above that part.
+  seedTasks(list, events) {
+    if (!list) return;
+    list.reset();
+    for (const ev of Array.isArray(events) ? events : []) {
+      if (ev?.type === "task-cut") list.forked();
+      else list.feed(ev);
+    }
+    list.close();
+    if (list === this.taskList) this.drawTasks();
+  }
+
   // --- earlier messages ----------------------------------------------------------
 
   // Shows the transcript (when there is one) and puts back what a reloaded
@@ -1932,6 +2024,7 @@ class Chat {
         if (this.rest === 0) this.placeItems(byAnchor.get(""));
         this.replaying = true;
         try { for (const ev of this.recentUnseen()) this.handle(ev); } finally { this.replaying = false; }
+        if (!this.pending) this.finishTasks();   // the last turn is over
         if (this.rest === 0) this.placeItems(this.items);
         for (const node of this.lateNotes) this.append(node);
         this.lateNotes = [];
@@ -2008,7 +2101,7 @@ class Chat {
     const forkView = this.fork && !this.resumable;   // the parent, up to the fork point
     try {
       data = forkView ? await neel.chatTranscript(this.fork.from, "", CHUNK_BYTES, this.fork.at)
-                      : await neel.chatTranscript(this.id, "", CHUNK_BYTES);
+                      : await neel.chatTranscript(this.id, "", CHUNK_BYTES, "", this.taskCutAt());
     } catch (e) {
       loading.remove();
       if (gen === this.gen) this.note(`Could not load earlier messages: ${e.message}`, true, "none");
@@ -2027,6 +2120,7 @@ class Chat {
           "or the workspace folder was renamed.", false, "none");
       return;
     }
+    this.seedTasks(this.taskList, data.taskEvents);
     this.replay(data, data.total);
     this.rest = data.rest;
     this.showEarlierBar();
@@ -2090,7 +2184,7 @@ class Chat {
     for (const b of buttons) b.disabled = true;
     let data;
     try {
-      data = await neel.chatTranscript(this.transcriptId(), first.uuid, all ? 0 : CHUNK_BYTES);
+      data = await neel.chatTranscript(this.transcriptId(), first.uuid, all ? 0 : CHUNK_BYTES, "", this.taskCutAt());
     } catch (e) {
       if (gen === this.gen) window.nimiumEditor?.notice(`Could not load earlier messages: ${e.message}`, true);
       return;
@@ -2102,10 +2196,13 @@ class Chat {
     const frag = document.createDocumentFragment();
     this.target = frag;
     this.newEntries = [];
+    this.earlierTasks = taskMod ? new taskMod.TaskList() : null;
+    this.seedTasks(this.earlierTasks, data.taskEvents);
     try {
       this.replay(data, first.at >= 0 ? first.at : Math.max(this.rest, data.at.at(-1) ?? 0));
     } finally {
       this.target = null;
+      this.earlierTasks = null;
     }
     this.entries = this.newEntries.concat(this.entries);
     this.newEntries = null;
@@ -2812,6 +2909,7 @@ class Chat {
       this.setContext(ev.message?.usage, ev.message?.model);
       this.noteCache(ev.message?.usage, ev.message?.id, Chat.eventTime(ev));
     }
+    this.feedTasks(ev);
     for (const block of ev.message?.content ?? []) {
       if (block.type === "text") {
         // Already shown from the stream; render only what the stream missed.
@@ -2843,6 +2941,7 @@ class Chat {
           this.append(this.thinkingNode(block.thinking, ms));
         }
       } else if (block.type === "tool_use") {
+        if (taskMod?.isTaskCall(block)) continue;   // shown in the task list, no card
         if (!this.replaying) this.setStatus(`running ${block.name}…`);
         const path = filePathOf(block.input);
         if (EDIT_TOOLS.has(block.name) && typeof path === "string" && !this.replaying) {
@@ -2857,17 +2956,21 @@ class Chat {
         if (this.replaying) this.placeItems(this.itemsBy().byTool.get(block.id));   // its approval
       }
     }
+    // The entry a fork was made at (only ever in a transcript).
+    if (this.replaying && ev.uuid && !ev.parent_tool_use_id && ev.uuid === this.taskCutAt()) this.cutTasks();
     schedulePathCheck();   // the server has noted this event's paths (see "paths in replies' text")
   }
 
   onUser(ev) {
     const content = ev.message?.content;
     if (!Array.isArray(content)) return;
+    this.feedTasks(ev);
     // The event's `tool_use_result` belongs to its one tool result (see "tool cards").
     const single = content.filter((b) => b?.type === "tool_result").length === 1;
     for (const block of content) {
       if (block.type === "prompt") {
         // Only in transcripts: live prompts are shown when they are sent.
+        this.finishTasks();   // the turn before it ended
         if (this.shown) this.append(el("div", "msg user", block.text));
         if (!this.target) this.cache.newTurn = true;   // its next call starts the turn
       } else if (block.type === "tool_result") {
@@ -2936,6 +3039,7 @@ class Chat {
     this.streamed = [];
     this.thoughts = [];
     this.pending = Math.max(0, this.pending - 1);
+    this.finishTasks();
     if (typeof ev.total_cost_usd === "number") this.cost = ev.total_cost_usd;
     if (typeof ev.duration_ms === "number") this.lastTurnMs = ev.duration_ms;
     for (const [model, u] of Object.entries(ev.modelUsage ?? {})) {
@@ -3464,6 +3568,7 @@ async function keepAside(a) {
   asides.delete(parent.id);
   a.running = false;
   a.pending = 0;
+  a.taskCut = a.lastUuid || await a.newestInTranscript();   // its own tasks start after it
   a.fork = null;
   a.keptNote = true;   // its next message says it can edit again
   a.becomeChat();
@@ -3836,7 +3941,7 @@ window.addEventListener("keydown", (e) => {
   neel.discardAsides().then((errors) => {
     for (const m of errors) console.warn("Side question not deleted:", m);
   }, (e) => console.warn("Side questions not discarded:", e));
-  await mdReady;         // replies are drawn as Markdown from the start
+  await Promise.all([mdReady, tasksReady]);   // replies are drawn as Markdown from the start
 
   const saved = await neel.loadChatList();
   for (const s of saved) chats.set(s.id, new Chat(s));

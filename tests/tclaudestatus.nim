@@ -102,6 +102,18 @@ suite "chat environment":
       check env.getOrDefault("NIMIUM_TEST_OTHER") == "kept"
       check childEnv(keepHost = true).isNil
 
+  test "a chat's session gets the task tools, an aside's doesn't (sessionEnv)":
+    check sessionEnv(SessionOptions()).isNil
+    let env = sessionEnv(SessionOptions(taskTools: true))
+    check not env.isNil
+    check env.getOrDefault(TaskToolsVar) == "1"
+    check env.getOrDefault("NIMIUM_TEST_OTHER") == "kept"   # the rest is inherited
+    putEnv(markers[0], "1")
+    let fromApp = sessionEnv(SessionOptions(taskTools: true))
+    check fromApp.getOrDefault(TaskToolsVar) == "1"
+    check fromApp.getOrDefault("ANTHROPIC_API_KEY") == ""
+    check not sessionEnv(SessionOptions(readOnly: true)).hasKey(TaskToolsVar)
+
 suite "startSession":
   test "a missing claude raises at once":
     let id = newSessionId()

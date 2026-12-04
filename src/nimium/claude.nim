@@ -101,6 +101,15 @@
 ## part of the app's session, so every such variable is dropped, the user's
 ## own ones (`ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR`) included.
 ##
+## Task lists (decided 2026-12-03, docs/chat.md "Task list"). A chat's
+## process also gets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (`taskTools`,
+## `sessionEnv`), which headless sessions need for Claude Code's
+## `TaskCreate` / `TaskUpdate` tools; the page draws the chat's task list
+## from those calls. Only the chats' processes get it: not asides (an aside
+## without it still reads its chat's whole prompt cache; FINDINGS.md "Task
+## lists"), and not `childEnv`'s other users (the terminal's shells, where
+## a `claude` typed by the user stays as it is, and the Haiku calls).
+##
 ## Availability. `claudeStatus` checks without spending tokens whether claude
 ## can be used at all: `claude --version` (installed) and `claude auth
 ## status` (signed in), both with the chats' environment. A missing
@@ -131,6 +140,7 @@ type
     extraArgs*: seq[string]  ## appended to the claude command line
     claudePath*: string      ## "" = find `claude` on PATH
     keepHostEnv*: bool       ## true: never drop CLAUDE* / ANTHROPIC* (see `childEnv`)
+    taskTools*: bool         ## `TaskToolsVar` in its environment (see "Task lists")
 
   ClaudeSessionError* = object of CatchableError
 
@@ -180,6 +190,8 @@ const
   ThinkingDisplayLine* = """{"type":"control_request","request_id":"nimium-thinking",""" &
     """"request":{"subtype":"set_max_thinking_tokens","thinking_display":"summarized"}}"""
     ## Sent first to every process: thinking summaries (see "Thinking" in the header).
+  TaskToolsVar* = "CLAUDE_CODE_ENABLE_TODO_TOOLS"
+    ## Set to "1" for a session with `taskTools` (see "Task lists").
   ReadOnlyTools* = ["Read", "Grep", "Glob", "ToolSearch"]
     ## What a read-only session may run (ToolSearch only loads deferred
     ## tools' descriptions, which are then refused like any other).
@@ -289,6 +301,16 @@ proc childEnv*(keepHost = false): StringTableRef =
     let u = k.toUpperAscii
     if not (u.startsWith("CLAUDE") or u.startsWith("ANTHROPIC")):
       result[k] = v
+
+proc sessionEnv*(opts: SessionOptions): StringTableRef =
+  ## A session's environment: `childEnv`, plus `TaskToolsVar` when it has
+  ## `taskTools` (see "Task lists"); nil (inherit) when that adds nothing.
+  result = childEnv(opts.keepHostEnv)
+  if not opts.taskTools: return
+  if result.isNil:
+    result = newStringTable(modeCaseSensitive)
+    for k, v in envPairs(): result[k] = v
+  result[TaskToolsVar] = "1"
 
 proc runQuick(cmd: tuple[exe: string; pre: seq[string]]; args: seq[string];
               env: StringTableRef; timeoutMs: int;
@@ -470,7 +492,7 @@ proc runSession(s: ptr Session) {.thread.} =
     let (exe, pre) = claudeCommand(s.opts)
     let cwd = if s.opts.cwd.len > 0: s.opts.cwd else: getCurrentDir()
     p = startProcess(exe, workingDir = cwd, args = pre & claudeArgs(id, s.opts),
-                     env = childEnv(s.opts.keepHostEnv), options = {poStdErrToStdOut})
+                     env = sessionEnv(s.opts), options = {poStdErrToStdOut})
   except CatchableError as e:
     emit @[nimiumEvent("error", {"message": %e.msg}),
            nimiumEvent("exited", {"code": %(-1)})]

@@ -595,12 +595,14 @@ proc claudeStart(sessionId = ""; resume = false; model = ""; effort = "";
   ## `resume` is ignored.
   ## `aside`: a side question (see above): read-only, noted in asides.json
   ## until `discardAside` or `keepAside`; usually a fork too.
+  ## Every chat but an aside gets Claude Code's task tools (`taskTools`; see
+  ## "Task lists" in nimium/claude).
   result = if sessionId.len > 0: sessionId else: newSessionId()
   let root = block:
     {.cast(gcsafe).}: workspace
   var opts = SessionOptions(cwd: root, resume: resume, model: model,
                             effort: effort, permissionMode: mode, allowBypass: true,
-                            readOnly: aside)
+                            readOnly: aside, taskTools: not aside)
   if aside:
     discard chatItemsName(result)   # refuses what isn't a session id
     noteAside(result)
@@ -805,17 +807,19 @@ proc deleteChat(sessionId: string): seq[string] {.expose.} =
   dropFromState("hidden-chats.json", sessionId, sameId)
   dropFromState("chats.json", sessionId, chatOf)
 
-proc chatTranscript(sessionId, before: string; maxBytes: int; through = ""): JsonNode {.expose.} =
+proc chatTranscript(sessionId, before: string; maxBytes: int; through = "";
+                    cut = ""): JsonNode {.expose.} =
   ## About `maxBytes` of a chat's transcript (0: all of it) as page events,
   ## read back from its end, from the event `before` or from the event
   ## `through`, included (a fork not sent yet shows its parent up to there;
   ## see `loadTranscript`), or no events and `"missing": true` when it has
-  ## no transcript (not written yet, or moved or deleted).
+  ## no transcript (not written yet, or moved or deleted). `cut`: where the
+  ## chat was forked, for its task list (history.nim "Task lists").
   ## The files the events name outside the workspace become readable, as
   ## for live events.
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
   if path.len == 0: return %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
-  result = loadTranscript(path, before, maxBytes, through)
+  result = loadTranscript(path, before, maxBytes, through, cut)
   for ev in result{"events"}.getElems: notePaths(ev)
 
 proc chatFile(path: string): NamedFile {.expose.} =

@@ -20,6 +20,14 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   prompt line (ConPTY's repaint against xterm.js's reflow); it didn't
   happen again.
 
+- The task list (2026-12-03): a fork whose tab was closed and that is
+  reopened from the history list no longer knows where it was forked
+  (that's in `chats.json` only), so a list unfinished at that point
+  shows again, still, until the fork's first own task replaces it. A task Claude
+  adds in the same turn right after finishing every other one starts a
+  new list instead of joining it. The panel's fold isn't kept across a
+  reload.
+
 - `nim check` problems are kept for one run of Nimium (they survive a page
   reload): a restart empties the list until the next save. Files Claude
   changes through Bash are not checked

@@ -100,7 +100,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   control request (claude.nim "Thinking", FINDINGS.md); without it the
   thinking is empty. No extra cost: the model thinks the same either way.
 
-- **Task list** (decided 2026-12-03; designed, not built): the
+- **Task list** (decided 2026-12-03; built 2026-12-03, notes below): the
   checklist Claude Code's apps show for multi-step work, a step at a time
   with a spinner on the current one. It comes from Claude's own
   `TaskCreate` / `TaskUpdate` tool calls, which headless sessions get only
@@ -125,6 +125,28 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Opus do), and no system prompt pushes it. **No panel in asides**:
   read-only and short. Parse defensively: `active_form`, `id` and
   `task_id` occur besides `activeForm` and `taskId`.
+  **As built** (2026-12-03): asides don't get the variable either (the
+  user's choice; an aside without it still reads its chat's whole prompt
+  cache, measured: FINDINGS.md "Task lists"). The panel sits above the
+  review bar; open, its head reads "2 / 4 tasks", folded "2 / 4 ·
+  Creating count.nim" with the spinner (not kept across a reload). The
+  done line is a `<details>` ("✓ 4 / 4 tasks done") that opens into the
+  tasks. `TaskList` and `TaskGet` calls leave no card either. Ids go on
+  across a session's lists, so a `TaskCreate` starts a new list only once
+  every task of the old one is done, or when its id isn't above every id
+  in it (a fork's ids start at 1 again); a list left unfinished (a stopped turn)
+  stays, and later tasks join it, as in Claude Code's own store. A fork
+  drops a list that was unfinished where it was made (fixed 2026-12-04,
+  after the user's check in Chrome: a fork made mid-list showed the list
+  with its spinner for good), since its own Claude Code has none of
+  those tasks; a finished one leaves its done line there. A kept aside
+  starts its list after its newest entry when kept. A
+  `TaskUpdate` that fails ("Task not found", no `is_error`) changes
+  nothing. A list that began before the part of a long chat that's
+  loaded comes from the server (history.nim's `taskEvents`, one pass over
+  the transcript up to there that parses only lines naming a task tool:
+  about 7 ms per MB in the debug build, 2.4 in a release build, measured
+  on a 117 MB file, Windows 11).
 
 - **Context and usage** (decided 2026-11-30): a context meter left of
   Send (where the session's cost used to be) shows how full the chat's
