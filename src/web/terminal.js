@@ -60,14 +60,24 @@
 // plain paths with an extension, when they name a file or folder in the
 // workspace (absolute ones through `nimiumEditor.toRel`). Candidates are
 // checked with `statFile` (cached for a few seconds), so words like `v1.2`
-// stay text. Relative paths count from the folder the shell was in when
-// the line was printed (decided 2026-12-04), so they still point right
-// after a `cd`: the shell reports its folder with OSC 7 before each prompt
-// (Windows' PowerShell through terminal.nim's prompt hook; on macOS and
-// Linux any shell that does it), and each report is a marker on its line
-// (`dirs`), so older output keeps the folder it was printed in, also after
-// a reload's replay. Lines above the first report count from the
-// workspace, where shells start. With no report at all (macOS and Linux
+// stay text. Paths with spaces (decided 2026-12-04): text in quotes is
+// tried whole (`git status --short`, PowerShell's errors), and an unquoted
+// path also with up to 4 words before it, one space apart, the widest that
+// exists winning (`../sub 100%/notes.md`, `C:\John Smith\a.nim(3, 1)`; in
+// `see src/a.nim` only `src/a.nim` exists). A name with parentheses
+// (`foo (2).nim`) links only in quotes.
+//
+// Relative paths count from the folder the shell was in when the line was
+// printed (decided 2026-12-04), so they still point right after a `cd`:
+// the shell reports its folder with OSC 7 before each prompt (Windows'
+// PowerShell through terminal.nim's prompt hook; on macOS and Linux any
+// shell that does it), and each report is a marker on its line (`dirs`),
+// so older output keeps the folder it was printed in, also after a
+// reload's replay. A path not found from there is tried from the next
+// report below its line, the folder at the end of the command that
+// printed it (`cd src; git status` in one line; `cls` dropping the marks
+// above). Lines above the first report count from the workspace, where
+// shells start. With no report at all (macOS and Linux
 // shells that don't send it), `terminalDir` asks the server for the
 // shell's folder now. A relative path is a link only if it leads into
 // the workspace (`<name>/main.nim` from its parent folder is one); in a place
@@ -220,22 +230,27 @@ class Term {
     this.dirs.push({ marker, dir: osc7Dir(data) });
   }
 
-  // The folder buffer line `row` (0-based) counts from: a path, null (not
-  // a folder), or undefined (the workspace).
-  async dirAt(row) {
-    let dir;
-    for (const d of this.dirs) {
-      if (d.marker.isDisposed) continue;
-      if (d.marker.line > row) break;
-      dir = d.dir;
+  // The folders buffer line `row` (0-based) may count from, to try in
+  // order: the last one reported at or above it, then the next one below
+  // it (the folder at the end of the command that printed the line: `cd
+  // src; git status` reports `src` only after git's output, and `cls`
+  // drops the marks above). Each a path, null (not a folder) or undefined
+  // (the workspace).
+  async dirsAt(row) {
+    const live = this.dirs.filter((d) => !d.marker.isDisposed);
+    if (!live.length && pty.backend !== "conpty" && this.id !== null) {
+      const now = performance.now();
+      if (!this.dirAsk || now - this.dirAsk.at > DIR_CACHE_MS) {
+        const asked = neel.terminalDir(this.id).then((d) => d || undefined, () => undefined);
+        this.dirAsk = { at: now, dir: asked };
+      }
+      return [await this.dirAsk.dir];
     }
-    if (this.dirs.length || pty.backend === "conpty" || this.id === null) return dir;
-    const now = performance.now();
-    if (!this.dirAsk || now - this.dirAsk.at > DIR_CACHE_MS) {
-      const asked = neel.terminalDir(this.id).then((d) => d || undefined, () => undefined);
-      this.dirAsk = { at: now, dir: asked };
-    }
-    return this.dirAsk.dir;
+    const next = live.findIndex((d) => d.marker.line > row);
+    const own = next === -1 ? live.at(-1) : live[next - 1];
+    const dirs = [own?.dir];
+    if (next !== -1 && live[next].dir !== own?.dir) dirs.push(live[next].dir);
+    return dirs;
   }
 
   // Keys and pastes to the shell, one write in flight (see "Keys").
@@ -488,7 +503,7 @@ function joinPath(dir, rel) {
   return root + parts.join("/");
 }
 
-// A path as printed to a workspace path, or null. `dir`: what `dirAt` gave.
+// A path as printed to a workspace path, or null. `dir`: one of `dirsAt`'s.
 function workspacePath(p, dir) {
   if (/^([A-Za-z]:[\\/]|[\\/]|~)/.test(p)) return window.nimiumEditor?.toRel(p) || null;
   if (dir === null) return null;
@@ -497,8 +512,29 @@ function workspacePath(p, dir) {
   return rel && !rel.startsWith("../") ? rel : null;
 }
 
+const NAME = String.raw`[\w.@+%#!-]`;   // a character of a file or folder name
 const LOCATION = /((?:[A-Za-z]:)?[^\s"'`<>|()[\]{}]*[\w-]\.\w+)\((\d+)(?:,\s?(\d+))?\)/g;
-const PATH = /(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|[\\/])?(?:[\w.@+-]+[\\/])*[\w@+-][\w.@+-]*\.[A-Za-z0-9]+(?::(\d+)(?::(\d+))?)?/g;
+const PATH = new RegExp(String.raw`(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|[\\/])?(?:${NAME}+[\\/])*` +
+  String.raw`[\w@+%#!-]${NAME}*\.[A-Za-z0-9]+(?::(\d+)(?::(\d+))?)?`, "g");
+const QUOTED = /(["'])([^"'\r\n<>|*?]+?\.[A-Za-z0-9]+)(?::(\d+)(?::(\d+))?)?\1/g;
+const WORD = /^(?:[A-Za-z]:)?[\w.@+%#!~\\/-]+$/;   // a path's part before a space
+const MAX_SPACES = 4;
+
+// Where a path found at `start` would start if the words before it, one
+// space apart, belong to it (`../sub 100%/notes.md`, `C:\John Smith\a.nim`
+// found from `100%/...` and `Smith\...`): the widest first, `start` last.
+function starts(text, start) {
+  const result = [start];
+  let s = start;
+  for (let i = 0; i < MAX_SPACES && s >= 2 && text[s - 1] === " " && text[s - 2] !== " "; i++) {
+    let w = s - 1;
+    while (w > 0 && !/\s/.test(text[w - 1])) w--;
+    if (!WORD.test(text.slice(w, s - 1))) break;
+    result.unshift(w);
+    s = w;
+  }
+  return result;
+}
 
 // The logical line (wrapped rows joined) around buffer row `y` (1-based),
 // with each character's cell, and its first row (0-based):
@@ -526,44 +562,56 @@ function logicalLine(xterm, y) {
 
 async function provideLinks(t, y, callback) {
   const { text, cells, first } = logicalLine(t.xterm, y);
+  // Candidates, the strongest first: {starts (widest first), pathEnd, end, line, col}.
   const found = [];
-  const taken = [];
-  const add = (start, end, path, line, col) => {
-    if (taken.some(([a, b]) => start < b && end > a)) return;
-    taken.push([start, end]);
-    found.push({ start, end, path, line, col });
-  };
+  for (const m of text.matchAll(QUOTED)) {
+    const start = m.index + 1;
+    found.push({ starts: [start], pathEnd: start + m[2].length, end: m.index + m[0].length - 1,
+                 line: m[3] ? +m[3] : 0, col: m[4] ? +m[4] : 1 });
+  }
   for (const m of text.matchAll(LOCATION)) {
-    add(m.index, m.index + m[0].length, m[1], +m[2], m[3] ? +m[3] : 1);
+    found.push({ starts: starts(text, m.index), pathEnd: m.index + m[1].length,
+                 end: m.index + m[0].length, line: +m[2], col: m[3] ? +m[3] : 1 });
   }
   for (const m of text.matchAll(PATH)) {
-    const path = m[1] === undefined ? m[0] : m[0].slice(0, m[0].search(/:\d+(?::\d+)?$/));
-    add(m.index, m.index + m[0].length, path, m[1] ? +m[1] : 0, m[2] ? +m[2] : 1);
+    const tail = m[1] === undefined ? 0 : /(?::\d+){1,2}$/.exec(m[0])[0].length;
+    found.push({ starts: starts(text, m.index), pathEnd: m.index + m[0].length - tail,
+                 end: m.index + m[0].length, line: m[1] ? +m[1] : 0, col: m[2] ? +m[2] : 1 });
   }
+  if (!found.length) { callback(undefined); return; }
+  // Each candidate's first folder, then widest start, that names something
+  // in the workspace.
+  const dirs = await t.dirsAt(first);
+  const hits = await Promise.all(found.map(async (f) => {
+    const tries = await Promise.all(dirs.flatMap((dir) => f.starts.map(async (start) => {
+      const rel = workspacePath(text.slice(start, f.pathEnd), dir);
+      return rel ? { start, rel, stat: await statOf(rel) } : null;
+    })));
+    const hit = tries.find((h) => h?.stat);
+    return hit ? { ...f, ...hit } : null;
+  }));
   const links = [];
-  const dir = found.length ? await t.dirAt(first) : undefined;
-  await Promise.all(found.map(async (f) => {
-    const rel = workspacePath(f.path, dir);
-    if (!rel) return;
-    const stat = await statOf(rel);
-    if (!stat) return;
-    const a = cells[f.start], b = cells[f.end - 1];
+  const taken = [];
+  for (const h of hits) {
+    if (!h || taken.some(([a, b]) => h.start < b && h.end > a)) continue;
+    taken.push([h.start, h.end]);
+    const a = cells[h.start], b = cells[h.end - 1];
     // Only links that touch the asked row; xterm asks each row itself.
-    if (!a || !b || b.y < y || a.y > y) return;
+    if (!a || !b || b.y < y || a.y > y) continue;
     links.push({
       range: { start: a, end: b },
-      text: text.slice(f.start, f.end),
+      text: text.slice(h.start, h.end),
       decorations: { underline: true, pointerCursor: true },
-      hover: () => { t.pane.title = `${IS_MAC ? "Cmd" : "Ctrl"}+click to open ${rel}`; },
+      hover: () => { t.pane.title = `${IS_MAC ? "Cmd" : "Ctrl"}+click to open ${h.rel}`; },
       leave: () => { t.pane.title = ""; },
       activate: (e) => {
         if (!isMod(e)) return;
-        if (stat.isDir) window.nimiumEditor?.showFolder(rel);
-        else if (f.line > 0) window.nimiumEditor?.reveal(rel, f.line, f.col);
-        else window.nimiumEditor?.openFile(rel, { preview: true });
+        if (h.stat.isDir) window.nimiumEditor?.showFolder(h.rel);
+        else if (h.line > 0) window.nimiumEditor?.reveal(h.rel, h.line, h.col);
+        else window.nimiumEditor?.openFile(h.rel, { preview: true });
       },
     });
-  }));
+  }
   callback(links.length ? links : undefined);
 }
 

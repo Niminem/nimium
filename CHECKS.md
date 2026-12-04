@@ -651,7 +651,12 @@ Then in Chrome by hand:
   / `../README.md` links the top one; output printed before the `cd` still
   opens what it named, also after a reload; from the
   workspace's parent folder, `<workspace>\main.nim` /
-  `<workspace>/main.nim` links and a bare `main.nim` doesn't. Mod+L with
+  `<workspace>/main.nim` links and a bare `main.nim` doesn't. Paths with
+  spaces: `git status -uall` and `git status --short` from a subfolder
+  link `../sub 100%/notes.md` (the whole path), `nim c` of a file with an
+  error in a folder with a space links the error's location, `echo see
+  main.nim` links only `main.nim`; `cd src; git status -uall` in one
+  line and `cls; git status -uall` in `src` link git's paths too. Mod+L with
   lines selected adds `(Reference:
   .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and those are the
   selected lines in that file (long wrapped lines joined); a Haiku chat
@@ -738,6 +743,12 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: terminal paths with spaces, by hand in Chrome: `cd src;
+  git status -uall` in one line (`../sub 100%/notes.md` one link),
+  `git status --short`'s quoted paths, a `nim c` error under a folder
+  with a space opening at its spot, `see main.nim` linking only
+  `main.nim`, the `cd src` checks again.
 
 - 2026-12-04: terminal links after a `cd`, by hand in Chrome: `src/`
   files after `cd src`, `..\README.md`, older output keeping its folder,

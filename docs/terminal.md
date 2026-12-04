@@ -132,9 +132,18 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   nothing else can tell). On macOS and Linux Nimium asks the OS for the
   shell's folder instead, which works for any shell without changing its
   startup; a shell there that sends OSC 7 itself gets the per-line
-  folders too. Lines from before the first report count from the
-  workspace. A relative path that leads outside the workspace is no link
+  folders too. A path not found from its line's folder is tried from the
+  folder reported after it, the one the command ended in (`cd src; git
+  status` in one line, `cls` before the output). Lines from before the
+  first report count from the workspace. A relative path that leads outside the workspace is no link
   (outside files stay unlinked), from wherever the shell is.
+- **Paths with spaces link** (decided 2026-12-04): a quoted path is tried
+  whole (`git status --short`, PowerShell's errors), and an unquoted one
+  also with the words before it, the longest that exists on disk
+  winning (`../sub 100%/notes.md` in `git status`, a `nim` error under
+  `C:\Users\John Smith\`); `see src/a.nim` still links only `src/a.nim`.
+  Names may hold `%`, `#` and `!`. A name with parentheses
+  (`foo (2).nim`) links only in quotes.
   - **The last terminal gone hides the panel**, whether by the trash or
     `exit`, as in VS Code: an empty panel has nothing to show.
   - **A reload keeps the tabs' order** (the server keeps it,
