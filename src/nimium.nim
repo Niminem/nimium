@@ -760,7 +760,13 @@ proc claudeSend(sessionId, text: string) {.expose.} =
   sendUserMessage(sessionId, text)
 
 proc claudeInterrupt(sessionId: string) {.expose.} =
+  ## Stop: ends the turn and everything running in the background.
   interrupt(sessionId)
+
+proc claudeStopTask(sessionId, requestId, taskId: string) {.expose.} =
+  ## Stops one subagent (its agent id) of a running chat; the answer comes
+  ## back as a `control_response` event with `requestId`.
+  stopTask(sessionId, requestId, taskId)
 
 proc claudeRespond(sessionId, requestId: string; allow: bool; message = "") {.expose.} =
   respondPermission(sessionId, requestId, allow, message)
@@ -783,8 +789,8 @@ proc claudeAvailability(): ClaudeStatus {.expose.} =
   claudeStatus()
 
 proc claudeSessionState(sessionId: string): SessionState {.expose.} =
-  ## For a reloaded page: `running`, `openTurns` and the `pending` approval
-  ## request lines of a session.
+  ## For a reloaded page: `running`, `openTurns`, the `pending` approval
+  ## request lines and the `background` tasks of a session.
   sessionState(sessionId)
 
 proc discardAside(sessionId: string) {.expose.} =
@@ -864,6 +870,21 @@ proc chatHistory(): seq[ChatSummary] {.expose.} =
     var s = s
     s.hidden = s.id in hidden
     result.add s
+
+proc chatOpenIn(sessionId: string): JsonNode {.expose.} =
+  ## `place`: where another running Claude Code has this chat open right
+  ## now ("a terminal", "the Claude desktop app", ... from `openPlace`), or
+  ## "". The page then opens it as a fork (decided 2026-12-04, chat.md
+  ## "Chats open in another app"). The process this Nimium runs for it
+  ## doesn't count. `known`: false when Claude Code keeps no sessions folder
+  ## (older than these files), so "" says nothing.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  let dir = defaultSessionsDir()
+  var places = openChats(dir).getOrDefault(sessionId)
+  if sessionId in sessionIds():
+    let mine = places.find("sdk-cli")
+    if mine >= 0: places.delete(mine)
+  %*{"place": (if places.len > 0: openPlace(places[0]) else: ""), "known": dirExists(dir)}
 
 proc chatOf(n: JsonNode; id: string): bool = n.kind == JObject and n{"id"}.getStr == id
 

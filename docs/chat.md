@@ -306,6 +306,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   that part loads). Notes a redraw makes again by itself ("Stopped.", "The
   conversation was compacted here.", loading and transcript-missing notes,
   "Send a message to continue") and the "active in the <app>" warning are
+  and "opened here as a fork" notes are
   not kept, so nothing shows twice. At most 300 items per chat, the oldest
   dropped first. Deleting a chat deletes its file (below).
 
@@ -329,7 +330,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Claude Code everywhere, in the same words on every OS ("goes to the
   trash", then "the claude command, IDEs, the Claude desktop app and so
   on"; the user's wording, 2026-12-02, after trying it), and warns when it
-  was active in another app in the last 10 minutes. On
+  is open in another app right now (see "Chats open in another app";
+  where that can't be told, when another app wrote it in the last 10
+  minutes). On
   Linux it fails with "not supported on this platform yet" until the
   trash is built there (open-ends.md). The server only deletes a chat it
   lists for the workspace, by its id; no path comes from the page.
@@ -351,6 +354,24 @@ a line in CLAUDE.md's "Ruled out or left for later".
   back is switching tabs. Nothing runs until its first message. Forks
   are expected to be short-lived: deleting one is the history list's
   delete.
+
+- **Chats open in another app** (decided 2026-12-04): a chat from the
+  history list that another Claude Code (a terminal, VS Code, the
+  desktop app) has open right now **opens as a fork**, so two processes
+  never write to one transcript. Before, Nimium resumed it and only
+  warned when the transcript had changed in the last 10 minutes; the
+  fork costs a second chat in the history list. **Open right now, not
+  "written lately"**: every running Claude Code keeps
+  `~/.claude/sessions/<pid>.json` naming its session (FINDINGS.md "Live
+  sessions"), and a file counts while its process lives, so a chat
+  closed elsewhere a minute ago resumes as usual and one open but idle
+  for an hour still forks. **Automatic, no question**: the fork is a
+  "↳ <title>" tab like the reply's fork, of the newest entry when it
+  opens (what the log shows), with a note saying why and that closing
+  the chat in the other app and opening it again continues the original.
+  Opening it again while that fork is unsent shows the same tab. The
+  10-minute warning stays only where Claude Code keeps no such files
+  (an older version).
 
 - **Subagents** (decided 2026-12-04; built 2026-12-04, notes below; how
   Claude Code reports them is in FINDINGS.md "Subagents"): what a subagent does is
@@ -411,6 +432,42 @@ a line in CLAUDE.md's "Ruled out or left for later".
   in a subagent's tab (selection button off; an aside forks a chat, not a
   subagent), and Mod+L references go to its chat's box. A subagent's
   edits still reach the editor and the review as before.
+
+- **Stopping background work** (decided and built 2026-12-04, with the
+  user choosing both parts). A background subagent ends Claude's turn at
+  once, so Stop, shown only while a turn was open, was gone while the
+  subagent worked: there was no way to stop it. (The old open end, "Stop
+  leaves a background subagent running", was wrong: with no `initialize`
+  from Nimium, Claude Code's interrupt stops every background task, even
+  with no turn open; FINDINGS.md "Stopping background work".) **Stop now
+  shows while anything runs in the background** (Claude Code's
+  `background_tasks_changed` list, kept by the server for a reload), with
+  the status line saying what ("1 subagent running in the background",
+  "… and 1 command") and its tooltip that it stops that too. It stays
+  "stop everything in this chat", quietly, with no turn after: the
+  interrupt stops the turn and background subagents, and the server
+  sends a `stop_task` for each command Claude itself left running in the
+  background, which the interrupt doesn't stop (found by the user's
+  check, 2026-12-04). Such a command sends task events too; they're not
+  a subagent's: its end shows "↳ Background command finished: <its
+  description>" (or "stopped", "failed"), where it used to say
+  "↳ Subagent finished". A "↳ … stopped" note no turn follows, and a
+  "Cancelled." approval card, are gone after a redraw (Claude Code writes
+  the stop to the transcript only when the next turn starts): left so on
+  purpose, the card's "Stopped" is enough (the user, 2026-12-04). The tab's
+  busy dot stays for turns only; the power button's question counts the
+  chat. **A running subagent's card has a Stop of its own** (Claude
+  Code's `stop_task`) that stops only that subagent, background or
+  foreground: the card ends "Stopped" with no error text; a foreground
+  one's turn goes on, and for a background one Claude Code starts a turn
+  by itself to report it (a short one, as when a subagent finishes). Not
+  chosen: Claude Code's `perTaskStopAffordance`, which would make Stop
+  spare background subagents: "Stop stops everything" is simpler, and it
+  would need an `initialize` for every chat. An approval a stopped
+  subagent (or turn) was waiting on is cancelled by Claude Code
+  (`control_cancel_request`): its card says "Cancelled." and takes no
+  answer. meta.json's `stoppedByUser` keeps a stopped subagent's card
+  Stopped after a reload, and its tab from waiting for an end.
 
 - **Side questions, "asides"** (decided 2026-12-03): a throwaway
   conversation about a chat, like the terminal's `/btw`, so a quick

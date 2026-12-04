@@ -76,6 +76,25 @@
 // the log; the turn Claude Code then starts by itself (its `init` comes
 // while no turn is open) counts in `pending`, as in claude.nim.
 //
+// Background work (decided 2026-12-04, docs/chat.md "Stopping background
+// work"). A background subagent (or a command Claude runs in the
+// background) goes on after its turn's `result`. The chat keeps Claude
+// Code's list of it (`background`, from `background_tasks_changed`, and
+// `claudeSessionState` after a reload). While the list isn't empty, Stop
+// shows even with no turn open, its tooltip and the status line say what
+// runs ("1 subagent running in the background"), and the power button
+// counts the chat; the tab's dot stays for turns. Stop is Claude Code's
+// interrupt, which ends the turn and everything in the background (the
+// server adds a `stop_task` for each command Claude left running). The
+// task events of such a command aren't a subagent's (`onAgentEvent` only
+// takes known `Agent` calls and `local_agent` starts): its end is a note,
+// "↳ Background command finished: …" (`commandNote`). A
+// running subagent's card has a stop button of its own (`stopAgent`,
+// `neel.claudeStopTask`) that stops only it; the card then ends
+// "Stopped", and Claude Code starts a turn by itself for a background
+// one. meta.json's `stoppedByUser` (the server's `stopped`) keeps a
+// replay or its tab from waiting for a `finished` that never comes.
+//
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
 // NotebookEdit tool succeeds, `nimium:nim-files-changed` {changed, deleted}
@@ -102,6 +121,13 @@
 // chats (N)") and deletes one after a `confirm`: its tab closes first, then
 // `neel.deleteChat` moves what Claude Code keeps of it to the Recycle Bin /
 // Trash and forgets Nimium's state for it (history.nim's `trashChat`).
+// A chat another Claude Code has open right now (`neel.chatOpenIn`, read
+// from Claude Code's live-session files: history.nim "Chats open
+// elsewhere") opens as a fork of its newest entry instead (decided
+// 2026-12-04, `openPastAsFork`), so two processes never write to one
+// transcript; the delete's confirm names that app. Where Claude Code keeps
+// no such files, a chat another app wrote in the last 10 minutes gets the
+// older warning instead.
 //
 // Forks (decided 2026-12-02, docs/chat.md). Each main-chain reply text
 // carries its transcript entry's uuid (`data-uuid`; a streamed one gets it
@@ -300,7 +326,7 @@
 // and Tidy" below), which matches the server's `haikuText` pushes by id.
 //
 // `window.nimiumChat.busyCount()` tells the power button (power.js) how many
-// chats are mid-turn. Each approval request fires `nimium:approval-waiting`
+// chats are mid-turn or have something running in the background. Each approval request fires `nimium:approval-waiting`
 // on `document`, so layout.js can mark the chat's handle when it's folded.
 //
 // Find in the chat (Mod+F) is chatfind.js: it uses `nimiumChat.active()`
@@ -350,7 +376,32 @@ const agentEnded = (state) => state === "done" || state === "failed" || state ==
 // string), not a subagent that failed.
 const AGENT_REJECTED = "User rejected tool use";
 const AGENT_REJECTED_TEXT = "The user doesn't want to proceed with this tool use";
+// ... and one stopped with its card's stop button (`stop_task`) while
+// running in the foreground: "[Request interrupted by user for tool use]".
+const AGENT_INTERRUPTED_TEXT = "[Request interrupted";
 const AGENT_VERBS = { done: "finished", failed: "failed", stopped: "stopped" };
+
+// What runs in the background (see "background work"), from a
+// `background_tasks_changed` event's `tasks` or `claudeSessionState`'s
+// `background`: [{taskId, kind, description, parentTaskId}].
+function backgroundTasks(list) {
+  if (!Array.isArray(list)) return [];
+  const str = (v) => (typeof v === "string" ? v : "");
+  return list.filter((t) => t && typeof t === "object")
+    .map((t) => ({ taskId: str(t.taskId ?? t.task_id), kind: str(t.kind ?? t.task_type),
+                   description: str(t.description), parentTaskId: str(t.parentTaskId ?? t.parent_task_id) }))
+    .filter((t) => t.taskId);
+}
+
+// "1 subagent", "2 subagents and 1 command", "1 task", ...
+function backgroundText(tasks) {
+  const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const agents = tasks.filter((t) => t.kind === "local_agent").length;
+  const commands = tasks.filter((t) => t.kind === "local_bash").length;
+  const others = tasks.length - agents - commands;
+  return [agents && count(agents, "subagent"), commands && count(commands, "command"),
+          others && count(others, "task")].filter(Boolean).join(" and ");
+}
 
 function agentSeconds(ms) {
   const s = Math.max(1, Math.round(ms / 1000));
@@ -1245,7 +1296,8 @@ class Chat {
     this.resumable = resumable;   // a transcript exists on disk: start with --resume
     this.running = false;         // the claude process is up
     this.pending = 0;             // turns sent and not yet answered by a `result`
-    this.openTextBlocks = 0;      // text blocks shown from the stream, not yet confirmed
+    this.background = [];         // what runs in the background (see "background work")
+    this.openTextBlocks = 0;     // text blocks shown from the stream, not yet confirmed
     this.streamed = [];           // their nodes (null while hidden), oldest first: tagged with the uuid
     this.streamingEl = null;
     // Thinking blocks (see "thinking"): the one streaming ({text, start}),
@@ -1257,6 +1309,7 @@ class Chat {
     this.tools = new Map();       // tool_use_id -> card element
     this.edits = new Map();       // tool_use_id -> absolute path an edit tool writes
     this.seen = new Set();        // uuids of user/assistant events already shown
+    this.asks = new Map();        // request_id -> approval card still waiting, as drawn
     this.authFailed = false;      // this turn failed to sign in: stop the process at its end
     this.quietExit = false;       // Nimium stopped the process itself: no "exited" note
     this.replaying = false;       // handling transcript events, not live ones
@@ -1409,6 +1462,8 @@ class Chat {
       }
       const insert = e.target.closest?.(".chat-insert");
       if (insert) { insertFromAside(this, insert.closest(".msg")); return; }
+      const stopAgent = e.target.closest?.(".agent-stop");
+      if (stopAgent) { this.stopAgent(stopAgent.closest(".agent-card")?.dataset.toolUseId ?? ""); return; }
       const agentCard = e.target.closest?.(".agent-card");
       // A click that ends a text selection in the card selects, not opens.
       if (agentCard && !String(window.getSelection()).trim()) { openAgent(this, agentCard.dataset.toolUseId); return; }
@@ -2015,12 +2070,21 @@ class Chat {
     if (ref) log.scrollTop += ref.getBoundingClientRect().top - before;
   }
 
+  // Busy (the tab's dot) only while a turn is open; Stop also while
+  // something runs in the background, which it stops too (see "background
+  // work").
   refresh() {
     const busy = this.pending > 0;
+    const background = this.running && this.background.length > 0;
     this.tab.classList.toggle("busy", busy);
     this.tab.classList.toggle("ended", !this.running && this.resumable && !busy);
-    this.stopBtn.hidden = !busy;
-    if (!busy && this.running) this.setStatus("ready");
+    this.stopBtn.hidden = !busy && !background;
+    this.stopBtn.title = background
+      ? `Stop ${busy ? "the turn and " : ""}what runs in the background (${backgroundText(this.background)})`
+      : "Stop the turn";
+    if (!busy && this.running) {
+      this.setStatus(background ? `${backgroundText(this.background)} running in the background` : "ready");
+    }
   }
 
   // --- the task list (see the header) -----------------------------------------
@@ -2105,11 +2169,16 @@ class Chat {
         try { state = await neel.claudeSessionState(this.id); } catch (_) { /* ended meanwhile */ }
         this.running = !!state?.running;
         this.pending = state?.openTurns ?? 0;
+        this.background = backgroundTasks(state?.background);
         this.refresh();
       }
       if (drawing) await this.withItems(() => {});   // the transcript places them
       if (drawing && (this.resumable || this.fork) && this.shown) await this.loadTranscript();
-      if (past && past.origin !== "Nimium" && Date.now() / 1000 - past.modified < 600) {
+      if (past?.openIn) {
+        this.note(`"${past.title}" is open in ${past.openIn} right now, so it opened here as a fork: ` +
+                  "two apps writing to one conversation would mix it up. To continue the original here, " +
+                  "close it there and open it again from the history list.", false, "late");
+      } else if (past?.openUnknown && maybeOpenElsewhere(past)) {
         this.note(`This chat was active in the ${past.origin} ${ago(past.modified)}. ` +
                   "If it is still open there, continuing here makes both write to the same conversation.", true, "late");
       }
@@ -2185,6 +2254,7 @@ class Chat {
     }
     this.seen.clear();
     this.tools.clear();
+    this.asks.clear();
     this.streamingEl = null;
     this.thinkingEl = null;
     this.entries = [];
@@ -2405,6 +2475,7 @@ class Chat {
   async answer(card, ev, allow) {
     if (card.classList.contains("answered")) return;
     this.markAnswered(card, allow);
+    this.asks.delete(ev.request_id);
     const req = ev.request;
     const item = {
       kind: "approval", request_id: ev.request_id, tool_use_id: req.tool_use_id ?? "",
@@ -2821,6 +2892,7 @@ class Chat {
         case "assistant": return this.onAssistant(ev);
         case "user": return this.onUser(ev);
         case "control_request": return this.onControlRequest(ev);
+        case "control_cancel_request": return this.onControlCancel(ev);
         case "result": return this.onResult(ev);
         case "control_response": return this.onControlResponse(ev);
         default: return;  // rate_limit_event, ...
@@ -2853,6 +2925,7 @@ class Chat {
           this.note(`Claude exited (code ${ev.code}). Send a message to resume.`, ev.code !== 0);
         }
         this.pending = 0;
+        this.background = [];
         this.failInfo("Claude Code exited");
         this.endStreaming();
         this.setStatus("stopped");
@@ -2895,6 +2968,12 @@ class Chat {
       if (ev.status === "requesting") this.setStatus("working…");
     }
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
+    else if (ev.subtype === "background_tasks_changed") {
+      if (!this.replaying) {
+        this.background = backgroundTasks(ev.tasks);
+        this.refresh();
+      }
+    }
     else if (/^task_(?:started|progress|updated|notification)$/.test(ev.subtype ?? "")) this.onAgentEvent(ev);
   }
 
@@ -2943,18 +3022,25 @@ class Chat {
   // subagents' tabs), its tab and its tab's header.
   drawAgent(info) {
     const text = agentStatusText(info);
+    const stoppable = info.state === "running" && !!info.agentId && this.rootChat().running;
     for (const card of info.cards) {
       card.classList.toggle("done", info.state === "done");
       card.classList.toggle("failed", info.state === "failed");
       card.classList.toggle("running", info.state === "running");
       card.statusEl.textContent = text;
+      card.stopEl.hidden = !stoppable;
+      card.stopEl.disabled = !!info.stopping;
     }
     agentViews.get(info.id)?.drawState(info);
   }
 
-  // The card of an `Agent` call: its description and status line; a click
-  // opens the subagent's tab. Its state, when a replay doesn't know it yet,
-  // comes from the server's meta.json (`agentStates`).
+  // The card of an `Agent` call: its description and status line, and
+  // while it runs a stop button (`stopAgent`); a click elsewhere opens the
+  // subagent's tab. Its state, when a replay doesn't know it yet, comes
+  // from the server's meta.json (`agentStates`): unfinished and not
+  // stopped is running only while its Claude Code still has it (in the
+  // background list, or a foreground one while a turn or background work
+  // that may have started it goes on).
   agentCard(block) {
     const info = this.agentInfo(block.id);
     const root = this.rootChat();
@@ -2962,7 +3048,11 @@ class Chat {
     if (saved) {
       info.agentId ||= typeof saved.agentId === "string" ? saved.agentId : "";
       if (saved.background) info.background = true;
-      if (!agentEnded(info.state)) info.state = saved.finished ? "done" : root.running ? "running" : "stopped";
+      if (!agentEnded(info.state)) {
+        const listed = !!info.agentId && root.background.some((t) => t.taskId === info.agentId);
+        const live = root.running && (listed || (!info.background && (root.pending > 0 || root.background.length > 0)));
+        info.state = saved.finished ? "done" : saved.stopped || !live ? "stopped" : "running";
+      }
     } else if (!info.state && !this.replaying) {
       info.state = "running";
     }
@@ -2973,6 +3063,10 @@ class Chat {
     card.title = "Open the subagent's conversation in a tab";
     card.append(el("span", "name", block.name), el("span", "detail", info.description || "Subagent"));
     card.statusEl = card.appendChild(el("div", "agent-status"));
+    card.stopEl = card.insertBefore(el("button", "agent-stop", "Stop"), card.firstChild);   // floats right
+    card.stopEl.type = "button";
+    card.stopEl.title = "Stop this subagent";
+    card.stopEl.hidden = true;
     card.owner = this;
     info.cards.add(card);
     this.drawAgent(info);
@@ -2995,18 +3089,53 @@ class Chat {
       }
     }
     if (block.is_error) {
-      info.state = r === AGENT_REJECTED || textOf(block.content).startsWith(AGENT_REJECTED_TEXT)
-        ? "stopped" : "failed";
+      const text = textOf(block.content);
+      info.state = info.state === "stopped" || r === AGENT_REJECTED || text.startsWith(AGENT_REJECTED_TEXT) ||
+                   text.startsWith(AGENT_INTERRUPTED_TEXT) ? "stopped" : "failed";
     } else if (!info.background && !agentEnded(info.state)) info.state = "done";
+    this.drawAgent(info);
+  }
+
+  // The end of a command Claude ran in the background ("done", "failed",
+  // "stopped"), before the turn Claude Code starts for it.
+  commandNote(state, description) {
+    this.note(`↳ Background command ${AGENT_VERBS[state]}: ${description || "a command"}`,
+              state === "failed", "none");
+  }
+
+  // A card's stop button: stops that one subagent (`stop_task`, see
+  // "background work"). Its end comes as for any subagent: a
+  // `task_notification` with status `stopped`, and for a foreground one
+  // its `Agent` call's error result.
+  async stopAgent(toolUseId) {
+    const root = this.rootChat();
+    const info = root.agents.get(toolUseId);
+    if (!info?.agentId || info.stopping || info.state !== "running" || !root.running) return;
+    info.stopping = true;
+    this.drawAgent(info);
+    try {
+      await root.request((id) => neel.claudeStopTask(root.id, id, info.agentId));
+    } catch (e) {
+      this.note(`Could not stop the subagent: ${e.message}`, true);
+    }
+    info.stopping = false;
     this.drawAgent(info);
   }
 
   // `task_*` events: a subagent started, its progress, its end. Nested
   // subagents' come here too (their tabs' cards show them).
+  // A command Claude runs in the background sends them too (`task_type`
+  // "local_bash"): not a subagent; its end gets a note of its own.
   onAgentEvent(ev) {
-    const info = typeof ev.tool_use_id === "string" && ev.tool_use_id ? this.agentInfo(ev.tool_use_id)
-               : this.agentByAgentId(ev.task_id);
-    if (!info) return;
+    const id = typeof ev.tool_use_id === "string" ? ev.tool_use_id : "";
+    let info = id ? this.rootChat().agents.get(id) : this.agentByAgentId(ev.task_id);
+    if (!info && id && ev.subtype === "task_started" && ev.task_type === "local_agent") info = this.agentInfo(id);
+    if (!info) {
+      const cmd = ev.subtype === "task_notification" &&
+        this.background.find((t) => t.taskId === ev.task_id && t.kind === "local_bash" && !t.parentTaskId);
+      if (cmd) this.commandNote(agentEnd(ev.status) || "done", cmd.description);
+      return;
+    }
     if (typeof ev.task_id === "string") info.agentId ||= ev.task_id;
     const counts = (u) => {
       if (Number.isFinite(u?.tool_uses)) info.tools = u.tool_uses;
@@ -3259,6 +3388,13 @@ class Chat {
         // subagent ended (only in transcripts; see "subagents").
         this.finishTasks();   // the turn before it ended
         if (!this.target) this.cache.newTurn = true;
+        const summary = String(block.summary ?? "");
+        if (!this.rootChat().agents.has(block.tool_use_id) && !summary.startsWith("Agent ")) {
+          // A command Claude ran in the background ("Background command
+          // "<description>" completed (exit code 0)").
+          this.commandNote(agentEnd(block.status) || "done", /"(.*)"/.exec(summary)?.[1] || "");
+          continue;
+        }
         const info = this.agentInfo(block.tool_use_id ?? "");
         info.background = true;
         info.state = agentEnd(block.status) || "done";
@@ -3310,7 +3446,21 @@ class Chat {
     actions.append(allow, deny);
     card.append(actions);
     this.append(card);
+    this.asks.set(ev.request_id, card);
     if (chats.get(activeId) === this) allow.focus();
+  }
+
+  // Claude Code gave up an approval request (the subagent that asked, or
+  // the turn, was stopped; see "background work"): its card says so and
+  // takes no answer. Not kept: a redraw no longer gets the request.
+  onControlCancel(ev) {
+    const card = this.asks.get(ev.request_id);
+    this.seen.add(ev.request_id);
+    if (!card || card.classList.contains("answered")) return;
+    this.asks.delete(ev.request_id);
+    card.classList.add("answered");
+    $(".question", card).append(el("strong", "", "  Cancelled."));
+    this.refresh();   // the status line no longer waits for it
   }
 
   // An approval card without its buttons: the question and what's asked.
@@ -3350,7 +3500,10 @@ class Chat {
     const size = contextWindows.get(this.meter.model);
     if (size) this.learnedContext(size, this.meter.compactAt);
     this.drawCache();
-    if (ev.is_error && ev.terminal_reason !== "aborted_streaming" && ev.terminal_reason !== "api_error") {
+    // Stop mid-reply ends a turn `aborted_streaming`, Stop while a tool
+    // runs `aborted_tools`: stopped, not failed ("Stopped." says so).
+    const stopped = ev.terminal_reason === "aborted_streaming" || ev.terminal_reason === "aborted_tools";
+    if (ev.is_error && !stopped && ev.terminal_reason !== "api_error") {
       this.note(`Turn failed: ${ev.result || ev.terminal_reason || ev.subtype}`, true);
     }
     if (this.authFailed) {
@@ -3445,12 +3598,13 @@ class SubagentView extends Chat {
       this.drawDiagrams();
     }
     this.first = false;
-    if (data.finished) {
+    if (data.finished || data.stopped) {
       // meta.json says so about 0.1 s before the last record is written:
-      // done once a read after that brings nothing new.
+      // done once a read after that brings nothing new. A stopped one
+      // never finishes (see "background work").
       if (this.sawFinished && !data.events.length) this.finished = true;
       this.sawFinished = true;
-      if (!agentEnded(info.state)) info.state = "done";
+      if (!agentEnded(info.state)) info.state = data.finished ? "done" : "stopped";
     } else if (!root.running) {
       this.finished = true;   // its Claude Code is gone: it never will
       if (!agentEnded(info.state)) info.state = "stopped";
@@ -3717,7 +3871,10 @@ const pastChats = {
       question += `\n\nIt is open in a tab here${chats.get(c.id).running ? ", with Claude running" : ""}: ` +
         "the tab closes first.";
     }
-    if (c.origin !== "Nimium" && Date.now() / 1000 - c.modified < 600) {
+    const open = await chatOpenIn(c.id);
+    if (open.place) {
+      question += `\n\nIt is open in ${open.place} right now: Claude Code there may write to it again after the delete.`;
+    } else if (!open.known && maybeOpenElsewhere(c)) {
       question += `\n\nThis chat was active in the ${c.origin} ${ago(c.modified)}. ` +
         "If it is still open there, Claude Code may write to it again after the delete.";
     }
@@ -3762,17 +3919,64 @@ const pastChats = {
   },
 };
 
-function openPastChat(past) {
+const openingPast = new Set();   // ids being opened from the history list
+
+// Where another Claude Code has chat `id` open right now (`place`, "" for
+// nowhere), and whether that could be told (`known`: Claude Code keeps the
+// files it's read from; history.nim "Chats open elsewhere").
+async function chatOpenIn(id) {
+  try {
+    const r = await neel.chatOpenIn(id);
+    return { place: typeof r?.place === "string" ? r.place : "", known: r?.known === true };
+  } catch (_) {
+    return { place: "", known: false };   // the server is gone
+  }
+}
+
+// Recently written by another app, which may still have it open: the
+// guess when that can't be told (`chatOpenIn`'s `known`).
+const maybeOpenElsewhere = (c) => c.origin !== "Nimium" && Date.now() / 1000 - c.modified < 600;
+
+async function openPastChat(past) {
   pastChats.close();
   if (chats.has(past.id)) { activate(past.id); return; }
-  // Keep the model it last answered with when the picker has it, else its family.
-  const model = choices?.models.find((m) => m.value === past.model)?.value
-    ?? ["opus", "sonnet", "haiku", "fable"].find((a) => past.model?.includes(a)) ?? "";
-  const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
+  if (openingPast.has(past.id)) return;   // a second click while the first is asking
+  openingPast.add(past.id);
+  try {
+    // Keep the model it last answered with when the picker has it, else its family.
+    const model = choices?.models.find((m) => m.value === past.model)?.value
+      ?? ["opus", "sonnet", "haiku", "fable"].find((a) => past.model?.includes(a)) ?? "";
+    const open = await chatOpenIn(past.id);
+    if (chats.has(past.id)) { activate(past.id); return; }
+    if (open.place) { await openPastAsFork(past, model, open.place); return; }
+    const chat = new Chat({ id: past.id, title: past.title, model, resumable: true });
+    chats.set(chat.id, chat);
+    saveChats();
+    activate(chat.id);
+    chat.restore(false, { ...past, openUnknown: !open.known });
+  } finally {
+    openingPast.delete(past.id);
+  }
+}
+
+// A chat another Claude Code has open right now (`openIn`, from
+// `neel.chatOpenIn`) opens as a fork of it (decided 2026-12-04, chat.md
+// "Chats open in another app"), so the two processes never write to one
+// transcript: up to its newest entry now, what the log shows. A fork of
+// that same entry not sent yet is shown again instead of a second one.
+async function openPastAsFork(past, model, openIn) {
+  let at = "";
+  try { at = (await neel.chatTranscript(past.id, "", 1)).events.at(-1)?.uuid ?? ""; }
+  catch (_) { /* no transcript: the fork copies all of it */ }
+  const same = [...chats.values()].find((c) =>
+    !c.aside && !c.agent && !c.resumable && c.fork?.from === past.id && c.fork.at === at);
+  if (same) { activate(same.id); return; }
+  const title = await freeTitle(`↳ ${past.title.replace(/^↳ /, "")}`);
+  const chat = new Chat({ title, model, fork: { from: past.id, at } });
   chats.set(chat.id, chat);
   saveChats();
   activate(chat.id);
-  chat.restore(false, past);
+  chat.restore(false, { ...past, openIn });
 }
 
 // --- Claude Code not installed / not signed in -----------------------------------
@@ -4333,7 +4537,8 @@ $("#chat").addEventListener("drop", (e) => {
 });
 
 // For the power button (power.js): chats with a turn still open, which
-// shutting down would interrupt (an approval waiting counts too).
+// shutting down would interrupt (an approval waiting counts too), or with
+// something running in the background, which it would stop.
 // For the chat's find bar (chatfind.js): the active chat's tab, pane and log.
 // A click outside a chat's open popover (or in another chat) closes it.
 document.addEventListener("pointerdown", (e) => {
@@ -4351,7 +4556,8 @@ document.addEventListener("visibilitychange", redrawCacheClock);
 window.addEventListener("focus", redrawCacheClock);
 
 window.nimiumChat = {
-  busyCount: () => [...chats.values(), ...asides.values()].filter((c) => c.pending > 0).length,
+  busyCount: () => [...chats.values(), ...asides.values()]
+    .filter((c) => c.pending > 0 || (c.running && c.background.length > 0)).length,
   active() {
     const c = chats.get(activeId);
     return c ? { id: c.id, tab: c.tab, pane: c.pane, log: c.log } : null;

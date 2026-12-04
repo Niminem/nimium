@@ -1,8 +1,10 @@
 ## nimium/claude without a real Claude Code: `claudeStatus` (installed,
 ## signed in) against a fake claude (tests/fakeclaude.nim, compiled here, so
 ## it runs on every OS), the chats' environment rule (`childEnv`),
-## `startSession` refusing a missing executable, and the read-only hook's
-## answers (`readOnlyDecision`). No network, no tokens.
+## `startSession` refusing a missing executable, the read-only hook's
+## answers (`readOnlyDecision`), and reading and stopping background work
+## (`backgroundTasks`, `leftByInterrupt`, `stopTaskLine`). No network, no
+## tokens.
 ##
 ##   nim r tests/tclaudestatus.nim
 
@@ -142,5 +144,40 @@ suite "read-only sessions (side questions)":
   test "a malformed request is denied":
     check readOnlyDecision(newJObject()){"hookSpecificOutput", "permissionDecision"}.getStr == "deny"
     check readOnlyDecision(%*{"input": "x"}){"hookSpecificOutput", "permissionDecision"}.getStr == "deny"
+
+suite "background work":
+  test "background_tasks_changed: the tasks, entries without an id skipped":
+    let ev = %*{"type": "system", "subtype": "background_tasks_changed", "tasks": [
+      {"task_id": "a1", "run_id": "r", "task_type": "local_agent",
+       "subagent_type": "general-purpose", "description": "Read files"},
+      {"task_id": "b2", "task_type": "local_bash", "description": "Sleep",
+       "parent_task_id": "a1"},
+      {"task_type": "local_bash"}, "x"]}
+    let tasks = backgroundTasks(ev)
+    check tasks.len == 2
+    check tasks[0] == BackgroundTask(taskId: "a1", kind: "local_agent", description: "Read files")
+    check tasks[1].parentTaskId == "a1" and tasks[1].kind == "local_bash"
+    check backgroundTasks(%*{"type": "system", "subtype": "background_tasks_changed",
+                             "tasks": []}).len == 0
+    check backgroundTasks(newJObject()).len == 0
+
+  test "what the interrupt leaves: Claude's own commands, and orphans":
+    let tasks = @[
+      BackgroundTask(taskId: "a1", kind: "local_agent"),
+      BackgroundTask(taskId: "b1", kind: "local_bash", parentTaskId: "a1"),  # goes with a1
+      BackgroundTask(taskId: "b2", kind: "local_bash"),                      # Claude's own
+      BackgroundTask(taskId: "b3", kind: "local_bash", parentTaskId: "gone"), # its subagent ended
+      BackgroundTask(taskId: "w1", kind: "local_workflow")]
+    check leftByInterrupt(tasks) == @["b2", "b3", "w1"]
+    check leftByInterrupt([]).len == 0
+
+  test "stop_task's control request":
+    let n = parseJson(stopTaskLine("nimium-info-3", "a1"))
+    check n == %*{"type": "control_request", "request_id": "nimium-info-3",
+                  "request": {"subtype": "stop_task", "task_id": "a1"}}
+
+  test "stopTask refuses an empty task id and an unknown session":
+    expect ValueError: stopTask("nope", "r", "")
+    expect ClaudeSessionError: stopTask("nope", "r", "a1")
 
 removeDir(work)
