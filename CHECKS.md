@@ -546,6 +546,46 @@ Then in Chrome by hand:
   3 MB (a copy padded with long turns will do): Load earlier brings the
   cards back Done (Stopped, ...) with their counts and the background
   notes, and each opens its tab, nested ones too.
+- Stopping background work (docs/chat.md "Stopping background work"), a
+  Haiku chat in Auto: "Use your Agent tool twice, both with
+  run_in_background true and model haiku. Subagent one is described as
+  "Count A", subagent two as "Count B". Tell each to run the Bash command
+  `for i in $(seq 1 90); do echo $i; sleep 1; done` in the foreground (not
+  in the background) and then reply with its last line. After launching
+  both, reply with the word ok and do nothing else." After "ok": no busy
+  dot, the status line "2 subagents running in the background", Stop shown
+  (tooltip "Stop what runs in the background (2 subagents)"), each card
+  with a Stop of its own. The power button's question counts the chat
+  (cancel it). Count A's Stop: the card ends "Stopped · …" with no error
+  text, "↳ Subagent stopped: Count A", a short turn Claude Code starts by
+  itself, then "1 subagent running in the background". Reload: A still
+  Stopped, B running with its Stop, the status line and Stop as before.
+  Stop: B ends Stopped, "↳ Subagent stopped: Count B", "ready", Stop gone,
+  no turn after. **Foreground**: the same chat, "Use your Agent tool
+  once, with run_in_background false and model haiku, described as "Count
+  C". Tell it to run the Bash command `for i in $(seq 1 90); do echo $i;
+  sleep 1; done` in the foreground and reply with its last line. When it
+  returns, reply with one short sentence about how it ended.": the card's
+  Stop ends it "Stopped" with no error text, and the turn goes on to
+  Claude's sentence; its tab stops reading (no dot) and says Stopped; a
+  reload keeps it Stopped. **An approval waiting**: a new Haiku chat in
+  Ask, a background subagent told to Write d.txt; at its approval card
+  press the subagent card's Stop: the approval card says "Cancelled." and
+  loses its buttons, no d.txt. **After a restart** with an unfinished
+  subagent: its card says Stopped, with no Stop button. **A command in
+  the background**: "Run the Bash command `for i in $(seq 1 60); do echo
+  $i; sleep 1; done` with run_in_background true, then reply with ok and
+  do nothing else.": "1 command running in the background" and Stop;
+  Stop: "↳ Background command stopped: …", "ready", Stop gone (left alone
+  instead, it ends "↳ Background command finished: …", never "Subagent").
+  **Nested**: "Use your Agent tool once, with run_in_background true and
+  model haiku, described as "Outer". Tell it to use its own Agent tool
+  once (run_in_background false, model haiku, described as "Inner") to
+  run the Bash command `for i in $(seq 1 90); do echo $i; sleep 1; done`
+  in the foreground and reply with its last line, then to reply with that
+  line. After launching it, reply with ok and do nothing else.": in
+  Outer's tab the Inner card's Stop ends it "Stopped", Outer goes on to
+  Done and "↳ Subagent finished: Outer".
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -663,6 +703,13 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: stopping background work, by hand with Haiku chats (in
+  Chrome; the last two in the desktop app's browser pane): the card's Stop and the chat's Stop for background subagents,
+  a reload in between, a foreground subagent's Stop, a cancelled
+  approval, Stop during a busy turn with a background subagent running,
+  the power button's count, a command in the background, a nested
+  subagent's Stop; `nimble testclaude`'s two stopping checks.
 
 - 2026-12-04: files git ignores (in the quick open check), by hand in
   Chrome: quick open, find in files and `@` in the chat leave them out,

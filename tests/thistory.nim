@@ -653,7 +653,18 @@ suite "history":
     let states = subagentStates(transcript)
     check states["toolu_O"]["finished"].getBool and not states["toolu_I"]["finished"].getBool
     check states["toolu_I"]["agentId"].getStr == "inner2"
+    check not states["toolu_O"]["stopped"].getBool
     check subagentStates(dir / idB & ".jsonl").len == 0   # no folder
+
+  test "subagent: one stopped by the user never finishes":
+    let dir = projects / encodeCwd(ws)
+    let transcript = dir / idA & ".jsonl"
+    writeTranscript(dir, idA, [user("u1", "", "go")])
+    writeSubagent(dir, idA, "st0p", %*{"description": "Sleep", "toolUseId": "toolu_S",
+      "requestShape": "background", "stoppedByUser": true}, [user("s1", "", "Sleep.")])
+    check subagentStates(transcript)["toolu_S"]["stopped"].getBool
+    let r = loadSubagent(transcript, "toolu_S")
+    check r["stopped"].getBool and not r["finished"].getBool
 
   test "transcript: an Agent result and a background subagent's notification":
     let dir = projects / encodeCwd(ws)

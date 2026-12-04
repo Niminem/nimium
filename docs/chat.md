@@ -412,6 +412,42 @@ a line in CLAUDE.md's "Ruled out or left for later".
   subagent), and Mod+L references go to its chat's box. A subagent's
   edits still reach the editor and the review as before.
 
+- **Stopping background work** (decided and built 2026-12-04, with the
+  user choosing both parts). A background subagent ends Claude's turn at
+  once, so Stop, shown only while a turn was open, was gone while the
+  subagent worked: there was no way to stop it. (The old open end, "Stop
+  leaves a background subagent running", was wrong: with no `initialize`
+  from Nimium, Claude Code's interrupt stops every background task, even
+  with no turn open; FINDINGS.md "Stopping background work".) **Stop now
+  shows while anything runs in the background** (Claude Code's
+  `background_tasks_changed` list, kept by the server for a reload), with
+  the status line saying what ("1 subagent running in the background",
+  "… and 1 command") and its tooltip that it stops that too. It stays
+  "stop everything in this chat", quietly, with no turn after: the
+  interrupt stops the turn and background subagents, and the server
+  sends a `stop_task` for each command Claude itself left running in the
+  background, which the interrupt doesn't stop (found by the user's
+  check, 2026-12-04). Such a command sends task events too; they're not
+  a subagent's: its end shows "↳ Background command finished: <its
+  description>" (or "stopped", "failed"), where it used to say
+  "↳ Subagent finished". A "↳ … stopped" note no turn follows, and a
+  "Cancelled." approval card, are gone after a redraw (Claude Code writes
+  the stop to the transcript only when the next turn starts): left so on
+  purpose, the card's "Stopped" is enough (the user, 2026-12-04). The tab's
+  busy dot stays for turns only; the power button's question counts the
+  chat. **A running subagent's card has a Stop of its own** (Claude
+  Code's `stop_task`) that stops only that subagent, background or
+  foreground: the card ends "Stopped" with no error text; a foreground
+  one's turn goes on, and for a background one Claude Code starts a turn
+  by itself to report it (a short one, as when a subagent finishes). Not
+  chosen: Claude Code's `perTaskStopAffordance`, which would make Stop
+  spare background subagents: "Stop stops everything" is simpler, and it
+  would need an `initialize` for every chat. An approval a stopped
+  subagent (or turn) was waiting on is cancelled by Claude Code
+  (`control_cancel_request`): its card says "Cancelled." and takes no
+  answer. meta.json's `stoppedByUser` keeps a stopped subagent's card
+  Stopped after a reload, and its tab from waiting for an end.
+
 - **Side questions, "asides"** (decided 2026-12-03): a throwaway
   conversation about a chat, like the terminal's `/btw`, so a quick
   question neither grows the chat's context nor needs a fork. **Three ways

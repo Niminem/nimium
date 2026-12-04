@@ -82,7 +82,8 @@ and keep it up to date when you do.
   `nimiumEditor.selectedText()`; app.js's Edit cards pass `toLine` (a
   range of lines) or `find` (the first match of a text) to `reveal` and
   `openExternal`. The power button
-  (`power.js`) uses `nimiumChat.busyCount()`, `nimiumEditor.unsavedPaths()`
+  (`power.js`) uses `nimiumChat.busyCount()` (chats mid-turn or with
+  something running in the background), `nimiumEditor.unsavedPaths()`
   and `nimium:stopped`.
 - Reviewing Claude's edits (decided 2026-12-03; docs/editor.md).
   `review.js` owns the list of files under review and is imported by

@@ -663,7 +663,13 @@ proc claudeSend(sessionId, text: string) {.expose.} =
   sendUserMessage(sessionId, text)
 
 proc claudeInterrupt(sessionId: string) {.expose.} =
+  ## Stop: ends the turn and everything running in the background.
   interrupt(sessionId)
+
+proc claudeStopTask(sessionId, requestId, taskId: string) {.expose.} =
+  ## Stops one subagent (its agent id) of a running chat; the answer comes
+  ## back as a `control_response` event with `requestId`.
+  stopTask(sessionId, requestId, taskId)
 
 proc claudeRespond(sessionId, requestId: string; allow: bool; message = "") {.expose.} =
   respondPermission(sessionId, requestId, allow, message)
@@ -686,8 +692,8 @@ proc claudeAvailability(): ClaudeStatus {.expose.} =
   claudeStatus()
 
 proc claudeSessionState(sessionId: string): SessionState {.expose.} =
-  ## For a reloaded page: `running`, `openTurns` and the `pending` approval
-  ## request lines of a session.
+  ## For a reloaded page: `running`, `openTurns`, the `pending` approval
+  ## request lines and the `background` tasks of a session.
   sessionState(sessionId)
 
 proc discardAside(sessionId: string) {.expose.} =

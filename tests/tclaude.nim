@@ -311,6 +311,92 @@ try:
                                             it{"tool_use_id"}.getStr == callId))
   stopSession(sub)
 
+  echo "stopping background work (stop_task for one subagent, Stop for the rest)"
+  let stp = newSessionId()
+  startSession(stp, opts, collect, 42)
+  sendUserMessage(stp, "Use your Agent tool twice, both with run_in_background true and " &
+    "model haiku. Tell the first subagent to use the Write tool to create stop-1.txt containing " &
+    "the word delta, and the second to create stop-2.txt the same way. After launching both, " &
+    "reply with the word ok and do nothing else.")
+  # Both subagents wait at their Write's approval, which is never answered:
+  # running in the background for as long as the test needs.
+  discard waitFor(stp, "the launching turn's result", isType("result"))
+  var asks: seq[JsonNode]
+  let askDeadline = epochTime() + 120
+  while asks.len < 2 and epochTime() < askDeadline:
+    asks = snapshot(stp).filterIt(isPermissionRequest(it) and it{"request", "agent_id"}.getStr.len > 0)
+    sleep 20
+  check "both subagents ask", asks.len == 2, $asks.len
+  let firstAgent = asks[0]{"request", "agent_id"}.getStr
+  let secondAgent = asks[1]{"request", "agent_id"}.getStr
+  let bg = sessionState(stp).background
+  check "sessionState lists both", bg.anyIt(it.taskId == firstAgent and it.kind == "local_agent") and
+    bg.anyIt(it.taskId == secondAgent), $bg
+  let beforeStop = snapshot(stp).len
+  stopTask(stp, "tclaude-stop-1", firstAgent)
+  let isStopAnswer = proc(e: JsonNode): bool =
+    e{"type"}.getStr == "control_response" and e{"response", "request_id"}.getStr == "tclaude-stop-1"
+  let (stopAnswer, _) = waitFor(stp, "stop_task's answer", isStopAnswer, beforeStop)
+  check "stop_task answered with success", stopAnswer{"response", "subtype"}.getStr == "success", $stopAnswer
+  let isStoppedNote = proc(agent: string): proc(e: JsonNode): bool =
+    result = proc(e: JsonNode): bool =
+      isType("system", "task_notification")(e) and e{"task_id"}.getStr == agent and
+        e{"status"}.getStr == "stopped"
+  discard waitFor(stp, "the first subagent's end", isStoppedNote(firstAgent), beforeStop)
+  # Claude Code starts a turn to report it; let it end.
+  let (_, reportInit) = waitFor(stp, "the report turn", isType("system", "init"), beforeStop)
+  discard waitFor(stp, "the report turn's result", isType("result"), reportInit)
+  let left = sessionState(stp).background
+  check "only the second is left", left.allIt(it.taskId != firstAgent) and
+    left.anyIt(it.taskId == secondAgent), $left
+  let beforeInt = snapshot(stp).len
+  interrupt(stp)
+  discard waitFor(stp, "the second subagent's end", isStoppedNote(secondAgent), beforeInt)
+  var emptied = false
+  let emptyDeadline = epochTime() + 30
+  while not emptied and epochTime() < emptyDeadline:
+    emptied = sessionState(stp).background.len == 0
+    sleep 20
+  check "Stop with no turn open stops it, and the list empties", emptied
+  sleep 3000
+  check "no turn follows Stop", not snapshot(stp)[beforeInt .. ^1].anyIt(isType("system", "init")(it))
+  let cancels = snapshot(stp).filterIt(it{"type"}.getStr == "control_cancel_request")
+    .mapIt(it{"request_id"}.getStr)
+  check "both approvals cancelled", asks.allIt(it["request_id"].getStr in cancels), $cancels
+  check "and no longer waiting", sessionState(stp).pending.len == 0, $sessionState(stp).pending.len
+  check "nothing was written", not fileExists(work / "stop-1.txt") and not fileExists(work / "stop-2.txt")
+  let stopStates = subagentStates(findTranscript(defaultProjectsDir(), work, stp))
+  check "meta.json says stopped", toSeq(stopStates.pairs).len == 2 and
+    toSeq(stopStates.pairs).allIt(it[1]{"stopped"}.getBool and not it[1]{"finished"}.getBool),
+    $stopStates
+  stopSession(stp)
+
+  echo "Stop and a command Claude runs in the background (the interrupt leaves it)"
+  let bsh = newSessionId()
+  startSession(bsh, opts, collect, 42)
+  sendUserMessage(bsh, "Run the Bash command `for i in $(seq 1 60); do echo $i; sleep 1; done` " &
+    "with run_in_background true, then reply with ok and do nothing else.")
+  var cmdTask = ""
+  let cmdDeadline = epochTime() + 120
+  var answered: seq[string]
+  while cmdTask.len == 0 and epochTime() < cmdDeadline:
+    for e in snapshot(bsh):
+      if isPermissionRequest(e) and e["request_id"].getStr notin answered:
+        answered.add e["request_id"].getStr
+        respondPermission(bsh, e["request_id"].getStr, allow = true)
+    for t in sessionState(bsh).background:
+      if t.kind == "local_bash": cmdTask = t.taskId
+    sleep 20
+  check "the command runs in the background", cmdTask.len > 0
+  discard waitFor(bsh, "the turn's result", isType("result"))
+  let beforeBashStop = snapshot(bsh).len
+  interrupt(bsh)
+  discard waitFor(bsh, "the command's end", isStoppedNote(cmdTask), beforeBashStop, timeoutS = 20)
+  check "Stop stops it", sessionState(bsh).background.len == 0
+  sleep 3000
+  check "no turn follows", not snapshot(bsh)[beforeBashStop .. ^1].anyIt(isType("system", "init")(it))
+  stopSession(bsh)
+
   echo "Haiku helper (nimium/haiku)"
   let haikuFiles = toSeq(walkDirRec(haikuWorkDir())).len
   let (spoken, speakErr, speakSecs) = haikuCall(hkSpeak, SpeakPrompt, speakMessage(

@@ -47,8 +47,10 @@
 ## of a session, nested ones too, writes
 ## `<session>/subagents/agent-<agentId>.jsonl` (every record `isSidechain`)
 ## and `agent-<agentId>.meta.json` (`toolUseId`: the `Agent` call that
-## started it; `finished: true` once done, missing before; `parentAgentId`
-## for a nested one), as it runs (FINDINGS.md "Subagents"). The page opens
+## started it; `finished: true` once done, missing before; `stoppedByUser:
+## true` instead when Stop or the card's stop button ended it;
+## `parentAgentId` for a nested one), as it runs (FINDINGS.md "Subagents").
+## The page opens
 ## a subagent by its `Agent` call's id: `loadSubagent` finds the meta file
 ## with that `toolUseId` and reads the transcript with `loadTranscript`
 ## (`sidechain`, so the same branch walk and `pageEvent`), from a byte
@@ -861,6 +863,7 @@ type SubagentMeta* = object
   parentAgentId*: string   ## the subagent that started it; "" for the chat's own
   background*: bool        ## `requestShape: "background"`
   finished*: bool          ## `finished: true` (missing while it runs)
+  stopped*: bool           ## `stoppedByUser: true`: stopped, it never finishes
 
 proc subagentDir*(transcript: string): string =
   ## `<project>/<session>/subagents` for `<project>/<session>.jsonl`.
@@ -881,6 +884,7 @@ proc readMeta(path, agentId: string): SubagentMeta =
   result.parentAgentId = n{"parentAgentId"}.getStr
   result.background = n{"requestShape"}.getStr == "background"
   result.finished = n{"finished"}.getBool
+  result.stopped = n{"stoppedByUser"}.getBool
 
 proc subagentMetas*(transcript: string): seq[SubagentMeta] =
   ## Every subagent of the session whose transcript is `transcript`, nested
@@ -923,16 +927,16 @@ proc completeEnd(path: string): int64 =
 
 proc subagentStates*(transcript: string): JsonNode =
   ## For the page's replay (see "Subagents"): `{toolUseId: {agentId,
-  ## background, finished}}` for the session's own subagents.
+  ## background, finished, stopped}}` for the session's own subagents.
   result = newJObject()
   for m in subagentMetas(transcript):
     result[m.toolUseId] = %*{"agentId": m.agentId, "background": m.background,
-                             "finished": m.finished}
+                             "finished": m.finished, "stopped": m.stopped}
 
 proc loadSubagent*(transcript, toolUseId: string; after = 0'i64): JsonNode =
   ## The subagent started by the `Agent` call `toolUseId`, for its tab:
   ## `{"found", "agentId", "description", "background", "finished",
-  ## "events", "at", "next", "agents"}`. `events` are its transcript's
+  ## "stopped", "events", "at", "next", "agents"}`. `events` are its transcript's
   ## records that start at or after `after` (0: all) as page events, read
   ## with `loadTranscript` (`sidechain`); `next` is where the next read
   ## starts (the end of the last complete line); `agents` is
@@ -942,7 +946,7 @@ proc loadSubagent*(transcript, toolUseId: string; after = 0'i64): JsonNode =
   ## after it.
   let m = findSubagent(transcript, toolUseId)
   result = %*{"found": m.agentId.len > 0, "agentId": m.agentId, "description": m.description,
-              "background": m.background, "finished": m.finished,
+              "background": m.background, "finished": m.finished, "stopped": m.stopped,
               "events": [], "at": [], "next": after}
   if m.agentId.len == 0: return
   result["agents"] = subagentStates(transcript)
