@@ -656,13 +656,17 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
-- The task list: a fork point above the last 3 MB of the fork's
-  transcript (covered by `tests/thistory.nim` only), and Keep as fork of
-  an aside made mid-list (checked in the Claude desktop browser pane
-  only, 2026-12-04).
+Nothing.
 
 ### Last verified
 
+- 2026-12-04: the task list's last two checks, by hand in Chrome with
+  Sonnet chats: a fork made mid-list whose fork point and own finished
+  list lie above the last 3 MB of its transcript (padded with plain
+  turns): no panel, Load earlier shows no line for the parent's
+  unfinished list and the fork's own done line, also after a reload and
+  a restart; and Keep as fork of an aside of a chat whose list was left
+  at 2 / 4: no panel in the kept fork, also after a reload.
 - 2026-12-04: subagents, all of their checks, by hand in Chrome with
   Haiku chats; Load earlier on a padded copy of that chat (3.9 MB) in the
   Claude desktop browser pane. A stopped subagent showed "Failed"; fixed
