@@ -817,9 +817,23 @@ proc chatTranscript(sessionId, before: string; maxBytes: int; through = "";
   ## chat was forked, for its task list (history.nim "Task lists").
   ## The files the events name outside the workspace become readable, as
   ## for live events.
+  ## `agents`: the session's subagents' final states, by `Agent` call id
+  ## (history.nim "Subagents").
   let path = findTranscript(defaultProjectsDir(), root(), sessionId)
   if path.len == 0: return %*{"events": [], "at": [], "rest": 0, "total": 0, "missing": true}
   result = loadTranscript(path, before, maxBytes, through, cut)
+  result["agents"] = subagentStates(path)
+  for ev in result{"events"}.getElems: notePaths(ev)
+
+proc subagentTranscript(sessionId, toolUseId: string; after = 0): JsonNode {.expose.} =
+  ## A subagent of chat `sessionId` (nested ones too), found by the id of
+  ## the `Agent` call that started it, for its read-only tab (decided
+  ## 2026-12-04, docs/chat.md "Subagents"): its transcript's events from
+  ## byte `after` on, whether it has finished, and `next`, where the next
+  ## read starts (`loadSubagent`). `found: false` when it has no files (yet).
+  let path = findTranscript(defaultProjectsDir(), root(), sessionId)
+  if path.len == 0: return %*{"found": false, "events": [], "at": [], "next": after}
+  result = loadSubagent(path, toolUseId, after.int64)
   for ev in result{"events"}.getElems: notePaths(ev)
 
 proc chatFile(path: string): NamedFile {.expose.} =

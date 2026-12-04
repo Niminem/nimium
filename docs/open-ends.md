@@ -28,6 +28,14 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   new list instead of joining it. The panel's fold isn't kept across a
   reload.
 
+- Subagents (2026-12-04): Stop ends the chat's turn but not a background
+  subagent (Nimium sends no `TaskStop`), and continuing one with
+  `SendMessage` is for later (chat.md). The card's time moves only with
+  `task_progress` events, so a subagent in one long command shows the
+  same seconds until its next step. An `Agent` card from a Claude Code
+  that wrote no `.meta.json` files, or whose files are gone, opens a tab
+  that says its transcript wasn't found.
+
 - `nim check` problems are kept for one run of Nimium (they survive a page
   reload): a restart empties the list until the next save. Files Claude
   changes through Bash are not checked

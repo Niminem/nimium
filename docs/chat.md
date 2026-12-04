@@ -19,8 +19,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   in the chat go through `markdown.js`, like the preview (raw HTML through
   the same allowlist, emoji, code colored by fence language); user messages, tool cards, tool
   output, thinking and notes stay plain text (tool cards and tool output
-  to be discussed later, thinking under Thinking blocks below; to do as well: a subagent's output (the
-  Task tool) is skipped entirely, only its card shows; approval cards show
+  to be discussed later, thinking under Thinking blocks below; a subagent's messages under
+  Subagents below; approval cards show
   the command or new text raw, with no colors or diff). **Live while
   streaming**: the reply is drawn again
   from its whole text at most every 100 ms (longer for long replies), and
@@ -351,6 +351,66 @@ a line in CLAUDE.md's "Ruled out or left for later".
   back is switching tabs. Nothing runs until its first message. Forks
   are expected to be short-lived: deleting one is the history list's
   delete.
+
+- **Subagents** (decided 2026-12-04; built 2026-12-04, notes below; how
+  Claude Code reports them is in FINDINGS.md "Subagents"): what a subagent does is
+  seen in **a read-only chat tab of its own**, opened from its card, like
+  Cursor's. The user chose a tab in the chat sidebar right after its
+  parent chat's over a tab in the editor area (side by side with the
+  chat, but editor.js would have to draw chats) and over the asides'
+  floating panel. **The card** (the `Agent` tool; `Task` in older
+  versions) shows the subagent's description and a live status line from
+  the `task_progress` events ("Reading notes.txt · 2 tools · 14 s"), then
+  "Done · 4 tools · 22 s"; a click opens the tab. **The main log no
+  longer shows a subagent's messages** (today they're drawn into it live,
+  unmarked, and dropped on a redraw), and its usage never counts in the
+  context meter. **The tab**, titled "⤷ <description>": the subagent's
+  prompt as the user message, then its thinking, tool cards and replies,
+  drawn as in any chat; no message box (continuing a subagent with
+  `SendMessage` is for later); not a chat (no history list entry, no
+  name of its own to keep free). It's read from
+  `<session>/subagents/agent-<id>.jsonl`, found by the `.meta.json`'s
+  `toolUseId`, since the live events miss a lot (no partial text; a
+  foreground subagent's thinking and final reply; a nested subagent's
+  everything); while the subagent runs and the tab is open, the file is
+  read again about once a second and merged with the live events by
+  `uuid`. So it works for old and replayed chats too. A nested
+  subagent's card in the tab opens its own tab the same way. **Not kept
+  across a reload or a restart**: the card reopens it. **Approvals** for
+  a subagent's tools stay in the main chat (they follow the chat's
+  mode, checked 2026-12-04 in Ask and Auto; when it asks, it's the same
+  `can_use_tool` with an `agent_id`). **A background subagent**
+  ends Claude's turn early, and when it's done Claude Code starts a turn
+  by itself with no user message: the main log shows a note, "↳ Subagent
+  finished: <description>", then the turn, the chat busy as in any turn.
+  **As built** (2026-12-04): the card's line while running is the last
+  `task_progress` ("Reading a.txt · 1 tool · 2 s"; "Starting…" or
+  "Running in the background" before one), not a ticking clock; at the
+  end "Done", "Failed" or "Stopped" with the counts, from
+  `task_notification` or the `Agent` result; a replay takes them from the
+  result, the transcript's task-notification prompt, else meta.json's
+  `finished` (unfinished with no Claude Code running: "Stopped"). An
+  `Agent` call ended by Stop has an error result with Claude Code's
+  rejection text: "Stopped", not "Failed", and no error text. The
+  tab's header status repeats the card's line, and its dot shows while it
+  reads. Approval cards say "The subagent “<description>” wants to use
+  …". The tab opens right after the tab its card was clicked in, after
+  that chat's subagent tabs already there; a nested one after its
+  parent's tab the same way; closing a chat closes its subagents' tabs.
+  **Live events aren't drawn in the tab**: they lack what the file has
+  (the prompt as a prompt, thinking text), and one drawn first would keep
+  the file's copy out (same uuid). Instead a live event the tab hasn't
+  drawn makes it read the file at once, besides the read every second, so
+  it follows as fast; the uuids keep anything from being drawn twice. A
+  read starts at the byte the last one ended (only complete lines). It
+  stops once meta.json says `finished` and a read after that brings
+  nothing (Claude Code marks it ~0.1 s before writing the last record),
+  or when no Claude Code runs for the chat. A subagent that ends with the
+  `SubagentHandback` tool has that call's `message` drawn as its reply. A
+  fork's tab of a card it copied reads the parent's files. No Ask aside
+  in a subagent's tab (selection button off; an aside forks a chat, not a
+  subagent), and Mod+L references go to its chat's box. A subagent's
+  edits still reach the editor and the review as before.
 
 - **Side questions, "asides"** (decided 2026-12-03): a throwaway
   conversation about a chat, like the terminal's `/btw`, so a quick

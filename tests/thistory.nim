@@ -548,3 +548,152 @@ suite "history":
     check left.len == 1 and "folder" in left[0]
     check not fileExists(dir / idA & ".jsonl")
     check fileExists(base / "session-env" / idA / "x")
+
+  # --- subagents (history.nim "Subagents") -----------------------------------------
+
+  proc side(n: JsonNode; agentId: string): JsonNode =
+    ## `n` as a subagent's record.
+    n["isSidechain"] = %true
+    n["agentId"] = %agentId
+    n
+
+  proc writeSubagent(dir, session, agentId: string; meta: JsonNode;
+                     records: openArray[JsonNode]) =
+    let sub = dir / session / "subagents"
+    createDir(sub)
+    writeFile(sub / "agent-" & agentId & ".meta.json", $meta)
+    var s = ""
+    for r in records: s.add rec(side(r, agentId)) & "\n"
+    writeFile(sub / "agent-" & agentId & ".jsonl", s)
+
+  test "subagent: found by its Agent call, read as its own conversation":
+    let dir = projects / encodeCwd(ws)
+    let transcript = dir / idA & ".jsonl"
+    writeTranscript(dir, idA, [user("u1", "", "start one")])
+    writeSubagent(dir, idA, "a1b2c3", %*{"agentType": "general-purpose", "description": "Read notes",
+      "toolUseId": "toolu_A", "spawnDepth": 1, "requestShape": "foreground", "finished": true}, [
+      user("s1", "", "Read notes.txt and say what it says."),
+      %*{"type": "attachment", "uuid": "s2", "parentUuid": "s1", "isSidechain": true},
+      assistant("s3", "s2", %*[{"type": "thinking", "thinking": "Reading the file."}]),
+      assistant("s4", "s3", %*[{"type": "tool_use", "id": "tr", "name": "Read",
+                                "input": {"file_path": "notes.txt"}}]),
+      user("s5", "s4", %*[{"type": "tool_result", "tool_use_id": "tr", "content": "hello"}]),
+      assistant("s6", "s5", %*[{"type": "text", "text": "It says hello."}])])
+    check subagentDir(transcript) == dir / idA / "subagents"
+    let r = loadSubagent(transcript, "toolu_A")
+    check r["found"].getBool and r["finished"].getBool and not r["background"].getBool
+    check r["agentId"].getStr == "a1b2c3" and r["description"].getStr == "Read notes"
+    let evs = r["events"].getElems
+    check evs.mapIt(it["uuid"].getStr) == @["s1", "s3", "s4", "s5", "s6"]
+    check evs[0]["message"]["content"][0]["type"].getStr == "prompt"
+    check evs[0]["message"]["content"][0]["text"].getStr == "Read notes.txt and say what it says."
+    check evs[1]["message"]["content"][0]["thinking"].getStr == "Reading the file."
+    check r["next"].getInt == getFileSize(dir / idA / "subagents" / "agent-a1b2c3.jsonl")
+    check r["agents"]["toolu_A"]["finished"].getBool
+    # The main transcript never shows a subagent's records, nor does a
+    # subagent's read show the main chain's.
+    check loadTranscript(transcript)["events"].len == 1
+    check not loadSubagent(transcript, "toolu_other")["found"].getBool
+    check not loadSubagent(transcript, "")["found"].getBool
+
+  test "subagent: read again from an offset, a half-written last line left for later":
+    let dir = projects / encodeCwd(ws)
+    let transcript = dir / idA & ".jsonl"
+    writeTranscript(dir, idA, [user("u1", "", "go")])
+    writeSubagent(dir, idA, "aa11", %*{"description": "Count", "toolUseId": "toolu_B",
+      "requestShape": "background"}, [
+      user("s1", "", "Count the files."),
+      assistant("s2", "s1", %*[{"type": "tool_use", "id": "t1", "name": "Glob", "input": {"pattern": "*"}},
+                               ])])
+    let path = dir / idA / "subagents" / "agent-aa11.jsonl"
+    var r = loadSubagent(transcript, "toolu_B")
+    check r["found"].getBool and not r["finished"].getBool and r["background"].getBool
+    check r["events"].len == 2
+    let first = r["next"].getInt
+    # Parallel calls: the second call's result is off the parent chain.
+    var more = ""
+    more.add rec(side(assistant("s3", "s2", %*[{"type": "tool_use", "id": "t2", "name": "Glob",
+                                                "input": {"pattern": "*.nim"}}]), "aa11")) & "\n"
+    more.add rec(side(user("s4", "s2", %*[{"type": "tool_result", "tool_use_id": "t1", "content": "a"}]), "aa11")) & "\n"
+    more.add rec(side(user("s5", "s3", %*[{"type": "tool_result", "tool_use_id": "t2", "content": "b"}]), "aa11")) & "\n"
+    more.add """{"type":"assistant","uuid":"s6","parentUuid":"s5","isSidechain":true,"message":{"content":[{"type":"te"""
+    let f = open(path, fmAppend)
+    f.write more
+    f.close()
+    r = loadSubagent(transcript, "toolu_B", first)
+    check r["events"].getElems.mapIt(it["uuid"].getStr) == @["s3", "s4", "s5"]
+    check r["next"].getInt == getFileSize(path) - ("""{"type":"assistant","uuid":"s6","parentUuid":"s5","isSidechain":true,"message":{"content":[{"type":"te""").len
+    # Nothing new: no events, the same offset.
+    let again = loadSubagent(transcript, "toolu_B", r["next"].getInt)
+    check again["events"].len == 0 and again["next"].getInt == r["next"].getInt
+    # The record ends: it comes in the next read.
+    let g = open(path, fmAppend)
+    g.write "xt\",\"text\":\"Two.\"}]}}\n"
+    g.close()
+    let last = loadSubagent(transcript, "toolu_B", r["next"].getInt)
+    check last["events"].getElems.mapIt(it["uuid"].getStr) == @["s6"]
+    check last["events"][0]["message"]["content"][0]["text"].getStr == "Two."
+
+  test "subagent: nested ones share the folder; meta files that don't parse are skipped":
+    let dir = projects / encodeCwd(ws)
+    let transcript = dir / idA & ".jsonl"
+    writeTranscript(dir, idA, [user("u1", "", "go")])
+    writeSubagent(dir, idA, "top1", %*{"description": "Outer", "toolUseId": "toolu_O",
+      "spawnDepth": 1, "finished": true}, [user("s1", "", "Start a nested one.")])
+    writeSubagent(dir, idA, "inner2", %*{"description": "Inner", "toolUseId": "toolu_I",
+      "spawnDepth": 2, "parentAgentId": "top1"}, [user("n1", "", "Read b.txt.")])
+    writeFile(dir / idA / "subagents" / "agent-broken.meta.json", "{not json")
+    writeFile(dir / idA / "subagents" / "agent-..%2f.meta.json", $(%*{"toolUseId": "toolu_X"}))
+    let metas = subagentMetas(transcript).sortedByIt(it.agentId)
+    check metas.mapIt(it.agentId) == @["inner2", "top1"]
+    check metas[0].parentAgentId == "top1" and not metas[0].finished
+    check findSubagent(transcript, "toolu_I").description == "Inner"
+    let r = loadSubagent(transcript, "toolu_I")
+    check r["found"].getBool and r["events"][0]["message"]["content"][0]["text"].getStr == "Read b.txt."
+    let states = subagentStates(transcript)
+    check states["toolu_O"]["finished"].getBool and not states["toolu_I"]["finished"].getBool
+    check states["toolu_I"]["agentId"].getStr == "inner2"
+    check subagentStates(dir / idB & ".jsonl").len == 0   # no folder
+
+  test "transcript: an Agent result and a background subagent's notification":
+    let dir = projects / encodeCwd(ws)
+    let note = "<task-notification>\n<task-id>a88</task-id>\n<tool-use-id>toolu_BG</tool-use-id>\n" &
+      "<output-file>C:\\x.output</output-file>\n<status>completed</status>\n" &
+      "<summary>Agent \"Read a.txt\" finished</summary>\n<result>alpha</result>\n" &
+      "<usage><subagent_tokens>22509</subagent_tokens><tool_uses>2</tool_uses>" &
+      "<duration_ms>2943</duration_ms></usage>\n</task-notification>"
+    writeTranscript(dir, idA, [
+      user("u1", "", "Start one in the background."),
+      assistant("a1", "u1", %*[{"type": "tool_use", "id": "toolu_BG", "name": "Agent",
+                                "input": {"description": "Read a.txt", "prompt": "Read a.txt"}}]),
+      user("u2", "a1", %*[{"type": "tool_result", "tool_use_id": "toolu_BG",
+                           "content": "Async agent launched successfully."}],
+           %*{"toolUseResult": {"isAsync": true, "status": "async_launched", "agentId": "a88",
+                                "description": "Read a.txt", "prompt": "Read a.txt",
+                                "outputFile": "C:\\x.output"}}),
+      assistant("a2", "u2", %*[{"type": "text", "text": "It's running."}]),
+      user("u3", "a2", note, %*{"origin": {"kind": "task-notification"}, "promptSource": "system"}),
+      assistant("a3", "u3", %*[{"type": "text", "text": "It said alpha."}])])
+    let evs = loadTranscript(dir / idA & ".jsonl")["events"].getElems
+    check evs.mapIt(it["uuid"].getStr) == @["u1", "a1", "u2", "a2", "u3", "a3"]
+    check evs[2]["tool_use_result"] == %*{"agentId": "a88", "status": "async_launched", "isAsync": true}
+    let n = evs[4]["message"]["content"][0]
+    check n["type"].getStr == "task_notification" and n["tool_use_id"].getStr == "toolu_BG"
+    check n["status"].getStr == "completed" and n["summary"].getStr == "Agent \"Read a.txt\" finished"
+    check n["tool_uses"].getInt == 2 and n["duration_ms"].getInt == 2943
+    # Not a prompt in the history list.
+    check listChats(projects, ws)[0].prompts == 1
+
+  test "transcript: a foreground Agent result passes its counts":
+    let dir = projects / encodeCwd(ws)
+    writeTranscript(dir, idA, [
+      user("u1", "", "One in the foreground."),
+      assistant("a1", "u1", %*[{"type": "tool_use", "id": "toolu_FG", "name": "Agent",
+                                "input": {"description": "Read", "prompt": "Read a.txt"}}]),
+      user("u2", "a1", %*[{"type": "tool_result", "tool_use_id": "toolu_FG", "content": "alpha"}],
+           %*{"toolUseResult": {"status": "completed", "agentId": "fg1", "totalDurationMs": 7813,
+                                "totalToolUseCount": 3, "totalTokens": 24738, "prompt": "Read a.txt",
+                                "content": [{"type": "text", "text": "alpha"}]}})])
+    let evs = loadTranscript(dir / idA & ".jsonl")["events"].getElems
+    check evs[2]["tool_use_result"] == %*{"agentId": "fg1", "status": "completed",
+                                          "totalToolUseCount": 3, "totalDurationMs": 7813}

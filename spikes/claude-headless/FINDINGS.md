@@ -468,6 +468,126 @@ Sonnet 5.5 and Opus 5.5.
   calls.
 - Not tried: `TaskGet` output, `deleted`, `TodoWrite` (`CLAUDE_CODE_ENABLE_TASKS=0`).
 
+## Subagents (2.1.330, Windows, 2026-12-04)
+
+Three Haiku sessions with Nimium's flags (stream-json both ways,
+`--include-partial-messages`, `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`): one
+subagent left to its default, one with `run_in_background: false` that
+started a subagent of its own, and one foreground subagent with four
+`Read`s while its transcript was watched on disk. For a subagent view
+(a tab per subagent, opened from its card).
+
+- **The tool is called `Agent`.** The init event's `tools` list says
+  `Task` (an alias), but the `tool_use` block's `name` is `"Agent"`, with
+  `{"description", "subagent_type", "model", "prompt", "run_in_background"}`.
+- **Background by default.** Left to its default, the subagent ran in the
+  background (`is_backgrounded: true`). The `Agent` call's result came at
+  once: text "Async agent launched successfully…" and `tool_use_result`
+  `{"isAsync": true, "status": "async_launched", "agentId", "outputFile", …}`.
+  The main turn went on, said "running in the background" and **ended with
+  a `result`**. When the subagent finished, **a second turn started with no
+  user message**: a new `system` `init`, a reply, and a **second
+  `result`**. Nimium's turn counting (`openTurns`, the page's `pending`)
+  assumes one `result` per message sent, so it clamps at 0. In the
+  transcript the second turn's prompt is a `user` record with
+  `origin: {"kind": "task-notification", …}` and string content
+  `<task-notification>…</task-notification>`, which `stripContextTags`
+  removes, so history shows no prompt for it.
+- **`run_in_background: false`**: one turn. The `Agent` result came when
+  the subagent was done: `tool_use_result` `{"status": "completed",
+  "prompt", …}`, its text the subagent's reply.
+- **`system` events tie a subagent to its card**, all with `task_id` (the
+  agent id), most with `tool_use_id` (the `Agent` call's id):
+  `task_started` (`description`, `subagent_type`, `prompt`,
+  `is_backgrounded`, `spawn_depth`, `task_type: "local_agent"`),
+  `task_progress` (`description` such as "Reading notes.txt",
+  `last_tool_name`, `usage: {total_tokens, tool_uses, duration_ms}`),
+  `task_updated` (`patch: {status: "completed", end_time}`, no
+  `tool_use_id`), `task_notification` (`status`, `summary` = the
+  subagent's reply, `usage`, `output_file`). A background one adds
+  `background_tasks_changed` (`tasks: [...]`, empty when none run).
+- **What streams live, and what doesn't.** A subagent's `assistant` and
+  `user` events carry `parent_tool_use_id` (its `Agent` call),
+  `agent_id`, `subagent_type` and `task_description`. **Never
+  `stream_event`s**: no partial text, whole blocks only. Beyond that it
+  varies:
+  - background: its tool calls and results, its thinking (empty text,
+    signature only) and its final reply all streamed;
+  - foreground: its prompt (a `user` event with a `text` block), its tool
+    calls and results; **not its thinking or its final reply** (the reply
+    is only in the `Agent` result);
+  - **a subagent's own subagent** (`spawn_depth: 2`): none of its
+    messages streamed, only its `task_*` events (with its own `task_id`
+    and `tool_use_id`).
+- **Disk has everything, as it happens.** Each subagent, nested ones too,
+  writes `<session>/subagents/agent-<agentId>.jsonl` (records with
+  `isSidechain: true`, `agentId`, the usual `user` / `assistant` /
+  `attachment` / `api-request-*` records) and `agent-<agentId>.meta.json`:
+  `{"agentType", "description", "toolUseId", "spawnDepth",
+  "requestShape": "foreground" | "background", "model", "finished",
+  "parentAgentId"}` (`parentAgentId` only for nested ones). The `.jsonl`
+  grew while the subagent ran (3, 6, 8, 10, 12 messages, polled every
+  1.5 s), and **its records have the same `uuid`s as the live events**,
+  so the two can be merged as main chats are. `toolUseId` is the link
+  from a card to its file; for a background one the `Agent` result's
+  `agentId` names it too.
+- **Approvals** (checked 2026-12-04, Haiku, with `subagent_spike.nim`
+  beside this file and in `nimble testclaude`): a subagent's tools follow
+  the chat's permission mode (default mode: its Write asked; Auto: it
+  didn't). When the mode asks, the request comes like the main thread's,
+  through the same
+  `can_use_tool` request on the session's stdout, with one more field,
+  `agent_id` (the subagent's `task_id`); `tool_use_id` is the subagent's
+  own call. Answered the same way. A background subagent asks after the
+  main turn's `result`, with no turn open. Nimium keeps them in the chat,
+  the card naming the subagent.
+- **The unprompted turn starts with `system` / `init`**, like every turn
+  (checked 2026-12-04): after the `task_notification` and
+  `background_tasks_changed` (`tasks: []`), an `init`, `status`, the
+  reply, then the second `result`. No `user` event for its prompt
+  streams. So an `init` while no turn is open is one Claude Code started
+  (claude.nim "Turns" and app.js count it so).
+- `task_notification` has no `is_backgrounded`: only `task_started` says
+  which kind it is (and meta.json's `requestShape`). The prompt record
+  of the unprompted turn (`origin: {kind: "task-notification", producer:
+  "session-task"}`, `promptSource: "system"`, `turnOrigin:
+  "task_notification"`) has `<task-id>`, `<tool-use-id>`, `<status>`,
+  `<summary>Agent "<description>" finished</summary>`, `<result>` and
+  `<usage>` (`<tool_uses>`, `<duration_ms>`) tags.
+- **meta.json's `finished`** is missing while the subagent runs and
+  `true` once it's done, but it is written **about 0.1 s before the
+  subagent's last record** reaches its `.jsonl` (seen 2026-12-04: a read
+  right after `finished` missed the final reply). Read once more after
+  it.
+- **`SubagentHandback`**: a foreground subagent sometimes ends with a
+  call to this tool, `{"message": "<its report>"}`, instead of a text
+  reply (its transcript also has a `<system-reminder>` user record saying
+  "Your final report is delivered through SubagentHandback"); its result
+  is `{"success": true, "message": "Report delivered to your caller."}`.
+  Seen 2026-12-04 in Nimium (foreground, Haiku); the spike's own runs
+  ended with text. Nimium draws its `message` as the subagent's reply.
+- A foreground `Agent` result's `toolUseResult` has `status:
+  "completed"`, `agentId`, `totalToolUseCount`, `totalDurationMs`,
+  `totalTokens`, `toolStats` and `usage`; a background one's `isAsync`,
+  `status: "async_launched"`, `agentId`, `description`, `outputFile`.
+- A foreground `Agent` call stopped with the chat's interrupt (seen
+  2026-12-04, at a subagent's pending approval): its result is
+  `is_error: true` with the usual rejection text ("The user doesn't want
+  to proceed with this tool use. ...", plus a note that the call "was
+  stopped while running"); the record's `toolUseResult` is the string
+  `"User rejected tool use"` and it has `toolDenialKind: "user-rejected"`.
+  Then a `user` text "[Request interrupted by user for tool use]". The
+  subagent's meta.json never gets `finished`. Nimium shows it as
+  Stopped, not Failed.
+- A subagent's `.jsonl` has the main transcript's shape: `user` /
+  `assistant` records linked by `parentUuid` through `attachment`
+  records, its first record the prompt (string content, `parentUuid:
+  null`), thinking with its summary text (Nimium's thinking request
+  reaches subagents too).
+- Not tried: `SendMessage` to continue one, stopping one (`TaskStop`),
+  what a reload of `claude` does to a running background subagent,
+  Sonnet / Opus choosing background or foreground on their own.
+
 ## Is claude usable? (2.1.325)
 
 - `claude --version` prints `2.1.325 (Claude Code)` in about 60 ms.

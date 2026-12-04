@@ -87,6 +87,16 @@
 ## a short-lived `claude --resume <id> --name <title>` that gets no message
 ## (`renameStored`; no tokens). Which titles are free is history.nim's.
 ##
+## Turns. `openTurns` counts the user messages written minus the `result`
+## events seen, for the page's busy state after a reload. Claude Code also
+## starts turns with no message: when a background subagent ends, it runs
+## one turn for its `task_notification` (FINDINGS.md "Subagents"). Every
+## turn starts with a `system` / `init` event, so one that arrives while no
+## turn is open counts as one; its `result` closes it. When a message is
+## written just before such a turn starts, that turn's `init` finds the
+## count above 0 and its `result` brings it back to 0; the message's own
+## turn then counts itself through its `init`. Each turn is counted once.
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
 ## from the transcript on disk: whether a turn is in progress and the
@@ -166,7 +176,7 @@ type
     thread: Thread[ptr Session]
     done: Atomic[bool]
     stateLock: Lock      # guards the two fields below (owner writes, `sessionState` reads)
-    openTurns: int       # user messages written minus `result` events seen
+    openTurns: int       # turns open: messages written and unprompted `init`s, minus `result`s (see "Turns")
     waiting: seq[tuple[requestId, line: string]]  # unanswered can_use_tool requests
 
   SessionState* = object
@@ -544,6 +554,14 @@ proc runSession(s: ptr Session) {.thread.} =
     if line[0] != '{':
       batch.add nimiumEvent("stderr", {"text": %line})
       return
+    if "\"subtype\":\"init\"" in line and "\"type\":\"system\"" in line:
+      # A turn Claude Code started by itself (see "Turns"): counted as open.
+      try:
+        let ev = parseJson(line)
+        if ev{"type"}.getStr == "system" and ev{"subtype"}.getStr == "init":
+          withLock s.stateLock:
+            if s.openTurns == 0: s.openTurns = 1
+      except CatchableError: discard
     if "\"can_use_tool\"" in line:   # cheap filter before parsing
       try:
         let ev = parseJson(line)

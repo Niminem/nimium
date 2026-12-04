@@ -43,6 +43,23 @@
 ## `cut`); when that place is in the part scanned, `taskEvents` marks it
 ## with a `{"type": "task-cut"}` event.
 ##
+## Subagents (decided 2026-12-04, docs/chat.md "Subagents"). Each subagent
+## of a session, nested ones too, writes
+## `<session>/subagents/agent-<agentId>.jsonl` (every record `isSidechain`)
+## and `agent-<agentId>.meta.json` (`toolUseId`: the `Agent` call that
+## started it; `finished: true` once done, missing before; `parentAgentId`
+## for a nested one), as it runs (FINDINGS.md "Subagents"). The page opens
+## a subagent by its `Agent` call's id: `loadSubagent` finds the meta file
+## with that `toolUseId` and reads the transcript with `loadTranscript`
+## (`sidechain`, so the same branch walk and `pageEvent`), from a byte
+## offset the page passes back (`next`) so a running one is read again
+## for only what's new. `subagentStates` gives the replay each `Agent`
+## card's final state. In the main transcript, `pageEvent` turns the prompt
+## of the turn Claude Code starts when a background subagent ends (`origin:
+## {kind: "task-notification"}`, the text a `<task-notification>` block)
+## into a `task_notification` block, and passes an `Agent` result's status,
+## agent id and counts on as `tool_use_result` (`agentResult`).
+##
 ## Long chats load by size, not by event count: records range from about
 ## 100 bytes to megabytes (a tool result with a whole file in it).
 ## `loadTranscript` reads back from the end of the file (or from an event the
@@ -435,6 +452,40 @@ proc taskResult(r: JsonNode): JsonNode =
   if not ok.isNil and ok.kind == JBool and not taskId.isNil and taskId.kind in {JString, JInt}:
     return %*{"success": ok, "taskId": taskId}
 
+proc agentResult(r: JsonNode): JsonNode =
+  ## What the page needs of an `Agent` call's result (see "Subagents"): its
+  ## `status` ("completed", "async_launched", ...), `agentId`, `isAsync`,
+  ## and for a finished one its tool count and time; nil for any other result.
+  if r.isNil or r.kind != JObject or r{"agentId"}.isNil or r{"agentId"}.kind != JString: return nil
+  result = %*{"agentId": r["agentId"]}
+  for k in ["status", "isAsync", "totalToolUseCount", "totalDurationMs"]:
+    let v = r{k}
+    if not v.isNil and v.kind in {JString, JInt, JBool}: result[k] = v
+
+proc tagText(s, tag: string): string =
+  ## The text of the first `<tag>…</tag>` in `s`, or "".
+  let a = s.find("<" & tag & ">")
+  if a < 0: return
+  let start = a + tag.len + 2
+  let b = s.find("</" & tag & ">", start)
+  if b > start: result = s[start ..< b]
+
+proc taskNotification(n: JsonNode): JsonNode =
+  ## The prompt of the turn Claude Code starts by itself when a background
+  ## subagent ends (see "Subagents"), as a `task_notification` block: the
+  ## `Agent` call's id, the status, the summary line and the usage; nil for
+  ## any other record.
+  let content = n{"message", "content"}
+  if content.isNil or content.kind != JString: return nil
+  let text = content.getStr
+  if n{"origin", "kind"}.getStr != "task-notification" and
+      not text.strip.startsWith("<task-notification>"): return nil
+  result = %*{"type": "task_notification", "tool_use_id": tagText(text, "tool-use-id"),
+              "status": tagText(text, "status"), "summary": tagText(text, "summary")}
+  for (tag, key) in [("tool_uses", "tool_uses"), ("duration_ms", "duration_ms")]:
+    try: result[key] = %parseInt(tagText(text, tag).strip)
+    except ValueError: discard
+
 proc pageEvent(n: JsonNode): JsonNode =
   ## The event the page renders for a kept record, or nil to skip it. Shaped
   ## like the live stream-json events, with large or private parts dropped
@@ -497,6 +548,9 @@ proc pageEvent(n: JsonNode): JsonNode =
       return %*{"type": "user", "uuid": uuid, "compactSummary": true}
     let content = n{"message", "content"}
     if content.isNil: return nil
+    let note = taskNotification(n)
+    if not note.isNil:
+      return %*{"type": "user", "uuid": uuid, "message": {"content": [note]}}
     var blocks = newJArray()
     if content.kind == JString:
       let p = promptText(content)
@@ -527,6 +581,8 @@ proc pageEvent(n: JsonNode): JsonNode =
       if not patch.isNil: result["tool_use_result"] = %*{"structuredPatch": patch}
       let task = taskResult(n{"toolUseResult"})
       if not task.isNil: result["tool_use_result"] = task
+      let agent = agentResult(n{"toolUseResult"})
+      if not agent.isNil: result["tool_use_result"] = agent
   of "system":
     if n{"subtype"}.getStr == "compact_boundary":
       result = %*{"type": "system", "subtype": "compact_boundary", "uuid": uuid}
@@ -658,7 +714,8 @@ proc linkOf(n: JsonNode): string =
   if result.len == 0: result = n{"logicalParentUuid"}.getStr
 
 proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
-                     through = ""; cut = ""): JsonNode =
+                     through = ""; cut = ""; sidechain = false; after = 0'i64;
+                     upTo = -1'i64): JsonNode =
   ## `{"events": [...], "at": [...], "rest": n, "total": n}`: the records
   ## on the conversation's current branch as page events, oldest first, read
   ## back from the end of the transcript (or from the record `before`, left
@@ -672,6 +729,10 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
   ## With `rest` > 0, `taskEvents` holds the task calls and results in
   ## those first `rest` bytes, and the fork point `cut` when it's there
   ## (`taskEvents`, see "Task lists").
+  ## A subagent's transcript (see "Subagents") is read with `sidechain`: its
+  ## records, all `isSidechain`, are then the conversation (and a main
+  ## chain's would be skipped). `after` leaves out the records that start
+  ## before it (the page has them), `upTo` reads the file only that far.
   ##
   ## The current branch is found by walking `parentUuid` back from the last
   ## main-chain message (and across compactions through
@@ -687,7 +748,7 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
   ## (`offResults`) until their parent turns up on it and shown in file
   ## order; a rewind starts its branch with a prompt, never a result. One
   ## whose parent falls in an earlier chunk than itself is left out.
-  let total = getFileSize(path)
+  let total = if upTo >= 0: min(upTo, getFileSize(path)) else: getFileSize(path)
   var f = open(path)
   defer: f.close()
   var events: seq[JsonNode]          # newest first
@@ -701,7 +762,11 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
   var rest = 0'i64
   let inclusive = before.len == 0 and through.len > 0
   var lookingFor = if inclusive: through else: before
+  var reachedAfter = false           # stopped at `after`: the rest is the page's
   for (at, line) in linesBackward(f, total):
+    if at < after:
+      reachedAfter = true
+      break
     if line.len < 2 or line[0] != '{' or "\"uuid\":\"" notin line: continue
     if lookingFor.len > 0:
       if ("\"uuid\":\"" & lookingFor & "\"") notin line: continue
@@ -728,7 +793,7 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
     let uuid = n{"uuid"}.getStr
     if uuid.len == 0: continue
     let kind = n{"type"}.getStr
-    let mainChain = kind in ["user", "assistant", "system"] and not n{"isSidechain"}.getBool
+    let mainChain = kind in ["user", "assistant", "system"] and n{"isSidechain"}.getBool == sidechain
     let onBranch = if started: uuid == want
                    else: mainChain and kind != "system"   # the newest message
     if not onBranch:
@@ -762,13 +827,22 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
     if want.len == 0: break
   if lookingFor.len > 0:
     raise newException(HistoryError, "message not in the transcript: " & lookingFor)
-  if rest == 0 and want.len > 0:
+  if rest == 0 and want.len > 0 and not reachedAfter:
     # The branch leads to a record that isn't in the file: show what's before.
     for (at, n) in skipped:
       let ev = pageEvent(n)
       if not ev.isNil:
         events.add ev
         offsets.add at
+  if reachedAfter:
+    # Parallel calls' results whose call the page has already: in file order.
+    for (rAt, r) in offResults:
+      let ev = pageEvent(r)
+      if ev.isNil: continue
+      var k = events.len
+      while k > 0 and offsets[k - 1] < rAt: dec k
+      events.insert(ev, k)
+      offsets.insert(rAt, k)
   var evs = newJArray()
   var ats = newJArray()
   for i in countdown(events.high, 0):
@@ -776,3 +850,107 @@ proc loadTranscript*(path: string; before = ""; maxBytes = DefaultChunkBytes;
     ats.add %offsets[i]
   result = %*{"events": evs, "at": ats, "rest": rest, "total": shownEnd}
   if rest > 0: result["taskEvents"] = taskEvents(path, rest, cut)
+
+# --- subagents ------------------------------------------------------------------------
+
+type SubagentMeta* = object
+  ## One subagent of a session, from its `agent-<id>.meta.json` (see "Subagents").
+  agentId*: string
+  toolUseId*: string       ## the `Agent` call that started it (in its parent's transcript)
+  description*: string
+  parentAgentId*: string   ## the subagent that started it; "" for the chat's own
+  background*: bool        ## `requestShape: "background"`
+  finished*: bool          ## `finished: true` (missing while it runs)
+
+proc subagentDir*(transcript: string): string =
+  ## `<project>/<session>/subagents` for `<project>/<session>.jsonl`.
+  transcript.changeFileExt("") / "subagents"
+
+proc isAgentId(s: string): bool =
+  s.len in 1..64 and allCharsInSet(s, {'0'..'9', 'a'..'z', 'A'..'Z', '_', '-'})
+
+proc readMeta(path, agentId: string): SubagentMeta =
+  ## A meta file's fields; `agentId` "" when it doesn't parse.
+  var n: JsonNode
+  try: n = parseFile(path)
+  except CatchableError: return
+  if n.kind != JObject: return
+  result.agentId = agentId
+  result.toolUseId = n{"toolUseId"}.getStr
+  result.description = n{"description"}.getStr
+  result.parentAgentId = n{"parentAgentId"}.getStr
+  result.background = n{"requestShape"}.getStr == "background"
+  result.finished = n{"finished"}.getBool
+
+proc subagentMetas*(transcript: string): seq[SubagentMeta] =
+  ## Every subagent of the session whose transcript is `transcript`, nested
+  ## ones too (they share the folder), in no particular order.
+  let dir = subagentDir(transcript)
+  if not dirExists(dir): return
+  for kind, path in walkDir(dir):
+    let name = path.extractFilename
+    if kind != pcFile or not name.startsWith("agent-") or not name.endsWith(".meta.json"): continue
+    let id = name["agent-".len ..< name.len - ".meta.json".len]
+    if not isAgentId(id): continue
+    let m = readMeta(path, id)
+    if m.agentId.len > 0 and m.toolUseId.len > 0: result.add m
+
+proc findSubagent*(transcript, toolUseId: string): SubagentMeta =
+  ## The subagent the `Agent` call `toolUseId` started; `agentId` "" when
+  ## its meta file isn't there (not started yet, an old Claude Code, a fork's
+  ## copied call: the parent session's folder has it).
+  if toolUseId.len == 0: return
+  for m in subagentMetas(transcript):
+    if m.toolUseId == toolUseId: return m
+
+proc completeEnd(path: string): int64 =
+  ## Where the last complete line of `path` ends: a record still being
+  ## written is left for the next read.
+  var f: File
+  if not open(f, path): return 0
+  defer: f.close()
+  var pos = getFileSize(f)
+  const Block = 64 * 1024
+  var buf = newString(Block)
+  while pos > 0:
+    let n = int(min(pos, Block.int64))
+    f.setFilePos(pos - n)
+    if f.readBuffer(addr buf[0], n) != n: return 0
+    for i in countdown(n - 1, 0):
+      if buf[i] == '\n': return pos - n + i + 1
+    pos -= n
+  0
+
+proc subagentStates*(transcript: string): JsonNode =
+  ## For the page's replay (see "Subagents"): `{toolUseId: {agentId,
+  ## background, finished}}` for the session's own subagents.
+  result = newJObject()
+  for m in subagentMetas(transcript):
+    result[m.toolUseId] = %*{"agentId": m.agentId, "background": m.background,
+                             "finished": m.finished}
+
+proc loadSubagent*(transcript, toolUseId: string; after = 0'i64): JsonNode =
+  ## The subagent started by the `Agent` call `toolUseId`, for its tab:
+  ## `{"found", "agentId", "description", "background", "finished",
+  ## "events", "at", "next", "agents"}`. `events` are its transcript's
+  ## records that start at or after `after` (0: all) as page events, read
+  ## with `loadTranscript` (`sidechain`); `next` is where the next read
+  ## starts (the end of the last complete line); `agents` is
+  ## `subagentStates`, for its nested subagents' cards. `finished` comes
+  ## from the meta file, which Claude Code marks about 0.1 s before the
+  ## subagent's last record is written (seen 2026-12-04): read once more
+  ## after it.
+  let m = findSubagent(transcript, toolUseId)
+  result = %*{"found": m.agentId.len > 0, "agentId": m.agentId, "description": m.description,
+              "background": m.background, "finished": m.finished,
+              "events": [], "at": [], "next": after}
+  if m.agentId.len == 0: return
+  result["agents"] = subagentStates(transcript)
+  let path = subagentDir(transcript) / "agent-" & m.agentId & ".jsonl"
+  if not fileExists(path): return
+  let stop = completeEnd(path)
+  if stop <= after: return
+  let data = loadTranscript(path, maxBytes = 0, sidechain = true, after = after, upTo = stop)
+  result["events"] = data["events"]
+  result["at"] = data["at"]
+  result["next"] = %stop

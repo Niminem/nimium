@@ -498,6 +498,50 @@ Then in Chrome by hand:
   its done line right after that reply. Keep as fork an aside of that
   fork: no panel, after a reload either. An aside of the chat has no
   panel. Stop a turn halfway: the unfinished list stays above the box.
+- Subagents (docs/chat.md "Subagents"), with a Haiku chat in a scratch
+  folder with `a.txt` and `b.txt`. **Foreground**, in Auto: "Use your Agent
+  tool once, with run_in_background false and model haiku. Tell the
+  subagent to Read a.txt and b.txt, then use the Write tool to create
+  c.txt containing the word gamma, then reply with the two words it read.
+  Do nothing else yourself." The log shows one Agent card with the
+  description and a live line ("Reading a.txt · 1 tool · 2 s"), gold on
+  the left, then "Done · 3 tools · 5 s" in green; none of the subagent's
+  tool cards or text in the log, and the context meter doesn't jump. A
+  click on the card (and Enter on it) opens "⤷ <description>" right after
+  the chat's tab, no message box or pickers: the subagent's prompt as the
+  user message, its thinking (folded), Read / Read / Write cards and its
+  reply. A second click shows the same tab. Reload: the tab is gone, the
+  card still says Done with its counts and opens the tab again. **In the
+  background**, in Ask: the same with "leaving run_in_background at its
+  default" and "Then tell me it is running": the turn ends, the card keeps
+  its live line; the Write's approval card in the chat reads "The subagent
+  “<description>” wants to use Write"; open the subagent's tab before
+  answering it: it shows the steps so far with the busy dot, and follows
+  them (about once a second) after Allow, ending with its reply and no dot.
+  The chat shows "↳ Subagent finished: <description>", then a reply with
+  no message of the user's, the chat busy for it (dot, Stop) and idle
+  after. Reload: the note, the answered approval and the Done card are
+  still there. **Nested**: "Use your Agent tool once, leaving
+  run_in_background at its default, model haiku. Tell that subagent to
+  use its own Agent tool once (run_in_background false, model haiku) to
+  Read b.txt and report the word, then to reply with that word. Then tell
+  me it is running; do nothing else.": one card in the chat; its tab has
+  an Agent card of its own, Done with its counts, which opens a third tab
+  with the inner subagent's prompt, Read and reply. In a subagent's tab:
+  selecting text shows no Ask aside button; Mod+L in the editor puts the
+  reference in its chat's box and shows that chat. Closing a subagent's
+  tab with × goes to the next tab; closing the chat closes its subagents'
+  tabs. `.nimium/chats.json` never lists them; the history list shows no
+  extra chats. **Stopped**, in Ask: a foreground subagent told to Read
+  three files one at a time, then Write a file; at the Write's approval
+  card press Stop instead: the card ends "Stopped · 4 tools · …" (no error
+  text, no gold line), its tab shows the three Reads and the Write and
+  stops; the same after a reload. **Fork** from a reply after an Agent
+  card: the fork's card says Done and opens the same tab after the fork's
+  own. **Load earlier**: a chat over 3 MB with Agent cards above its last
+  3 MB (a copy padded with long turns will do): Load earlier brings the
+  cards back Done (Stopped, ...) with their counts and the background
+  notes, and each opens its tab, nested ones too.
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
@@ -599,6 +643,14 @@ tools are offered) and reads the undocumented results of `TaskCreate`
 (the id) and `TaskUpdate` (FINDINGS.md "Task lists", verified on 2.1.330,
 Windows 11, 2026-12-03); if those change, tasks never leave "pending" or
 never show.
+Run the subagent checks of the full pass: the cards and tabs read
+undocumented things (FINDINGS.md "Subagents", verified on 2.1.330,
+Windows 11, 2026-12-04, and the background case in `nimble testclaude`):
+the `task_*` events, the `Agent` result's fields, the files in
+`<session>/subagents/` and their `.meta.json`, the `<task-notification>`
+prompt and a `system` / `init` at the start of the turn Claude Code starts
+by itself. If the chat stays idle during that turn, or a subagent's tab
+says its transcript wasn't found, look there first.
 
 ## Windows
 
@@ -611,6 +663,10 @@ never show.
 
 ### Last verified
 
+- 2026-12-04: subagents, all of their checks, by hand in Chrome with
+  Haiku chats; Load earlier on a padded copy of that chat (3.9 MB) in the
+  Claude desktop browser pane. A stopped subagent showed "Failed"; fixed
+  the same day and checked again, live and after a reload.
 - 2026-12-04: the task list, all of its checks, by hand in Chrome with
   Sonnet chats, Load earlier on two long copies of one (about 4 MB, a
   list starting above the part loaded first). Forks made mid-list showed

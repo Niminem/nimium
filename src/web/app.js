@@ -32,7 +32,8 @@
 // block with no text leaves nothing. The streaming block lives in
 // `thinking` like `streamText` (a hidden chat keeps it; a redraw draws it
 // again), and finished ones come back from the transcript (history.nim
-// keeps their text), drawn closed. A subagent's thinking isn't shown.
+// keeps their text), drawn closed. A subagent's thinking shows in its tab
+// (see "subagents").
 //
 // Task list (decided 2026-12-03, docs/chat.md "Task list"). Claude's
 // `TaskCreate` / `TaskUpdate` calls make a checklist (tasklist.js builds
@@ -50,6 +51,30 @@
 // the place a chat was forked (`taskCutAt`: a fork's `at`, a kept aside's
 // newest entry when kept) an unfinished list goes (`cutTasks`); the server
 // marks that place when it's above the loaded part.
+//
+// Subagents (decided 2026-12-04, docs/chat.md "Subagents"). An `Agent` call
+// (`Task` in older versions) is a card of its own (`agentCard`): the
+// subagent's description and a status line, "Reading notes.txt · 2 tools ·
+// 14 s" while it runs (`task_progress` events), "Done · 4 tools · 22 s"
+// at its end (`task_notification`, the call's result). The chat keeps what
+// it knows of each subagent by its call's id (`agents`: the root chat's,
+// shared with its subagents' tabs, whose nested cards it updates too); a
+// replay gets the final states from the result, the transcript's
+// task-notification prompts and the server's `agents` (meta.json's
+// `finished`). The main log draws none of a subagent's messages (they carry
+// `parent_tool_use_id`): `onSubagent` only tells the editor of its edits
+// and wakes the subagent's open tab; their usage never reaches the context
+// meter or the cache clock. Approvals for a subagent's tools stay in the
+// chat, labelled with its description. A click on a card opens a
+// `SubagentView` tab right after the chat's (or the tab it was clicked in):
+// "⤷ <description>", read-only, drawn from the subagent's transcript
+// (`neel.subagentTranscript`), read again about once a second while it
+// runs and at once when a live event of it arrives, from the byte offset
+// the last read ended at; uuids keep anything from being drawn twice. Not
+// a chat: no message box, not in chats.json or the history list, gone after
+// a reload. A background subagent's end shows "↳ Subagent finished: …" in
+// the log; the turn Claude Code then starts by itself (its `init` comes
+// while no turn is open) counts in `pending`, as in claude.nim.
 //
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
@@ -299,6 +324,49 @@ function el(tag, className, text) {
 
 // Tools whose success means a file changed: the editor reloads it.
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+// The tool that starts a subagent (see "subagents"): `Agent`, `Task` in
+// older Claude Codes.
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
+const isAgentCall = (block) => AGENT_TOOLS.has(block?.name);
+const SUBAGENT_READ_MS = 1000;   // a running subagent's open tab reads its transcript this often
+const SUBAGENT_MISSES = 30;      // reads that find no transcript before its tab gives up
+const agentViews = new Map();    // `Agent` call id -> its open tab (SubagentView)
+
+// A subagent's state from Claude Code's task status: "done", "failed",
+// "stopped", or "" when it doesn't end it.
+function agentEnd(status) {
+  if (status === "completed") return "done";
+  if (status === "failed" || status === "error") return "failed";
+  if (status === "killed" || status === "stopped" || status === "cancelled") return "stopped";
+  return "";
+}
+const agentEnded = (state) => state === "done" || state === "failed" || state === "stopped";
+// An `Agent` call stopped with the chat's Stop: its result is an error with
+// Claude Code's rejection text (the transcript's `toolUseResult` is this
+// string), not a subagent that failed.
+const AGENT_REJECTED = "User rejected tool use";
+const AGENT_REJECTED_TEXT = "The user doesn't want to proceed with this tool use";
+const AGENT_VERBS = { done: "finished", failed: "failed", stopped: "stopped" };
+
+function agentSeconds(ms) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+// A card's status line: "Reading notes.txt · 2 tools · 14 s", "Done · 4
+// tools · 22 s", ... ("" while nothing is known).
+function agentStatusText(info) {
+  const parts = [];
+  if (info.state === "running") parts.push(info.activity || (info.background ? "Running in the background" : "Starting…"));
+  else if (info.state === "done") parts.push("Done");
+  else if (info.state === "failed") parts.push("Failed");
+  else if (info.state === "stopped") parts.push("Stopped");
+  else return "";
+  if (info.tools >= 0) parts.push(info.tools === 1 ? "1 tool" : `${info.tools} tools`);
+  if (info.ms > 0) parts.push(agentSeconds(info.ms));
+  return parts.join(" · ");
+}
 
 // The workspace-relative form of an absolute path, or null when it is
 // outside the workspace (case-insensitive for Windows paths).
@@ -1111,7 +1179,7 @@ function saveChats() {
   // `context`: the window and compaction point last learned, `tools`: the
   // tool names of the last `init` (see "context and usage"), so the meter
   // and its details are whole again after a reload or a restart.
-  const list = [...chats.values()].map((c) => ({
+  const list = [...chats.values()].filter((c) => !c.agent).map((c) => ({
     id: c.id, title: c.title, model: c.model, resumable: c.resumable,
     ...(c.fork ? { fork: c.fork } : {}),
     ...(c.keptNote ? { keptNote: true } : {}),
@@ -1134,7 +1202,7 @@ function fillName(node, title) {
 // A name no other chat has (see "names"): `title`, or `title (2)`, ...
 // `chat`: the chat it is for (left out of the comparison), null for a new one.
 async function freeTitle(title, chat = null) {
-  const open = [...chats.values()].filter((c) => c !== chat).map((c) => c.title);
+  const open = [...chats.values()].filter((c) => c !== chat && !c.agent).map((c) => c.title);
   try {
     return (await neel.chatTitle(title, chat?.id ?? "", open)) || title;
   } catch {
@@ -1145,9 +1213,18 @@ async function freeTitle(title, chat = null) {
 class Chat {
   constructor({ id = crypto.randomUUID(), title = "New chat", model = "", effort = "", mode = "",
                 resumable = false, context = null, tools = null, fork = null, aside = null,
-                keptNote = false, taskCut = "" } = {}) {
+                keptNote = false, taskCut = "", agent = null } = {}) {
     this.id = id;
     this.title = title;
+    // A subagent's tab (see "subagents"): {root, toolUseId}, its chat and
+    // the `Agent` call that started it. Read-only, saves nothing.
+    this.agent = agent;
+    // The subagents the chat knows of, by their `Agent` call's id: {id,
+    // agentId, description, background, state, activity, tools, ms, cards}.
+    // A subagent's tab uses its root chat's. `agentStates`: the server's
+    // final states for a replay (meta.json), by call id too.
+    this.agents = new Map();
+    this.agentStates = {};
     // A side question (see "side questions"): the chat it is about. Its
     // pane is in the aside panel, it has no tab and saves nothing.
     this.aside = aside;
@@ -1329,6 +1406,9 @@ class Chat {
       }
       const insert = e.target.closest?.(".chat-insert");
       if (insert) { insertFromAside(this, insert.closest(".msg")); return; }
+      const agentCard = e.target.closest?.(".agent-card");
+      // A click that ends a text selection in the card selects, not opens.
+      if (agentCard && !String(window.getSelection()).trim()) { openAgent(this, agentCard.dataset.toolUseId); return; }
       const link = e.target.closest?.("a.md-link");
       if (!link || link.hasAttribute("href")) return;
       e.preventDefault();
@@ -1338,10 +1418,14 @@ class Chat {
       if (e.key === "Enter" && e.target.matches?.("a.md-link:not([href])")) {
         e.preventDefault();
         followReplyLink(e.target);
+      } else if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".agent-card")) {
+        e.preventDefault();
+        openAgent(this, e.target.dataset.toolUseId);
       }
     });
     if (this.aside) this.asideDom();
     else $("#panes").append(this.pane);
+    if (this.agent) this.agentDom();
     this.setTitle(this.title);
     this.refresh();
   }
@@ -1374,6 +1458,17 @@ class Chat {
     $(".pane-head", this.pane).append(acts);
     $("#aside").append(this.pane);
   }
+
+  // A subagent's tab (see "subagents"): no message box (style.css hides
+  // it, with its pickers), the name not editable.
+  agentDom() {
+    this.pane.classList.add("agent-pane");
+    this.nameEl.disabled = true;
+    this.tab.querySelector(".close").title = "Close this subagent's tab";
+  }
+
+  // The chat whose process the subagent runs in (itself for a chat).
+  rootChat() { return this.agent?.root ?? this; }
 
   // Keep as fork (see "side questions"): the pane moves to the chat panel,
   // with a tab and a whole header.
@@ -1487,7 +1582,7 @@ class Chat {
   // a redraw makes again (from the transcript, or loadTranscript's own).
   note(text, isError = false, keep = "save") {
     const node = el("div", isError ? "note error" : "note", text);
-    if (keep === "save" && !this.replaying && !this.aside) {
+    if (keep === "save" && !this.replaying && !this.aside && !this.agent) {
       const item = { kind: "note", text, error: isError, anchor: this.lastUuid };
       if (this.shown) this.placed.set(item, node);
       this.keepItem(item);
@@ -1511,7 +1606,7 @@ class Chat {
   // Adds an item to the list and saves it. An anchor not known yet (a
   // chat hidden since the page loaded) is the transcript's newest entry.
   keepItem(item) {
-    if (this.aside) return;   // thrown away on close: nothing kept
+    if (this.aside || this.agent) return;   // thrown away on close: nothing kept
     this.withItems(async () => {
       if (item.anchor === null) item.anchor = this.lastUuid ?? await this.newestInTranscript();
       this.items.push(item);
@@ -2052,10 +2147,10 @@ class Chat {
   // The live events a redraw must add: those after the newest one the
   // transcript drawn already has. Older ones were left out because they're
   // above the loaded chunk (Load earlier draws them in their place; drawn
-  // here they'd land at the bottom and Load earlier would skip them), or
-  // they're a subagent's, never in the main transcript (a reload drops
-  // those too). With none drawn, all are new, unless only the transcript's
-  // last chunk was loaded: then they're all above it.
+  // here they'd land at the bottom and Load earlier would skip them); a
+  // subagent's never get here (see "subagents"). With none drawn, all are
+  // new, unless only the transcript's last chunk was loaded: then they're
+  // all above it.
   recentUnseen() {
     for (let i = this.recent.length - 1; i >= 0; i--) {
       if (this.seen.has(this.recent[i].uuid)) return this.recent.slice(i + 1);
@@ -2082,6 +2177,9 @@ class Chat {
 
   clearLog() {
     this.log.replaceChildren();
+    for (const info of this.rootChat().agents.values()) {
+      for (const card of info.cards) if (card.owner === this) info.cards.delete(card);
+    }
     this.seen.clear();
     this.tools.clear();
     this.streamingEl = null;
@@ -2121,6 +2219,7 @@ class Chat {
       return;
     }
     this.seedTasks(this.taskList, data.taskEvents);
+    if (data.agents && typeof data.agents === "object") Object.assign(this.agentStates, data.agents);
     this.replay(data, data.total);
     this.rest = data.rest;
     this.showEarlierBar();
@@ -2308,7 +2407,8 @@ class Chat {
       kind: "approval", request_id: ev.request_id, tool_use_id: req.tool_use_id ?? "",
       allow, anchor: card.anchor ?? this.lastUuid,
       request: clipValue({ tool_name: req.tool_name, display_name: req.display_name,
-                           description: req.description, input: req.input }),   // what approvalCard shows
+                           description: req.description, input: req.input,
+                           ...(typeof req.subagent === "string" ? { subagent: req.subagent } : {}) }),   // what approvalCard shows
     };
     this.placed.set(item, card);
     this.keepItem(item);
@@ -2685,6 +2785,11 @@ class Chat {
   // `size`: the event's bytes in the transcript (or its stream-json line),
   // `at`: its offset in the transcript when it comes from there.
   handle(ev, size = 0, at = -1) {
+    // A subagent's messages never go into the log (see "subagents").
+    if (ev.parent_tool_use_id && !this.agent &&
+        (ev.type === "user" || ev.type === "assistant" || ev.type === "stream_event")) {
+      return this.onSubagent(ev);
+    }
     if (ev.uuid && (ev.type === "user" || ev.type === "assistant")) {
       if (this.seen.has(ev.uuid)) return;
       this.seen.add(ev.uuid);
@@ -2753,6 +2858,13 @@ class Chat {
       saveChats();
     }
     else if (ev.subtype === "init") {
+      // A turn Claude Code started by itself, after a background subagent
+      // ended (see "subagents"): busy until its `result`, as claude.nim counts it.
+      if (!this.pending && !this.replaying) {
+        this.pending = 1;
+        this.cache.newTurn = true;
+        this.refresh();
+      }
       this.setStatus(ev.model || "");
       this.followMode(ev.permissionMode);
       if (Array.isArray(ev.tools)) {
@@ -2772,6 +2884,150 @@ class Chat {
       if (ev.status === "requesting") this.setStatus("working…");
     }
     else if (ev.subtype === "thinking_tokens") this.setStatus("thinking…");
+    else if (/^task_(?:started|progress|updated|notification)$/.test(ev.subtype ?? "")) this.onAgentEvent(ev);
+  }
+
+  // --- subagents (see the header) -------------------------------------------------
+
+  // A subagent's live message (`parent_tool_use_id`): not drawn. Its edits
+  // still reach the editor, and its open tab reads its transcript now.
+  onSubagent(ev) {
+    if (ev.type === "stream_event") return;
+    for (const block of Array.isArray(ev.message?.content) ? ev.message.content : []) {
+      if (ev.type === "assistant" && block?.type === "tool_use") {
+        const path = filePathOf(block.input);
+        if (EDIT_TOOLS.has(block.name) && typeof path === "string") this.edits.set(block.id, path);
+      } else if (ev.type === "user" && block?.type === "tool_result") {
+        const path = this.edits.get(block.tool_use_id);
+        this.edits.delete(block.tool_use_id);
+        if (path && !block.is_error) {
+          document.dispatchEvent(new CustomEvent("nimium:file-changed", { detail: { path } }));
+        }
+      }
+    }
+    agentViews.get(ev.parent_tool_use_id)?.wake(ev.uuid);
+  }
+
+  // What the chat knows of the subagent its `Agent` call `id` started
+  // (the root chat's record, made on first use).
+  agentInfo(id, description = "") {
+    const agents = this.rootChat().agents;
+    let info = agents.get(id);
+    if (!info) {
+      info = { id, agentId: "", description: "", background: false, depth: 0, state: "",
+               activity: "", tools: -1, ms: -1, cards: new Set() };
+      agents.set(id, info);
+    }
+    if (description && !info.description) info.description = description;
+    return info;
+  }
+
+  agentByAgentId(agentId) {
+    if (!agentId) return null;
+    for (const info of this.rootChat().agents.values()) if (info.agentId === agentId) return info;
+    return null;
+  }
+
+  // Draws the subagent's state on its cards (in this chat's log and in its
+  // subagents' tabs), its tab and its tab's header.
+  drawAgent(info) {
+    const text = agentStatusText(info);
+    for (const card of info.cards) {
+      card.classList.toggle("done", info.state === "done");
+      card.classList.toggle("failed", info.state === "failed");
+      card.classList.toggle("running", info.state === "running");
+      card.statusEl.textContent = text;
+    }
+    agentViews.get(info.id)?.drawState(info);
+  }
+
+  // The card of an `Agent` call: its description and status line; a click
+  // opens the subagent's tab. Its state, when a replay doesn't know it yet,
+  // comes from the server's meta.json (`agentStates`).
+  agentCard(block) {
+    const info = this.agentInfo(block.id);
+    const root = this.rootChat();
+    const saved = root.agentStates[block.id];
+    if (saved) {
+      info.agentId ||= typeof saved.agentId === "string" ? saved.agentId : "";
+      if (saved.background) info.background = true;
+      if (!agentEnded(info.state)) info.state = saved.finished ? "done" : root.running ? "running" : "stopped";
+    } else if (!info.state && !this.replaying) {
+      info.state = "running";
+    }
+    const card = el("div", "tool agent-card");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.dataset.toolUseId = block.id;
+    card.title = "Open the subagent's conversation in a tab";
+    card.append(el("span", "name", block.name), el("span", "detail", info.description || "Subagent"));
+    card.statusEl = card.appendChild(el("div", "agent-status"));
+    card.owner = this;
+    info.cards.add(card);
+    this.drawAgent(info);
+    return card;
+  }
+
+  // An `Agent` call's result: done with its counts (a foreground one), or
+  // launched in the background (its end comes later); `r` is its
+  // `tool_use_result`, when the event's only result is this one.
+  agentResult(info, block, r) {
+    if (r && typeof r === "object") {
+      if (typeof r.agentId === "string") info.agentId ||= r.agentId;
+      if (r.isAsync === true || r.status === "async_launched") {
+        info.background = true;
+        if (!info.state && !this.replaying) info.state = "running";
+      } else if (r.status === "completed") {
+        info.state = "done";
+        if (Number.isFinite(r.totalToolUseCount)) info.tools = r.totalToolUseCount;
+        if (Number.isFinite(r.totalDurationMs)) info.ms = r.totalDurationMs;
+      }
+    }
+    if (block.is_error) {
+      info.state = r === AGENT_REJECTED || textOf(block.content).startsWith(AGENT_REJECTED_TEXT)
+        ? "stopped" : "failed";
+    } else if (!info.background && !agentEnded(info.state)) info.state = "done";
+    this.drawAgent(info);
+  }
+
+  // `task_*` events: a subagent started, its progress, its end. Nested
+  // subagents' come here too (their tabs' cards show them).
+  onAgentEvent(ev) {
+    const info = typeof ev.tool_use_id === "string" && ev.tool_use_id ? this.agentInfo(ev.tool_use_id)
+               : this.agentByAgentId(ev.task_id);
+    if (!info) return;
+    if (typeof ev.task_id === "string") info.agentId ||= ev.task_id;
+    const counts = (u) => {
+      if (Number.isFinite(u?.tool_uses)) info.tools = u.tool_uses;
+      if (Number.isFinite(u?.duration_ms)) info.ms = u.duration_ms;
+    };
+    switch (ev.subtype) {
+      case "task_started":
+        if (typeof ev.description === "string") info.description ||= ev.description;
+        info.background = ev.is_backgrounded === true;
+        if (Number.isFinite(ev.spawn_depth)) info.depth = ev.spawn_depth;
+        if (!agentEnded(info.state)) info.state = "running";
+        break;
+      case "task_progress":
+        if (typeof ev.description === "string") info.activity = ev.description;
+        counts(ev.usage);
+        if (!agentEnded(info.state)) info.state = "running";
+        if (this.pending && info.activity) this.setStatus(`subagent: ${info.activity}…`);
+        break;
+      case "task_updated":
+        info.state = agentEnd(ev.patch?.status) || info.state;
+        break;
+      case "task_notification":
+        counts(ev.usage);
+        info.state = agentEnd(ev.status) || "done";
+        // Claude Code starts a turn for it next (see `onSystem`'s init).
+        if (info.background && info.depth <= 1) {
+          this.note(`↳ Subagent ${AGENT_VERBS[info.state]}: ${info.description || "a subagent"}`,
+                    info.state === "failed", "none");
+        }
+        break;
+    }
+    this.drawAgent(info);
   }
 
   onStream(ev) {
@@ -2905,7 +3161,7 @@ class Chat {
       this.note(`${textOf(ev.message?.content) || ev.error}`, true, "none");
       return;
     }
-    if (!ev.parent_tool_use_id) {
+    if (!ev.parent_tool_use_id && !this.agent) {
       this.setContext(ev.message?.usage, ev.message?.model);
       this.noteCache(ev.message?.usage, ev.message?.id, Chat.eventTime(ev));
     }
@@ -2915,7 +3171,7 @@ class Chat {
         // Already shown from the stream; render only what the stream missed.
         // A main-chain reply can be forked from (subagents' entries are in
         // their own transcripts).
-        const uuid = ev.parent_tool_use_id ? "" : ev.uuid ?? "";
+        const uuid = ev.parent_tool_use_id || this.agent ? "" : ev.uuid ?? "";
         if (this.openTextBlocks > 0 && !this.replaying) {
           this.openTextBlocks--;
           this.markForkable(this.streamed.shift(), uuid);
@@ -2942,15 +3198,29 @@ class Chat {
         }
       } else if (block.type === "tool_use") {
         if (taskMod?.isTaskCall(block)) continue;   // shown in the task list, no card
+        // A subagent's final report, sent as a tool call (see "subagents"):
+        // drawn as its reply.
+        if (block.name === "SubagentHandback" && typeof block.input?.message === "string") {
+          if (this.shown) this.append(this.replyNode(block.input.message, true));
+          continue;
+        }
         if (!this.replaying) this.setStatus(`running ${block.name}…`);
         const path = filePathOf(block.input);
         if (EDIT_TOOLS.has(block.name) && typeof path === "string" && !this.replaying) {
           this.edits.set(block.id, path);
         }
+        if (isAgentCall(block)) {   // see "subagents"
+          this.agentInfo(block.id, typeof block.input?.description === "string" ? block.input.description : "");
+        }
         if (!this.shown) continue;
-        const card = el("div", "tool");
-        const place = EDIT_PLACE_TOOLS.has(block.name) ? () => editPlace(card, block.input) : null;
-        card.append(el("span", "name", block.name), detailNode("span", "detail", block.input, "", place));
+        let card;
+        if (isAgentCall(block)) {
+          card = this.agentCard(block);
+        } else {
+          card = el("div", "tool");
+          const place = EDIT_PLACE_TOOLS.has(block.name) ? () => editPlace(card, block.input) : null;
+          card.append(el("span", "name", block.name), detailNode("span", "detail", block.input, "", place));
+        }
         this.tools.set(block.id, card);
         this.append(card);
         if (this.replaying) this.placeItems(this.itemsBy().byTool.get(block.id));   // its approval
@@ -2973,6 +3243,19 @@ class Chat {
         this.finishTasks();   // the turn before it ended
         if (this.shown) this.append(el("div", "msg user", block.text));
         if (!this.target) this.cache.newTurn = true;   // its next call starts the turn
+      } else if (block.type === "task_notification") {
+        // The prompt of the turn Claude Code started when a background
+        // subagent ended (only in transcripts; see "subagents").
+        this.finishTasks();   // the turn before it ended
+        if (!this.target) this.cache.newTurn = true;
+        const info = this.agentInfo(block.tool_use_id ?? "");
+        info.background = true;
+        info.state = agentEnd(block.status) || "done";
+        if (Number.isFinite(block.tool_uses)) info.tools = block.tool_uses;
+        if (Number.isFinite(block.duration_ms)) info.ms = block.duration_ms;
+        this.drawAgent(info);
+        const name = info.description || /"(.*)"/.exec(block.summary ?? "")?.[1] || "a subagent";
+        this.note(`↳ Subagent ${AGENT_VERBS[info.state]}: ${name}`, info.state === "failed", "none");
       } else if (block.type === "tool_result") {
         const path = this.edits.get(block.tool_use_id);
         this.edits.delete(block.tool_use_id);
@@ -2980,9 +3263,11 @@ class Chat {
           document.dispatchEvent(new CustomEvent("nimium:file-changed", { detail: { path } }));
         }
         const card = this.tools.get(block.tool_use_id);
+        const agent = this.rootChat().agents.get(block.tool_use_id);
+        if (agent) this.agentResult(agent, block, single ? ev.tool_use_result : null);
         if (!card) continue;
-        card.classList.add(block.is_error ? "failed" : "done");
-        if (block.is_error) card.append(el("pre", "output", textOf(block.content).slice(0, 2000)));
+        if (!agent) card.classList.add(block.is_error ? "failed" : "done");
+        if (block.is_error && agent?.state !== "stopped") card.append(el("pre", "output", textOf(block.content).slice(0, 2000)));
         else if (single) card.editPlace = patchPlace(ev.tool_use_result?.structuredPatch);
       } else if (block.type === "text" && block.text.startsWith("[Request interrupted")) {
         this.endStreaming();
@@ -2998,6 +3283,10 @@ class Chat {
     if (this.seen.has(ev.request_id)) return;
     this.seen.add(ev.request_id);
     this.setStatus("waiting for approval");
+    // A subagent's tool (`agent_id`, see "subagents"): the card names it.
+    if (typeof req.agent_id === "string" && req.agent_id) {
+      req.subagent = this.agentByAgentId(req.agent_id)?.description || "";
+    }
     document.dispatchEvent(new CustomEvent("nimium:approval-waiting", { detail: { sessionId: this.id } }));
     if (!this.shown) return;   // drawn by `rebuild`, from claudeSessionState
     const card = this.approvalCard(req);
@@ -3017,7 +3306,9 @@ class Chat {
   approvalCard(req) {
     const card = el("div", "approval");
     const q = el("p", "question");
-    q.append("Claude wants to use ", el("strong", "", String(req.display_name || req.tool_name || "a tool")));
+    const who = typeof req.subagent !== "string" ? "Claude"
+              : req.subagent ? `The subagent “${req.subagent}”` : "A subagent";
+    q.append(`${who} wants to use `, el("strong", "", String(req.display_name || req.tool_name || "a tool")));
     if (toolDetail(req.input) || req.description) {
       q.append(": ", detailNode("code", "", req.input, req.description));
     }
@@ -3060,6 +3351,142 @@ class Chat {
     }
     this.refresh();
   }
+}
+
+// --- subagents' tabs (see "subagents" in the header) -------------------------------
+
+// A subagent's read-only tab: drawn from its transcript, read again while
+// it runs. `sessions`: where its files may be (its chat's session, then a
+// fork's parent, whose folder has the calls the fork copied).
+class SubagentView extends Chat {
+  constructor(root, toolUseId, title) {
+    super({ id: `agent-${toolUseId}`, title, agent: { root, toolUseId } });
+    this.sessions = [...new Set([root.id, root.fork?.from].filter(Boolean))];
+    this.next = 0;            // the transcript byte the next read starts at
+    this.finished = false;    // nothing more will come: no more reads
+    this.closed = false;
+    this.reading = null;      // the read in flight
+    this.again = false;       // read once more when it ends
+    this.timer = 0;
+    this.misses = 0;          // reads that found no transcript
+    this.first = true;
+    this.sawFinished = false; // a read said it has finished (its last record may still come)
+    this.setStatus("loading…");
+  }
+
+  restore() {
+    this.ready = this.read();
+    return this.ready;
+  }
+
+  // A live message of the subagent arrived: read now, unless it's drawn.
+  wake(uuid) {
+    if (!uuid || !this.seen.has(uuid)) this.read();
+  }
+
+  async read() {
+    if (this.closed || this.finished) return;
+    if (this.reading) { this.again = true; return; }
+    clearTimeout(this.timer);
+    this.reading = this.readOnce();
+    try { await this.reading; } finally { this.reading = null; }
+    if (this.again) { this.again = false; return this.read(); }
+    if (!this.closed && !this.finished) this.timer = setTimeout(() => this.read(), SUBAGENT_READ_MS);
+  }
+
+  async readOnce() {
+    const id = this.agent.toolUseId, root = this.rootChat();
+    let data = null;
+    try {
+      for (const sid of this.sessions) {
+        data = await neel.subagentTranscript(sid, id, this.next);
+        if (data.found) { this.sessions = [sid]; break; }
+      }
+    } catch (e) {
+      this.finished = true;
+      this.note(`Could not read the subagent's transcript: ${e.message}`, true, "none");
+      this.drawState(this.agentInfo(id));
+      return;
+    }
+    if (this.closed) return;
+    const info = this.agentInfo(id, data?.description ?? "");
+    if (!data?.found) {
+      // Not written yet (it is starting), or not there: an old Claude Code,
+      // a moved or deleted transcript.
+      if (!root.running || ++this.misses >= SUBAGENT_MISSES) {
+        this.finished = true;
+        this.note("This subagent's transcript wasn't found in ~/.claude/projects: it hasn't started, " +
+                  "or it was moved or deleted.", false, "none");
+      }
+      this.drawState(info);
+      return;
+    }
+    Object.assign(root.agentStates, data.agents ?? {});
+    if (data.background) info.background = true;
+    if (data.description && this.title === "⤷ Subagent") this.setTitle(`⤷ ${data.description}`);
+    const log = this.log;
+    const atBottom = this.first || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    this.replaying = true;
+    try { for (const ev of data.events) this.handle(ev); } finally { this.replaying = false; }
+    this.next = data.next;
+    if (data.events.length) {
+      if (atBottom) log.scrollTop = log.scrollHeight;
+      this.drawDiagrams();
+    }
+    this.first = false;
+    if (data.finished) {
+      // meta.json says so about 0.1 s before the last record is written:
+      // done once a read after that brings nothing new.
+      if (this.sawFinished && !data.events.length) this.finished = true;
+      this.sawFinished = true;
+      if (!agentEnded(info.state)) info.state = "done";
+    } else if (!root.running) {
+      this.finished = true;   // its Claude Code is gone: it never will
+      if (!agentEnded(info.state)) info.state = "stopped";
+    }
+    this.drawAgent(info);
+  }
+
+  // The tab's dot and the header's status line.
+  drawState(info) {
+    const running = !this.finished && !this.closed;
+    this.tab.classList.toggle("busy", running);
+    this.setStatus(agentStatusText(info) || (running ? "running…" : ""));
+  }
+
+  refresh() {
+    this.stopBtn.hidden = true;
+  }
+
+  dispose() {
+    this.closed = true;
+    clearTimeout(this.timer);
+    if (agentViews.get(this.agent.toolUseId) === this) agentViews.delete(this.agent.toolUseId);
+  }
+}
+
+// Opens (or shows) the tab of the subagent the `Agent` call `toolUseId`
+// started, clicked in `from` (a chat or a subagent's tab): right after
+// `from`'s tab, after the subagent tabs of its chat that follow it.
+function openAgent(from, toolUseId) {
+  if (!toolUseId) return;
+  const open = agentViews.get(toolUseId);
+  if (open) { activate(open.id); return; }
+  const root = from.rootChat();
+  if (!chats.has(root.id)) return;
+  const info = root.agents.get(toolUseId);
+  const view = new SubagentView(root, toolUseId, `⤷ ${info?.description || "Subagent"}`);
+  agentViews.set(toolUseId, view);
+  const order = [...chats.values()];
+  let i = order.indexOf(from);
+  if (i < 0) i = order.indexOf(root);
+  while (i + 1 < order.length && order[i + 1].agent?.root === root) i++;
+  order[i].tab.after(view.tab);
+  order.splice(i + 1, 0, view);
+  chats.clear();
+  for (const c of order) chats.set(c.id, c);
+  activate(view.id);
+  view.restore();
 }
 
 // --- reviewing Claude's edits ---
@@ -3421,7 +3848,8 @@ function activate(id) {
   chats.get(id)?.tab.scrollIntoView({ block: "nearest", inline: "nearest" });   // a bar that scrolls
   $("#empty").hidden = chats.size > 0;
   showAsides();
-  chats.get(id)?.input.focus();
+  const shown = chats.get(id);
+  (shown?.agent ? shown.log : shown?.input)?.focus();   // a subagent's tab has no message box
   document.dispatchEvent(new CustomEvent("nimium:chat-activated", { detail: { sessionId: id } }));
 }
 
@@ -3621,6 +4049,7 @@ import("./aside.js").then(({ setupAsides }) => {
     // The chat or aside whose log holds `node`, if any.
     logOf(node) {
       const c = chats.get(activeId);
+      if (c?.agent) return null;   // no side questions about a subagent's tab
       if (c?.log.contains(node)) return { kind: "chat", owner: c, log: c.log };
       const a = c && asides.get(c.id);
       if (a?.log.contains(node)) return { kind: "aside", owner: a, log: a.log };
@@ -3652,6 +4081,9 @@ import("./tabdrag.js").then(({ setupTabDrag }) => setupTabDrag($("#tab-list"), {
 async function closeChat(id) {
   const chat = chats.get(id);
   if (!chat) return;
+  // Its subagents' tabs go with it (see "subagents").
+  for (const view of [...agentViews.values()]) if (view.rootChat() === chat) closeChat(view.id);
+  chat.dispose?.();
   const ids = [...chats.keys()];
   if (asides.has(id)) discardAsideChat(asides.get(id));
   speech?.stopFor(id);   // its reply stops being read
@@ -3798,7 +4230,11 @@ const reference = (path, lines) => `(Reference: ${path}${lines ? `, ${lines}` : 
 // has selected stays: the references go in after it.
 function insertReferences(refs) {
   if (!refs.length) return;
-  const chat = chats.get(activeId) ?? newChat();
+  let chat = chats.get(activeId) ?? newChat();
+  if (chat.agent) {   // a subagent's tab has no message box: its chat's
+    chat = chat.rootChat();
+    activate(chat.id);
+  }
   window.nimiumLayout?.showPanel("chat");
   const ta = chat.input;
   const at = ta.selectionEnd, v = ta.value;

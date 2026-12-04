@@ -260,6 +260,57 @@ try:
     firstUsage{"cache_read_input_tokens"}.getInt > 0, $firstUsage
   stopSession(aside)
 
+  echo "a background subagent (its approval, the turn it starts, its transcript)"
+  writeFile(work / "sub-in.txt", "alpha\n")
+  let sub = newSessionId()
+  startSession(sub, opts, collect, 42)
+  sendUserMessage(sub, "Use your Agent tool once, leaving run_in_background at its default, " &
+    "model haiku. Tell the subagent to Read sub-in.txt, then use the Write tool to create " &
+    "sub-out.txt containing the word gamma, then reply with the word it read. " &
+    "Then tell me it is running; do nothing else.")
+  let isAgentCall = proc(e: JsonNode): bool =
+    e{"type"}.getStr == "assistant" and e{"parent_tool_use_id"}.kind != JString and
+      e{"message", "content"}.getElems.anyIt(it{"type"}.getStr == "tool_use" and it{"name"}.getStr == "Agent")
+  let (agentEv, _) = waitFor(sub, "Agent call", isAgentCall)
+  var callId = ""
+  for b in agentEv{"message", "content"}.getElems:
+    if b{"name"}.getStr == "Agent": callId = b{"id"}.getStr
+  let (started, _) = waitFor(sub, "task_started", isType("system", "task_started"))
+  check "task_started names the call", started{"tool_use_id"}.getStr == callId, $started
+  let (subReq, subReqAt) = waitFor(sub, "the subagent's approval", isPermissionRequest)
+  check "a subagent's approval carries its agent id",
+    subReq{"request", "agent_id"}.getStr == started{"task_id"}.getStr and
+    subReq{"request", "tool_name"}.getStr == "Write", $subReq{"request"}
+  respondPermission(sub, subReq["request_id"].getStr, allow = true)
+  let (_, done1) = waitFor(sub, "the first result", isType("result"))
+  let (_, noteAt) = waitFor(sub, "task_notification", isType("system", "task_notification"),
+                            max(done1, subReqAt))
+  # The turn Claude Code starts by itself counts as open until its result.
+  let (_, initAt) = waitFor(sub, "the unprompted turn", isType("system", "init"), noteAt)
+  var openSeen = 0
+  let deadline = epochTime() + 120
+  while epochTime() < deadline:
+    openSeen = max(openSeen, sessionState(sub).openTurns)
+    if snapshot(sub)[initAt + 1 .. ^1].anyIt(it{"type"}.getStr == "result"): break
+    sleep 20
+  discard waitFor(sub, "the second result", isType("result"), initAt)
+  check "unprompted turn counted", openSeen == 1, $openSeen
+  check "and closed by its result", sessionState(sub).openTurns == 0
+  check "the subagent wrote", fileExists(work / "sub-out.txt")
+  let subPath = findTranscript(defaultProjectsDir(), work, sub)
+  let subRead = loadSubagent(subPath, callId)
+  check "subagent transcript found", subRead{"found"}.getBool and subRead{"finished"}.getBool and
+    subRead{"background"}.getBool, $subRead{"agentId"}
+  let subTools = subRead{"events"}.getElems.filterIt(it{"type"}.getStr == "assistant")
+    .mapIt(it{"message", "content"}.getElems).concat.filterIt(it{"type"}.getStr == "tool_use")
+    .mapIt(it{"name"}.getStr)
+  check "its tools are there", "Read" in subTools and "Write" in subTools, $subTools
+  let mainEvs = loadTranscript(subPath, maxBytes = 0)["events"].getElems
+  check "the notification is in the main transcript", mainEvs.anyIt(
+    it{"message", "content"}.getElems.anyIt(it{"type"}.getStr == "task_notification" and
+                                            it{"tool_use_id"}.getStr == callId))
+  stopSession(sub)
+
   echo "Haiku helper (nimium/haiku)"
   let haikuFiles = toSeq(walkDirRec(haikuWorkDir())).len
   let (spoken, speakErr, speakSecs) = haikuCall(hkSpeak, SpeakPrompt, speakMessage(
