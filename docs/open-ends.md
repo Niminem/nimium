@@ -36,10 +36,10 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   that wrote no `.meta.json` files, or whose files are gone, opens a tab
   that says its transcript wasn't found.
 
-- `nim check` problems are kept for one run of Nimium (they survive a page
-  reload): a restart empties the list until the next save. Files Claude
-  changes through Bash are not checked
-  (only Edit/Write/MultiEdit/NotebookEdit report paths).
+- `nim check` after a turn sees `.nim` files changed while the turn ran
+  (docs/code-intelligence.md). A background Bash command that changes
+  files after its turn ended is not seen, nor are files over quick open's
+  cap (20,000 files) or ones git ignores.
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved
   edits in other open files. `sug` on a blank line needs a workaround

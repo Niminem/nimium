@@ -38,8 +38,23 @@
 ## the real compiler, not choosenim's shim on PATH: killing the shim would
 ## leave the real one running (`toolchain.nim`). The procs take the
 ## workspace root and are safe on Neel's worker threads.
+##
+## Stamps. A `FileStamp` (modified time in ns, size) tells that a file
+## changed. Two uses, both decided 2026-12-04 (docs/code-intelligence.md):
+## - Changes through Bash. Only Edit/Write/... report the files they change,
+##   so `nimium.nim` takes `nimStampsIn` (every `.nim` file quick open would
+##   list) when a chat's turn starts and again when it ends;
+##   `changedNimFiles` gives what the turn changed or deleted, by any means.
+## - Kept across restarts. The page's problems are written to
+##   `.nimium/problems.json` with the stamp of every file they involve,
+##   taken when the check ran. `keptProblems` brings back on start only the
+##   problems whose file and checked file still have that stamp: nothing
+##   runs, and nothing changed while Nimium was stopped shows. A problem
+##   can still be stale through an import that changed, the same as during
+##   a run (saving a.nim doesn't check b.nim that imports it).
 
-import std/[os, osproc, strutils, parseutils, sequtils, locks, tables, times, atomics]
+import std/[os, osproc, strutils, parseutils, sequtils, locks, tables, times, atomics,
+            json, algorithm]
 import files, pipes, toolchain
 
 const
@@ -268,3 +283,92 @@ proc checkIn*(root, rel: string; nimPath = ""; timeoutMs = CheckTimeoutMs): Chec
     result.problems.add Problem(severity: "error", path: checked, line: 1, col: 1,
       message: "nim check failed (exit code " & $code & ")" &
                (if tail.len > 0 and tail[^1].len > 0: ":\n" & tail[max(0, tail.len - 10) .. ^1].join("\n") else: ""))
+
+# --- stamps (see the header) -------------------------------------------------------
+
+type
+  FileStamp* = object
+    ## What a file looked like on disk: enough to tell that it changed.
+    mtime*: int64   ## modified time in ns since the epoch; -1 when missing
+    size*: int64
+
+  NimStamps* = Table[string, FileStamp]
+    ## Workspace-relative `/`-separated path -> its stamp.
+
+  NimChanges* = object
+    changed*: seq[string]   ## added or modified, sorted
+    deleted*: seq[string]   ## sorted
+
+const Missing* = FileStamp(mtime: -1, size: -1)
+
+proc stampAt(path: string): FileStamp =
+  try:
+    if not fileExists(path): return Missing
+    let info = getFileInfo(path)
+    let t = info.lastWriteTime
+    FileStamp(mtime: t.toUnix * 1_000_000_000 + t.nanosecond, size: info.size)
+  except CatchableError:
+    Missing
+
+proc fileStampIn*(root, rel: string): FileStamp =
+  ## The stamp of a workspace file; `Missing` when it is gone or the path is
+  ## refused. Never raises.
+  try: stampAt(resolveInside(root, rel))
+  except CatchableError: Missing
+
+proc nimStampsIn*(root: string): NimStamps =
+  ## Every `.nim` file quick open would list (`listFilesIn`: no dot-folders,
+  ## nimcache or what git ignores, the same cap), with its stamp. Never
+  ## raises: an unreadable workspace gives none.
+  try:
+    let top = resolveInside(root, "")
+    for rel in listFilesIn(root).paths:
+      if rel.toLowerAscii.endsWith(".nim"):
+        let s = stampAt(top / rel)
+        if s.mtime >= 0: result[rel] = s
+  except CatchableError:
+    discard
+
+proc changedNimFiles*(before, after: NimStamps): NimChanges =
+  ## What changed between two `nimStampsIn`.
+  for rel, s in after:
+    if before.getOrDefault(rel, Missing) != s: result.changed.add rel
+  for rel in before.keys:
+    if rel notin after: result.deleted.add rel
+  result.changed.sort
+  result.deleted.sort
+
+proc toJson*(s: FileStamp): JsonNode = %[%s.mtime, %s.size]
+
+proc toStamp*(n: JsonNode): FileStamp =
+  ## The other way round; `Missing` for anything else.
+  if n == nil or n.kind != JArray or n.len != 2 or n[0].kind != JInt or n[1].kind != JInt:
+    return Missing
+  FileStamp(mtime: n[0].getBiggestInt, size: n[1].getBiggestInt)
+
+proc keptProblems*(root: string; saved: JsonNode): JsonNode =
+  ## What `.nimium/problems.json` held (`{"checked", "problems", "stamps"}`)
+  ## minus the problems that may no longer hold: those whose file or
+  ## checked file (`path`, `source`) has no stamp, or a different one now.
+  ## Same shape; `checked` only when a problem is left, `stamps` only for
+  ## the files still involved.
+  var stamps = newJObject()
+  var kept = newJArray()
+  let savedStamps = if saved != nil and saved.kind == JObject: saved{"stamps"} else: nil
+  var seen: Table[string, bool]   # path -> unchanged since it was stamped
+  proc unchanged(rel: string): bool =
+    if rel in seen: return seen[rel]
+    let was = if savedStamps != nil and savedStamps.kind == JObject: savedStamps{rel}.toStamp
+              else: Missing
+    result = was.mtime >= 0 and fileStampIn(root, rel) == was
+    seen[rel] = result
+    if result: stamps[rel] = was.toJson
+  let problems = if saved != nil and saved.kind == JObject: saved{"problems"} else: nil
+  if problems != nil and problems.kind == JArray:
+    for p in problems:
+      if p.kind != JObject: continue
+      let path = p{"path"}.getStr
+      let source = p{"source"}.getStr
+      if path.len == 0 or source.len == 0: continue
+      if unchanged(path) and unchanged(source): kept.add p
+  %*{"checked": kept.len > 0, "problems": kept, "stamps": stamps}

@@ -29,7 +29,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/gitignore.nim` | What git ignores, read without git: `.gitignore` files (also those above a workspace inside a repository), `info/exclude`, nested repositories starting over, gitignore(5) patterns; used by the walk for quick open |
 | `src/nimium/search.nim` | Find in files: plain-text search over quick open's file list (files over 50 MB in 16 MiB chunks), numbered searches so a newer one cancels older ones |
-| `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser, placing problems in the workspace |
+| `src/nimium/nimcheck.nim` | `nim check` on one file, the compiler-message parser, placing problems in the workspace, file stamps (the `.nim` files a turn changed, Bash included; problems kept across restarts) |
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |

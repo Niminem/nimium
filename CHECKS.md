@@ -96,8 +96,11 @@ Then in Chrome by hand:
   any launch of a `.pdf`: that's Windows asking, not a failure.
 - `nim check` on save and after a Claude turn, the problems panel; a click
   on a problem opens the file at its line. After a page reload the counts,
-  the panel and the marks in the editor are back at once; after a restart
-  of Nimium the list is empty.
+  the panel and the marks in the editor are back at once. After a restart
+  of Nimium they are back too, except for the problems of a file changed
+  while Nimium was stopped (and those another file's check found in it).
+  A `.nim` file Claude changes through Bash (`sed`, `echo >`) is checked
+  when the turn ends; one it deletes through Bash loses its problems.
 - Definition popup, read-only stdlib tab, unlock and save; Ctrl+Space with
   filtering and Enter, the crash retry on a file that imports Neel;
   Alt+click for a second cursor.
@@ -663,6 +666,12 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: `nim check` for files changed through Bash and after a
+  restart, by hand in Chrome with a Haiku chat: Claude's own Bash
+  writing an error, fixing it and deleting the file; 25 files made
+  through Bash (20 checked, the notice for 5); problems back after a
+  reload and a restart, gone for a file edited while Nimium was stopped.
 
 - 2026-12-04: files git ignores (in the quick open check), by hand in
   Chrome: quick open, find in files and `@` in the chat leave them out,

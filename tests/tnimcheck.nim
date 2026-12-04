@@ -3,7 +3,7 @@
 ##
 ##   nim r tests/tnimcheck.nim
 
-import std/[os, strutils, unittest]
+import std/[os, strutils, unittest, json, tables, times]
 import ../src/nimium/[nimcheck, files]
 
 const sample = """
@@ -162,5 +162,90 @@ suite "checkIn (runs nim)":
     check older.status == "cancelled"
     check newer.status == "done"
     check newer.exitCode == 0
+
+suite "stamps":
+  let sws = base / "stamps"
+  createDir(sws / "src")
+  createDir(sws / "nimcache")
+  createDir(sws / ".hidden")
+  writeFile(sws / "a.nim", "echo 1\n")
+  writeFile(sws / "src" / "b.nim", "echo 2\n")
+  writeFile(sws / "src" / "notes.txt", "not nim\n")
+  writeFile(sws / "nimcache" / "c.nim", "skipped\n")
+  writeFile(sws / ".hidden" / "d.nim", "skipped\n")
+  writeFile(sws / "src" / "gen.nim", "ignored\n")
+  writeFile(sws / ".gitignore", "src/gen.nim\n")
+
+  proc touchLater(path, text: string) =
+    ## Writes `text` with a modified time 10 s later than before, so the
+    ## change shows whatever the file system's time resolution.
+    let t = getLastModificationTime(path)
+    writeFile(path, text)
+    setLastModificationTime(path, t + initDuration(seconds = 10))
+
+  test "the .nim files quick open would list":
+    let s = nimStampsIn(sws)
+    check s.len == 2
+    check "a.nim" in s
+    check "src/b.nim" in s
+    check s["a.nim"].size == 7
+
+  test "changed, added and deleted files":
+    let before = nimStampsIn(sws)
+    touchLater(sws / "a.nim", "echo 10\n")
+    writeFile(sws / "src" / "new.nim", "echo 3\n")
+    removeFile(sws / "src" / "b.nim")
+    writeFile(sws / "src" / "notes.txt", "changed, but not nim\n")
+    let ch = changedNimFiles(before, nimStampsIn(sws))
+    check ch.changed == @["a.nim", "src/new.nim"]
+    check ch.deleted == @["src/b.nim"]
+    check changedNimFiles(before, before).changed.len == 0
+
+  test "a stamp survives JSON":
+    let s = fileStampIn(sws, "a.nim")
+    check s.mtime > 0
+    check s.toJson.toStamp == s
+    check parseJson($s.toJson).toStamp == s
+    check fileStampIn(sws, "nope.nim") == Missing
+    check fileStampIn(sws, "../outside.nim") == Missing
+    check newJString("x").toStamp == Missing
+
+  test "kept problems are those whose files haven't changed":
+    writeFile(sws / "src" / "b.nim", "echo 2\n")
+    writeFile(sws / "c.nim", "echo 4\n")
+    let a = fileStampIn(sws, "a.nim")
+    let b = fileStampIn(sws, "src/b.nim")
+    let c = fileStampIn(sws, "c.nim")
+    let saved = %*{
+      "checked": true,
+      "problems": [
+        {"severity": "error", "path": "a.nim", "line": 1, "col": 1, "message": "x", "source": "a.nim"},
+        {"severity": "error", "path": "src/b.nim", "line": 1, "col": 1, "message": "y", "source": "a.nim"},
+        {"severity": "error", "path": "c.nim", "line": 1, "col": 1, "message": "z", "source": "c.nim"},
+        {"severity": "error", "path": "src/new.nim", "line": 1, "col": 1, "message": "no stamp", "source": "src/new.nim"},
+        {"severity": "error", "path": "", "line": 1, "col": 1, "message": "no path", "source": "a.nim"}],
+      "stamps": {"a.nim": a.toJson, "src/b.nim": b.toJson, "c.nim": c.toJson}}
+    var kept = keptProblems(sws, saved)
+    check kept["checked"].getBool
+    check kept["problems"].len == 3
+    check kept["stamps"].len == 3
+    # b.nim changed: a.nim's problem in b.nim goes, its own stays.
+    touchLater(sws / "src" / "b.nim", "echo 20\n")
+    kept = keptProblems(sws, saved)
+    check kept["problems"].len == 2
+    check kept["problems"][0]["message"].getStr == "x"
+    check "src/b.nim" notin kept["stamps"]
+    # c.nim deleted, a.nim changed: nothing is left.
+    removeFile(sws / "c.nim")
+    touchLater(sws / "a.nim", "echo 100\n")
+    kept = keptProblems(sws, saved)
+    check kept["problems"].len == 0
+    check not kept["checked"].getBool
+
+  test "nothing kept, or something that isn't a list":
+    for saved in [newJNull(), newJArray(), %*{"problems": 3}, %*{"problems": [], "stamps": 1}]:
+      let kept = keptProblems(sws, saved)
+      check kept["problems"].len == 0
+      check not kept["checked"].getBool
 
 removeDir(base)

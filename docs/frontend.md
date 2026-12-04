@@ -10,7 +10,10 @@ and keep it up to date when you do.
   `window.nimiumEditor.openFile(rel, {focus, preview})` and `refreshTree()`
   (`openFile`, `reveal` and `openExternal` open in the preview tab unless
   passed `preview: false`), plus DOM events
-  `nimium:file-changed` {path} and `nimium:turn-ended`. The other way
+  `nimium:file-changed` {path} and `nimium:turn-ended`; also
+  `nimium:nim-files-changed` {changed, deleted} (workspace-relative
+  `.nim` paths the server saw change during the turn, Bash included),
+  just before `nimium:turn-ended`, which only problems.js listens to. The other way
   round, Mod+L in the editor calls `nimiumChat.addReferences([{path,
   lines}])`, which also opens a folded chat (`nimiumLayout.showPanel`).
   A tree row dragged onto the chat is no call: editor.js puts the row's

@@ -78,8 +78,11 @@
 //
 // The editor (editor.js) is told about changes through DOM events on
 // `document`: `nimium:file-changed` {path} when an Edit/Write/MultiEdit/
-// NotebookEdit tool succeeds, and `nimium:turn-ended` after each turn (Bash
-// may have changed anything). Paths in tool cards open through
+// NotebookEdit tool succeeds, `nimium:nim-files-changed` {changed, deleted}
+// just before a turn ends when the server saw `.nim` files change during it
+// by any means, Bash included (its `nim-files` event; nimium.nim), and
+// `nimium:turn-ended` after each turn (Bash may have changed anything).
+// Paths in tool cards open through
 // `window.nimiumEditor.openFile`, an Edit's at the edit (see "tool cards").
 // The files Claude changed are under review (review.js, the server's
 // review.nim); each chat shows them in a bar above its message box (see
@@ -2834,6 +2837,14 @@ class Chat {
       case "started": this.running = true; break;
       case "error": this.note(ev.message, true); break;
       case "stderr": console.debug(`[claude ${this.id}]`, ev.text); break;
+      case "nim-files":
+        if (!this.replaying) {
+          document.dispatchEvent(new CustomEvent("nimium:nim-files-changed", { detail: {
+            changed: Array.isArray(ev.changed) ? ev.changed : [],
+            deleted: Array.isArray(ev.deleted) ? ev.deleted : [],
+          } }));
+        }
+        break;
       case "exited":
         this.running = false;
         if (this.quietExit) {
