@@ -3,7 +3,7 @@
 ##
 ##   nim r tests/thistory.nim
 
-import std/[os, json, strutils, times, unittest, algorithm, sequtils]
+import std/[os, osproc, json, strutils, times, unittest, algorithm, sequtils, tables]
 from std/unicode import validateUtf8
 import ../src/nimium/history
 
@@ -466,6 +466,34 @@ suite "history":
   test "ids that are not session ids are refused":
     expect HistoryError:
       discard findTranscript(projects, ws, r"..\..\secrets")
+
+  test "open chats: live processes' files only, by session id":
+    let dir = base / "sessions"
+    createDir(dir)
+    # A process that has exited: its file stays behind, as after a crash.
+    let p = startProcess(getCurrentCompilerExe(), args = ["--version"], options = {poStdErrToStdOut})
+    let gone = p.processID
+    discard p.waitForExit
+    p.close
+    check not processAlive(gone)
+    let me = getCurrentProcessId()
+    check processAlive(me)
+    check not processAlive(0) and not processAlive(-1)
+    writeFile(dir / $me & ".json", $ %*{"pid": me, "sessionId": idA, "entrypoint": "cli", "kind": "interactive"})
+    writeFile(dir / "1.json", $ %*{"pid": me, "sessionId": idA, "entrypoint": "sdk-cli"})
+    writeFile(dir / $gone & ".json", $ %*{"pid": gone, "sessionId": idB, "entrypoint": "claude-desktop"})
+    writeFile(dir / "2.json", $ %*{"pid": me, "sessionId": "../not-an-id"})
+    writeFile(dir / "3.json", "{\"pid\": ")   # half written
+    writeFile(dir / "4.json", $ %*[me, idB])
+    writeFile(dir / $me & ".abc.key", $ %*{"pid": me, "sessionId": idB})
+    let open = openChats(dir)
+    check open.len == 1
+    check open.getOrDefault(idA).sorted == @["cli", "sdk-cli"]
+    check idB notin open
+    check openChats(base / "no-such-folder").len == 0
+    check openPlace("cli") == "a terminal"
+    check openPlace("claude-desktop") == "the Claude desktop app"
+    check openPlace("sdk-cli") == "another program"
 
   test "names: free as they are, else the next free number":
     check freeTitle("Fix the parser", ["Other"]) == "Fix the parser"

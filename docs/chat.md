@@ -306,6 +306,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   that part loads). Notes a redraw makes again by itself ("Stopped.", "The
   conversation was compacted here.", loading and transcript-missing notes,
   "Send a message to continue") and the "active in the <app>" warning are
+  and "opened here as a fork" notes are
   not kept, so nothing shows twice. At most 300 items per chat, the oldest
   dropped first. Deleting a chat deletes its file (below).
 
@@ -329,7 +330,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Claude Code everywhere, in the same words on every OS ("goes to the
   trash", then "the claude command, IDEs, the Claude desktop app and so
   on"; the user's wording, 2026-12-02, after trying it), and warns when it
-  was active in another app in the last 10 minutes. On
+  is open in another app right now (see "Chats open in another app";
+  where that can't be told, when another app wrote it in the last 10
+  minutes). On
   Linux it fails with "not supported on this platform yet" until the
   trash is built there (open-ends.md). The server only deletes a chat it
   lists for the workspace, by its id; no path comes from the page.
@@ -351,6 +354,24 @@ a line in CLAUDE.md's "Ruled out or left for later".
   back is switching tabs. Nothing runs until its first message. Forks
   are expected to be short-lived: deleting one is the history list's
   delete.
+
+- **Chats open in another app** (decided 2026-12-04): a chat from the
+  history list that another Claude Code (a terminal, VS Code, the
+  desktop app) has open right now **opens as a fork**, so two processes
+  never write to one transcript. Before, Nimium resumed it and only
+  warned when the transcript had changed in the last 10 minutes; the
+  fork costs a second chat in the history list. **Open right now, not
+  "written lately"**: every running Claude Code keeps
+  `~/.claude/sessions/<pid>.json` naming its session (FINDINGS.md "Live
+  sessions"), and a file counts while its process lives, so a chat
+  closed elsewhere a minute ago resumes as usual and one open but idle
+  for an hour still forks. **Automatic, no question**: the fork is a
+  "↳ <title>" tab like the reply's fork, of the newest entry when it
+  opens (what the log shows), with a note saying why and that closing
+  the chat in the other app and opening it again continues the original.
+  Opening it again while that fork is unsent shows the same tab. The
+  10-minute warning stays only where Claude Code keeps no such files
+  (an older version).
 
 - **Subagents** (decided 2026-12-04; built 2026-12-04, notes below; how
   Claude Code reports them is in FINDINGS.md "Subagents"): what a subagent does is

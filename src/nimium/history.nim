@@ -82,11 +82,26 @@
 ## "What Claude Code keeps per session"). Only a session `listChats` lists
 ## for the workspace is touched, found by its id; no path comes from the page.
 ##
+## Chats open elsewhere (decided 2026-12-04, docs/chat.md "Chats open in
+## another app"). Every running Claude Code process, `claude -p` included,
+## keeps `~/.claude/sessions/<pid>.json` with its `pid`, the `sessionId` it
+## is on (the resumed one for `--resume`, a fork's own for
+## `--fork-session`) and its `entrypoint`, and removes it when it exits
+## (2.1.330, FINDINGS.md "Live sessions"). `openChats` reads those files and
+## keeps the ones whose process is still alive (`processAlive`), so a
+## crashed process's file doesn't count; a reused pid can make a closed
+## chat count as open, which only costs a fork. Nimium's own chats are in
+## there too (`sdk-cli`): nimium.nim leaves out the one it runs itself.
+##
 ## Everything here is pure: it takes the projects folder and the workspace
 ## path, so tests can point it at a temporary folder.
 
 import std/[os, strutils, json, tables, sets, times, locks, algorithm]
 import files
+when defined(windows):
+  import std/winlean
+else:
+  import std/posix
 
 type
   ChatSummary* = object
@@ -341,6 +356,53 @@ proc listChats*(projects, cwd: string): seq[ChatSummary] {.gcsafe.} =
   for s in result:
     if not seen.containsOrIncl(s.id): unique.add s
   result = unique
+
+# --- chats open in a running Claude Code ---------------------------------------------
+
+proc defaultSessionsDir*(): string =
+  ## Where Claude Code keeps a file per running process (see "Chats open
+  ## elsewhere"); like `defaultProjectsDir`, `CLAUDE_CONFIG_DIR` isn't honoured.
+  getHomeDir() / ".claude" / "sessions"
+
+proc processAlive*(pid: int): bool =
+  ## Whether a process with this id exists (one we may not query counts).
+  if pid <= 0: return false
+  when defined(windows):
+    const ErrorAccessDenied = 5
+    let h = openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, DWORD(pid))
+    if h == 0: return getLastError() == ErrorAccessDenied
+    defer: discard closeHandle(h)
+    var code: int32
+    getExitCodeProcess(h, code) != 0 and code == STILL_ACTIVE
+  else:
+    posix.kill(Pid(pid), 0) == 0 or errno == EPERM
+
+proc openChats*(sessionsDir: string): Table[string, seq[string]] =
+  ## The sessions running Claude Code processes have open, by session id,
+  ## with each process's entrypoint (`cli`, `claude-desktop`, `sdk-cli`,
+  ## ...; one per process, so a session open twice has two). Files that
+  ## don't parse, or whose process is gone, are skipped.
+  if not dirExists(sessionsDir): return
+  for kind, path in walkDir(sessionsDir):
+    if kind != pcFile or not path.endsWith(".json"): continue
+    var n: JsonNode
+    try: n = parseFile(path)
+    except CatchableError: continue   # being written or removed, or not ours
+    if n.kind != JObject: continue
+    let id = n{"sessionId"}.getStr
+    let pid = n{"pid"}.getInt(-1)
+    if not isSessionId(id) or not processAlive(pid): continue
+    result.mgetOrPut(id, @[]).add n{"entrypoint"}.getStr
+
+proc openPlace*(entrypoint: string): string =
+  ## Where a chat is open, for the page's sentences ("open in <place>").
+  case entrypoint
+  of "cli": "a terminal"
+  of "claude-vscode": "VS Code"
+  of "claude-desktop": "the Claude desktop app"
+  of "sdk-cli", "sdk-ts", "sdk-py": "another program"
+  of "": "another app"
+  else: entrypoint
 
 proc findTranscript*(projects, cwd, id: string): string =
   ## The transcript file of session `id`, newest if there are several, or "".

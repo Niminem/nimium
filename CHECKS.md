@@ -395,10 +395,20 @@ Then in Chrome by hand:
     the tab closes first; the tab closes, its `claude` process ends, and
     `.nimium/chats/<id>.json`, its id in `hidden-chats.json` and
     `chats.json` are gone.
-  - Delete another app's chat used in the last 10 minutes (a terminal
-    `claude` in the workspace): the confirmation warns that it was active
-    in the terminal; after the delete, `claude --resume` there doesn't
-    list it.
+  - Delete another app's chat that's open there (a terminal `claude` in
+    the workspace): the confirmation warns that it is open in a terminal
+    right now; after the delete, `claude --resume` there doesn't list it.
+    Quit that `claude` first, delete another one: no warning.
+- A chat open in another app (a terminal `claude` and a desktop app
+  session in the workspace, each with a turn or two): opening it from
+  the history list opens "↳ <title>" instead, showing the conversation
+  up to its newest entry and a note naming the app; nothing runs, and
+  no other tab opens. Open it again from the list: the same fork tab
+  shows. Send a message: Claude knows the conversation; the other app's
+  transcript gets nothing (its next turn there carries on as before);
+  the history list has "↳ <title>". Quit the other app's session, open
+  the original from the list: it opens as itself, with no note or
+  warning. A chat started in Nimium, its tab closed: opens as itself.
 - Forking a chat (a Haiku chat with three short turns, one with a tool
   call): hovering a reply shows the fork icon at its bottom right (not
   while it streams; a reply streamed live gets it once its block ends);
@@ -663,6 +673,11 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: a chat open in another app, by hand in Chrome with a
+  terminal `claude`: it opens as a fork with its note, a second open
+  shows the same tab, the original goes on untouched and opens as itself
+  once closed there, the delete warns.
 
 - 2026-12-04: files git ignores (in the quick open check), by hand in
   Chrome: quick open, find in files and `@` in the chat leave them out,
