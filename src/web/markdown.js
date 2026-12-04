@@ -1182,7 +1182,11 @@ function loadEmoji() {
 
 // Replaces known codes in `root`'s text. Before the map has loaded, a
 // candidate starts loading it, and `onLoad` is called when it is ready.
+// Inline parsing leaves a run of text in pieces (an unmatched `_` or `*`
+// is a text node of its own), so `:test_tube:` would never be in one
+// node: neighboring text nodes are joined first.
 function replaceEmoji(root, onLoad) {
+  root.normalize();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

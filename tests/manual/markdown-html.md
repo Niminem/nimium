@@ -134,6 +134,7 @@ preformatted &amp; kept
 ## Emoji
 
 Replaced: :rocket: :+1: :-1: :tada: (:smile:) **:heart:** :smile::x: :t-rex: :100:
+:test_tube: :white_check_mark: (underscores)
 
 Left alone: a:b:c, 10:30:00, x:smile:y, :not_an_emoji_name:, :Smile:,
 `:rocket:` in code, https://example.com/:rocket: as a bare URL, and Nim's
