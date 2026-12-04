@@ -613,9 +613,73 @@ started a subagent of its own, and one foreground subagent with four
   records, its first record the prompt (string content, `parentUuid:
   null`), thinking with its summary text (Nimium's thinking request
   reaches subagents too).
-- Not tried: `SendMessage` to continue one, stopping one (`TaskStop`),
-  what a reload of `claude` does to a running background subagent,
-  Sonnet / Opus choosing background or foreground on their own.
+- Not tried: `SendMessage` to continue one, what a reload of `claude`
+  does to a running background subagent, Sonnet / Opus choosing
+  background or foreground on their own. Stopping one: next section.
+
+## Stopping background work (2.1.330, Windows, 2026-12-04)
+
+Haiku sessions with Nimium's flags and no `initialize`, driven by
+`stop_spike.py` beside this file (python; `stop_spike.py <case>`, cases
+in its header), and in `nimble testclaude`. For Stop and a subagent
+card's stop button (docs/chat.md "Stopping background work").
+
+- **`TaskStop` is Claude's tool, not the host's.** A host has its own
+  control request, **`{"subtype": "stop_task", "task_id": "<id>"}`**
+  ("Stops a running task" in the binary's schema): any task id, a
+  subagent's (`task_started`'s `task_id`, the agent id) or a background
+  command's. Answered with an empty `success` after the task's end:
+  `task_updated` (`patch: {status: "killed", end_time}`),
+  `task_notification` with **`status: "stopped"`**, and
+  `background_tasks_changed` without it.
+  - A **background** subagent: then **Claude Code starts a turn by
+    itself** (`init`, a reply, a `result`) to report the stop, as when one
+    finishes. Its prompt in the transcript is the usual task-notification
+    record.
+  - A **foreground** subagent (the main turn waiting on its `Agent`
+    call): the subagent's own running tool gets the rejection text, the
+    `Agent` call's result is `is_error: true`, content `"[Request
+    interrupted by user for tool use]"` (transcript: `toolUseResult`
+    `"Error: [Request interrupted by user for tool use]"`,
+    `toolDenialKind: "interrupted"`), and **the main turn goes on**.
+  - Either way the subagent's meta.json gets **`"stoppedByUser": true`**
+    and never `finished`. Stop (the interrupt) writes the same.
+- **The interrupt stops background subagents** when the host sent no
+  `initialize` with `perTaskStopAffordance` (Nimium's chats): every
+  background subagent and the background commands they started
+  (`parent_task_id`), each with `task_updated` `killed` and
+  `task_notification` `stopped`. **It leaves a command the main thread
+  ran in the background** (`Bash` with `run_in_background`, `local_bash`
+  with no `parent_task_id`): it ran on until stdin closed (checked
+  2026-12-04; `nimble testclaude` covers Nimium's answer). `stop_task` with its
+  id stops it at once, and **no turn follows** (unlike a background
+  subagent's). **Also with no turn open**: after the
+  `result`, an interrupt still stopped them; its answer was `success`
+  with `{"still_queued": []}`, and **no turn followed**. An interrupt
+  while the main turn's own tool runs ends that turn with `result`
+  `error_during_execution`, **`terminal_reason: "aborted_tools"`** (mid-reply
+  it is `aborted_streaming`, as in the table above).
+- **`perTaskStopAffordance`** (an `initialize` field, from the binary's
+  schema; not tried): declares that the host has a stop control per task
+  wired to `stop_task`; then an interrupt "spares running background
+  agents/workflows (Stop only aborts the turn)". Its absence "fails
+  closed: the interrupt kills background tasks". First initialize wins.
+- **`background_tasks_changed`** comes with every change: `tasks: [{task_id,
+  run_id, task_type ("local_agent", "local_bash"), subagent_type,
+  description, parent_task_id?}]`, the whole list each time, `[]` when
+  nothing runs. Foreground subagents are never in it.
+- **Approvals of a stopped subagent are cancelled**: a subagent stopped
+  while its `can_use_tool` waits (by `stop_task` or the interrupt) makes
+  Claude Code send `{"type": "control_cancel_request", "request_id":
+  "<the request's id>"}` (the binary's schema: "the control_response (and
+  any control_cancel_request) for this request echoes it"). No answer is
+  expected after it.
+- `background_tasks` (`tool_use_id` optional) moves foreground tasks to
+  the background, like Ctrl+B in the terminal (schema only; not tried).
+- Claude Code's own rule blocks a plain `sleep N` in Bash ("Blocked:
+  standalone sleep"), for subagents too, which then often rerun it in the
+  background. A loop (`for i in $(seq 1 40); do echo $i; sleep 1; done`)
+  runs; the spike uses one.
 
 ## Is claude usable? (2.1.325)
 
@@ -633,7 +697,8 @@ started a subagent of its own, and one foreground subagent with four
 - **Approvals:** use `--permission-prompt-tool stdio` and render `can_use_tool` as
   an Allow/Deny card in the chat tab. Offer `permission_suggestions` as an
   "always allow for this session" button.
-- **Stop button:** send the `interrupt` control request.
+- **Stop button:** send the `interrupt` control request (it also stops
+  background work; "Stopping background work").
 - **Reloading open files:** watch `tool_use` blocks for `Edit`/`Write`/
   `NotebookEdit` and reload those paths in the editor once the matching
   `tool_result` arrives.
@@ -691,12 +756,32 @@ machine's `~/.claude`:
   seen. Nimium removes it when empty.
 - Shared, not per session, left alone: `~/.claude/history.jsonl` (every
   prompt typed, with `project` and `sessionId`: the terminal's up-arrow
-  history), `~/.claude/sessions/<pid>.json` (live processes), the project
+  history), `~/.claude/sessions/<pid>.json` (live processes, "Live
+  sessions" below), the project
   folder's `memory/` (auto memory, per project).
 - The desktop app's own delete removes the transcript, the `<session>/`
   folder, `file-history/<session>` and `session-env/<session>`, and
   leaves a `<session>.desktop-released.json` marker (`{"v": 1,
   "releasedAt": …, "reason": "delete"}`) in the project folder.
+
+### Live sessions (2.1.330, Windows, 2026-12-04)
+
+- **`~/.claude/sessions/<pid>.json`, one per running process**, written
+  when it starts (before any message) and removed when it exits. Seen
+  for the desktop app's sessions (2.1.334), the terminal's `claude` and
+  `claude -p` with stream-json input, ours included. VS Code was not
+  checked. Fields: `pid`, `sessionId`, `cwd`, `startedAt` (ms),
+  `procStart`, `version`, `kind` (`"interactive"`, even for `-p`),
+  `entrypoint` (`claude-desktop`; `sdk-cli` for a `-p` started with the
+  host's `CLAUDE*` variables dropped, as Nimium does), `name`, `status`
+  (`idle` / `busy`), `updatedAt`, a peer protocol's
+  `messagingSocketPath` and features. A `<pid>.<hash>.key` file beside
+  it holds a peer token: never read it.
+- **`sessionId` is the session the process writes**: the resumed id for
+  `--resume <id>`, the fork's own id for `--resume <id> --fork-session
+  --session-id <new>` (the original isn't held by the fork).
+- A killed process leaves its file behind, so a file counts only while
+  its `pid` lives (history.nim's `openChats`).
 
 ## Caveats
 

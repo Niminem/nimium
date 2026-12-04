@@ -23,7 +23,9 @@
 ## The owner thread remembers each `can_use_tool` request's input, so
 ## `respondPermission` only needs the request id; an allow echoes the
 ## original input back. Requests still open when the session stops are
-## denied.
+## denied. One Claude Code gives up (`control_cancel_request` with its
+## `request_id`: the subagent that asked was stopped, or the turn) stops
+## waiting; the line still goes to the page, which marks its card.
 ##
 ## Info requests. `requestInfo` writes a control request that only reads
 ## (`get_context_usage`, the data behind `/context`; `get_usage`, behind
@@ -97,11 +99,28 @@
 ## count above 0 and its `result` brings it back to 0; the message's own
 ## turn then counts itself through its `init`. Each turn is counted once.
 ##
+## Background work (decided 2026-12-04, docs/chat.md "Stopping background
+## work"). A background subagent, or a command Claude runs in the
+## background, keeps going after the turn's `result`. Claude Code reports
+## what runs with `background_tasks_changed` (`tasks`: id, type,
+## description); the owner thread keeps the last list for `sessionState`.
+## Nimium sends no `initialize` for chats, so Claude Code's interrupt stops
+## background subagents (and the commands they started) too, even with no
+## turn open, and starts no turn after. It leaves the commands Claude
+## itself started in the background, so `interrupt` (the chat's Stop)
+## sends a `stop_task` for each of those after it (`leftByInterrupt`; no
+## turn follows those either). `stopTask` stops one task (`stop_task`,
+## a subagent's card): background or foreground, Claude Code answers it
+## with an empty success and ends the task with a `task_notification`
+## whose status is `stopped`; for a background one it then starts a turn
+## by itself to report it. Checked on 2.1.330 (FINDINGS.md "Stopping
+## background work").
+##
 ## Page reloads. The page loses its state when it reloads, while the
 ## sessions keep running. `sessionState` tells it what it cannot rebuild
-## from the transcript on disk: whether a turn is in progress and the
+## from the transcript on disk: whether a turn is in progress, the
 ## `can_use_tool` requests still waiting for an answer (their original
-## lines, to be handled like fresh events).
+## lines, to be handled like fresh events) and what runs in the background.
 ##
 ## Environment. A chat's claude should behave like `claude` typed in the
 ## user's own terminal, so it gets Nimium's whole environment. The exception
@@ -158,6 +177,7 @@ type
     ckLine        ## write `line` to stdin
     ckPermission  ## answer a `can_use_tool` request
     ckClose       ## interrupt, close stdin, kill after `CloseGraceMs`
+    ckStop        ## interrupt, then `stop_task` what it leaves (see "Background work")
 
   Command = object
     kind: CommandKind
@@ -175,14 +195,23 @@ type
     commands: Channel[Command]
     thread: Thread[ptr Session]
     done: Atomic[bool]
-    stateLock: Lock      # guards the two fields below (owner writes, `sessionState` reads)
+    stateLock: Lock      # guards the fields below (owner writes, `sessionState` reads)
     openTurns: int       # turns open: messages written and unprompted `init`s, minus `result`s (see "Turns")
     waiting: seq[tuple[requestId, line: string]]  # unanswered can_use_tool requests
+    background: seq[BackgroundTask]  # the last `background_tasks_changed` list
+
+  BackgroundTask* = object
+    ## One task running in the background (see "Background work").
+    taskId*: string        ## `task_id`: a subagent's agent id, or a command's id
+    kind*: string          ## `task_type`: "local_agent", "local_bash", ...
+    description*: string
+    parentTaskId*: string  ## the subagent that started it; "" for the chat's own
 
   SessionState* = object
     running*: bool         ## the process is up
     openTurns*: int        ## turns sent and not yet finished
     pending*: seq[string]  ## unanswered `can_use_tool` request lines, oldest first
+    background*: seq[BackgroundTask]  ## what runs in the background now
 
   ClaudeStatus* = object
     installed*: bool       ## `claude --version` ran and exited 0
@@ -243,6 +272,31 @@ proc userMessageLine(text: string): string =
 proc controlResponseLine(requestId: string; decision: JsonNode): string =
   $(%*{"type": "control_response", "response": {
         "subtype": "success", "request_id": requestId, "response": decision}})
+
+proc backgroundTasks*(event: JsonNode): seq[BackgroundTask] =
+  ## The tasks of a `background_tasks_changed` event (see "Background
+  ## work"); entries without a `task_id` are skipped.
+  for t in event{"tasks"}.getElems:
+    let id = t{"task_id"}.getStr
+    if id.len > 0:
+      result.add BackgroundTask(taskId: id, kind: t{"task_type"}.getStr,
+                                description: t{"description"}.getStr,
+                                parentTaskId: t{"parent_task_id"}.getStr)
+
+proc leftByInterrupt*(tasks: openArray[BackgroundTask]): seq[string] =
+  ## The ids of the tasks Claude Code's interrupt leaves running (see
+  ## "Background work"): commands, not under a subagent it stops (a
+  ## command of a subagent that is no longer listed counts too).
+  var agents: seq[string]
+  for t in tasks:
+    if t.kind == "local_agent": agents.add t.taskId
+  for t in tasks:
+    if t.kind != "local_agent" and t.parentTaskId notin agents: result.add t.taskId
+
+proc stopTaskLine*(requestId, taskId: string): string =
+  ## The control request that stops one task (see "Background work").
+  $(%*{"type": "control_request", "request_id": requestId,
+       "request": {"subtype": "stop_task", "task_id": taskId}})
 
 proc readOnlyDecision*(request: JsonNode): JsonNode =
   ## The answer to a read-only session's `hook_callback` request (its
@@ -565,6 +619,24 @@ proc runSession(s: ptr Session) {.thread.} =
           withLock s.stateLock:
             if s.openTurns == 0: s.openTurns = 1
       except CatchableError: discard
+    if "\"background_tasks_changed\"" in line:
+      try:
+        let ev = parseJson(line)
+        if ev{"type"}.getStr == "system" and ev{"subtype"}.getStr == "background_tasks_changed":
+          let tasks = backgroundTasks(ev)
+          withLock s.stateLock: s.background = tasks
+      except CatchableError: discard
+    if "\"control_cancel_request\"" in line:
+      # Claude Code gave up a request (see "Approvals"): no longer waiting.
+      try:
+        let ev = parseJson(line)
+        if ev{"type"}.getStr == "control_cancel_request":
+          let rid = ev{"request_id"}.getStr
+          pendingInputs.del rid
+          withLock s.stateLock:
+            for i in countdown(s.waiting.high, 0):
+              if s.waiting[i].requestId == rid: s.waiting.delete i
+      except CatchableError: discard
     if "\"can_use_tool\"" in line:   # cheap filter before parsing
       try:
         let ev = parseJson(line)
@@ -626,6 +698,13 @@ proc runSession(s: ptr Session) {.thread.} =
           withLock s.stateLock: inc s.openTurns
       of ckPermission:
         answer(cmd.requestId, cmd.allow, cmd.message)
+      of ckStop:
+        writeLine $(%*{"type": "control_request", "request_id": "nimium-int-" & $epochTime(),
+                       "request": {"subtype": "interrupt"}})
+        var left: seq[string]
+        withLock s.stateLock: left = leftByInterrupt(s.background)
+        for taskId in left:
+          writeLine stopTaskLine("nimium-stop-" & taskId, taskId)
       of ckClose:
         if stdinOpen:
           for rid in toSeq(pendingInputs.keys):
@@ -721,9 +800,17 @@ proc sendUserMessage*(id, text: string) {.gcsafe.} =
   post(id, Command(kind: ckLine, line: userMessageLine(text), turn: true))
 
 proc interrupt*(id: string) {.gcsafe.} =
-  ## Stops the running turn; the session stays usable.
-  post(id, Command(kind: ckLine, line: $(%*{"type": "control_request",
-    "request_id": "nimium-int-" & $epochTime(), "request": {"subtype": "interrupt"}})))
+  ## Stop: ends the running turn and everything running in the background
+  ## (see "Background work"); the session stays usable.
+  post(id, Command(kind: ckStop))
+
+proc stopTask*(id, requestId, taskId: string) {.gcsafe.} =
+  ## Stops one task of the session, a subagent or a background command (see
+  ## "Background work"); the answer arrives as a `control_response` event
+  ## with `requestId`, the task's end as its `task_notification`.
+  if taskId.len == 0:
+    raise newException(ValueError, "no task id")
+  post(id, Command(kind: ckLine, line: stopTaskLine(requestId, taskId)))
 
 const InfoRequests* = ["get_context_usage", "get_usage"]
   ## Control requests `requestInfo` sends: they only read (see the header).
@@ -814,6 +901,7 @@ proc sessionState*(id: string): SessionState {.gcsafe.} =
       withLock s.stateLock:
         result.openTurns = s.openTurns
         for w in s.waiting: result.pending.add w.line
+        result.background = s.background
 
 proc sessionIds*(): seq[string] {.gcsafe.} =
   ## Every running session.

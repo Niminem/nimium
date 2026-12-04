@@ -69,7 +69,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   - **Claude is not told about an undo** (the user's choice: they tell it
     themselves when it matters).
   - **Changes made through Bash are not tracked** (sed, scripts,
-    formatters, deleted files), the same gap as `nim check`; accepted.
+    formatters, deleted files); accepted. (`nim check` does see them
+    since 2026-12-04, by file times: review would need the text from
+    before.)
   - Survives reloads and restarts (kept in `.nimium/review/`) until kept
     or undone, and edits made while no page is connected are reviewed too
     (the server notes them as the chat's events pass).

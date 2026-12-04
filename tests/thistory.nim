@@ -3,7 +3,7 @@
 ##
 ##   nim r tests/thistory.nim
 
-import std/[os, json, strutils, times, unittest, algorithm, sequtils]
+import std/[os, osproc, json, strutils, times, unittest, algorithm, sequtils, tables]
 from std/unicode import validateUtf8
 import ../src/nimium/history
 
@@ -467,6 +467,34 @@ suite "history":
     expect HistoryError:
       discard findTranscript(projects, ws, r"..\..\secrets")
 
+  test "open chats: live processes' files only, by session id":
+    let dir = base / "sessions"
+    createDir(dir)
+    # A process that has exited: its file stays behind, as after a crash.
+    let p = startProcess(getCurrentCompilerExe(), args = ["--version"], options = {poStdErrToStdOut})
+    let gone = p.processID
+    discard p.waitForExit
+    p.close
+    check not processAlive(gone)
+    let me = getCurrentProcessId()
+    check processAlive(me)
+    check not processAlive(0) and not processAlive(-1)
+    writeFile(dir / $me & ".json", $ %*{"pid": me, "sessionId": idA, "entrypoint": "cli", "kind": "interactive"})
+    writeFile(dir / "1.json", $ %*{"pid": me, "sessionId": idA, "entrypoint": "sdk-cli"})
+    writeFile(dir / $gone & ".json", $ %*{"pid": gone, "sessionId": idB, "entrypoint": "claude-desktop"})
+    writeFile(dir / "2.json", $ %*{"pid": me, "sessionId": "../not-an-id"})
+    writeFile(dir / "3.json", "{\"pid\": ")   # half written
+    writeFile(dir / "4.json", $ %*[me, idB])
+    writeFile(dir / $me & ".abc.key", $ %*{"pid": me, "sessionId": idB})
+    let open = openChats(dir)
+    check open.len == 1
+    check open.getOrDefault(idA).sorted == @["cli", "sdk-cli"]
+    check idB notin open
+    check openChats(base / "no-such-folder").len == 0
+    check openPlace("cli") == "a terminal"
+    check openPlace("claude-desktop") == "the Claude desktop app"
+    check openPlace("sdk-cli") == "another program"
+
   test "names: free as they are, else the next free number":
     check freeTitle("Fix the parser", ["Other"]) == "Fix the parser"
     check freeTitle("  Fix   the\nparser ", []) == "Fix the parser"
@@ -653,7 +681,18 @@ suite "history":
     let states = subagentStates(transcript)
     check states["toolu_O"]["finished"].getBool and not states["toolu_I"]["finished"].getBool
     check states["toolu_I"]["agentId"].getStr == "inner2"
+    check not states["toolu_O"]["stopped"].getBool
     check subagentStates(dir / idB & ".jsonl").len == 0   # no folder
+
+  test "subagent: one stopped by the user never finishes":
+    let dir = projects / encodeCwd(ws)
+    let transcript = dir / idA & ".jsonl"
+    writeTranscript(dir, idA, [user("u1", "", "go")])
+    writeSubagent(dir, idA, "st0p", %*{"description": "Sleep", "toolUseId": "toolu_S",
+      "requestShape": "background", "stoppedByUser": true}, [user("s1", "", "Sleep.")])
+    check subagentStates(transcript)["toolu_S"]["stopped"].getBool
+    let r = loadSubagent(transcript, "toolu_S")
+    check r["stopped"].getBool and not r["finished"].getBool
 
   test "transcript: an Agent result and a background subagent's notification":
     let dir = projects / encodeCwd(ws)

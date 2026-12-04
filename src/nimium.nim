@@ -66,6 +66,60 @@ template withReview(r, body: untyped) =
       template r: untyped = theReview
       body
 
+# The `.nim` files changed during a turn, by any means (Bash included; see
+# "Stamps" in nimium/nimcheck, decided 2026-12-04): each chat's files as its
+# turn started, by session id, taken on the turn's `system` / `init` and
+# compared on its `result`. An `init` while a snapshot is open (a turn that
+# never ended: the process stopped) keeps the older one, so nothing is lost.
+# Asides only read, so they get none.
+var
+  turnLock: Lock
+  turnStamps: Table[string, NimStamps]   ## guarded by turnLock
+initLock(turnLock)
+
+proc asideIds(): HashSet[string]
+
+proc turnEvent(line: string): string =
+  ## "init" for the event that starts every turn, "result" for the one that
+  ## ends it, else "". Key order varies: a match is confirmed by parsing.
+  if "\"subtype\":\"init\"" in line and "\"type\":\"system\"" in line:
+    try:
+      let ev = parseJson(line)
+      if ev{"type"}.getStr == "system" and ev{"subtype"}.getStr == "init": return "init"
+    except CatchableError: discard
+  elif "\"type\":\"result\"" in line:
+    try:
+      if parseJson(line){"type"}.getStr == "result": return "result"
+    except CatchableError: discard
+  ""
+
+proc turnStarted(sessionId: string) =
+  {.cast(gcsafe).}:
+    withLock turnLock:
+      if sessionId in turnStamps: return
+  {.cast(gcsafe).}:   # forward-declared, so not inferred; it is (stateLock)
+    if sessionId in asideIds(): return
+  let stamps = nimStampsIn(root())
+  {.cast(gcsafe).}:
+    withLock turnLock:
+      if sessionId notin turnStamps: turnStamps[sessionId] = stamps
+
+proc turnEnded(sessionId: string): string =
+  ## A `nimium` / `nim-files` event with the `.nim` files the turn changed
+  ## and deleted, or "" when there are none (or no snapshot).
+  var before: NimStamps
+  var had = false
+  {.cast(gcsafe).}:
+    withLock turnLock:
+      if sessionId in turnStamps:
+        had = true
+        before = move turnStamps[sessionId]
+        turnStamps.del sessionId
+  if not had: return ""
+  let ch = changedNimFiles(before, nimStampsIn(root()))
+  if ch.changed.len == 0 and ch.deleted.len == 0: return ""
+  $(%*{"type": "nimium", "subtype": "nim-files", "changed": ch.changed, "deleted": ch.deleted})
+
 proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.} =
   ## `EventSink` for every chat session: forwards a batch of event lines to
   ## the window that started the session (`ctx` is its id). Events for a
@@ -73,7 +127,9 @@ proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall
   ## outside the workspace become readable first (`nimium/outside`), so a
   ## link the page shows always opens, and an Edit or Write result starts
   ## its file's review (`nimium/review`) before the page hears of the edit,
-  ## whether or not a page is connected.
+  ## whether or not a page is connected. A turn's `result` comes after a
+  ## `nim-files` event when the turn changed `.nim` files (see above).
+  var sent = newSeqOfCap[string](lines.len)
   for line in lines:
     notePaths(line)
     if "\"originalFile\"" in line:
@@ -81,10 +137,17 @@ proc pushClaudeEvents(ctx: int; sessionId: string; lines: seq[string]) {.nimcall
         withReview r: discard r.noteLine(line)
       except CatchableError as e:
         stderr.writeLine "Nimium: could not note an edit for review: ", e.msg
+    case turnEvent(line)
+    of "init": turnStarted(sessionId)
+    of "result":
+      let ev = turnEnded(sessionId)
+      if ev.len > 0: sent.add ev
+    else: discard
+    sent.add line
   let win = window(ctx)
   if win.isSome:
     try:
-      jsSend(win.get.js, "claudeEvents", @[%sessionId, %lines])
+      jsSend(win.get.js, "claudeEvents", @[%sessionId, %sent])
     except CatchableError:
       discard  # disconnected between the lookup and the send
 
@@ -435,33 +498,67 @@ proc reviewMove(src, dst: string; isDir: bool) {.expose.} =
 
 # --- nim check (see nimium/nimcheck) --------------------------------------------------
 
-proc nimCheck(relPath: string): CheckResult {.expose.} =
-  ## `nim check` on a workspace .nim file. Problems come with
-  ## workspace-relative paths; "cancelled" when a newer check of the same
-  ## file started.
-  checkIn(root(), relPath)
-
 var
   problemsLock: Lock
   pageProblems = "null"
     ## The page's list of problems as JSON text, from `saveProblems`.
+  problemsRead = false
+    ## `.nimium/problems.json` was read (`loadProblems`, once per run).
+  checkStamps: Table[string, FileStamp]
+    ## Each file's stamp when a check last involved it: the checked file's
+    ## from before the check, the files its problems are in from after.
 initLock(problemsLock)
+
+proc nimCheck(relPath: string): CheckResult {.expose.} =
+  ## `nim check` on a workspace .nim file. Problems come with
+  ## workspace-relative paths; "cancelled" when a newer check of the same
+  ## file started. Notes the stamps `saveProblems` writes.
+  let before = fileStampIn(root(), relPath)
+  result = checkIn(root(), relPath)
+  if result.status notin ["done", "skipped"]: return
+  var stamps = {relPath: before}.toTable
+  for p in result.problems:
+    if p.path notin stamps: stamps[p.path] = fileStampIn(root(), p.path)
+  withLock problemsLock:
+    {.cast(gcsafe).}:
+      for path, s in stamps: checkStamps[path] = s
 
 proc saveProblems(list: JsonNode) {.expose.} =
   ## Keeps the page's list of `nim check` problems (web/problems.js sends
   ## it after every change) so a reloaded page, or a tab that takes the
-  ## window over, shows them again at once. In memory only, for this run:
-  ## files may change while Nimium is stopped, and a restart starts empty.
+  ## window over, shows them again at once; and in `.nimium/problems.json`
+  ## with the stamps of the files they involve, for the next run (decided
+  ## 2026-12-04; see "Stamps" in nimium/nimcheck). A problem whose file has
+  ## no stamp here is written without one and dropped on the next start.
   let text = $list
+  let problems = if list{"problems"} != nil and list{"problems"}.kind == JArray:
+                   list{"problems"} else: newJArray()
   withLock problemsLock:
     {.cast(gcsafe).}:
       pageProblems = text
+      var stamps = newJObject()
+      for p in problems:
+        for key in [p{"path"}.getStr, p{"source"}.getStr]:
+          if key.len > 0 and key notin stamps and key in checkStamps:
+            stamps[key] = checkStamps[key].toJson
+      try:
+        saveState("problems.json", %*{"checked": list{"checked"}.getBool,
+                                      "problems": problems, "stamps": stamps})
+      except CatchableError as e:
+        stderr.writeLine "Nimium: could not save the problems list: ", e.msg
 
 proc loadProblems(): JsonNode {.expose.} =
-  ## What `saveProblems` last kept; null before the first save of this run.
+  ## What `saveProblems` last kept. At the first call of a run, what
+  ## `.nimium/problems.json` kept that still holds (`keptProblems`).
   var text: string
   withLock problemsLock:
     {.cast(gcsafe).}:
+      if not problemsRead:
+        problemsRead = true
+        if pageProblems == "null":
+          let kept = keptProblems(workspace, loadState("problems.json", newJNull()))
+          for path, s in kept["stamps"]: checkStamps[path] = s.toStamp
+          pageProblems = $(%*{"checked": kept["checked"], "problems": kept["problems"]})
       text = pageProblems
   parseJson(text)
 
@@ -663,7 +760,13 @@ proc claudeSend(sessionId, text: string) {.expose.} =
   sendUserMessage(sessionId, text)
 
 proc claudeInterrupt(sessionId: string) {.expose.} =
+  ## Stop: ends the turn and everything running in the background.
   interrupt(sessionId)
+
+proc claudeStopTask(sessionId, requestId, taskId: string) {.expose.} =
+  ## Stops one subagent (its agent id) of a running chat; the answer comes
+  ## back as a `control_response` event with `requestId`.
+  stopTask(sessionId, requestId, taskId)
 
 proc claudeRespond(sessionId, requestId: string; allow: bool; message = "") {.expose.} =
   respondPermission(sessionId, requestId, allow, message)
@@ -686,8 +789,8 @@ proc claudeAvailability(): ClaudeStatus {.expose.} =
   claudeStatus()
 
 proc claudeSessionState(sessionId: string): SessionState {.expose.} =
-  ## For a reloaded page: `running`, `openTurns` and the `pending` approval
-  ## request lines of a session.
+  ## For a reloaded page: `running`, `openTurns`, the `pending` approval
+  ## request lines and the `background` tasks of a session.
   sessionState(sessionId)
 
 proc discardAside(sessionId: string) {.expose.} =
@@ -767,6 +870,21 @@ proc chatHistory(): seq[ChatSummary] {.expose.} =
     var s = s
     s.hidden = s.id in hidden
     result.add s
+
+proc chatOpenIn(sessionId: string): JsonNode {.expose.} =
+  ## `place`: where another running Claude Code has this chat open right
+  ## now ("a terminal", "the Claude desktop app", ... from `openPlace`), or
+  ## "". The page then opens it as a fork (decided 2026-12-04, chat.md
+  ## "Chats open in another app"). The process this Nimium runs for it
+  ## doesn't count. `known`: false when Claude Code keeps no sessions folder
+  ## (older than these files), so "" says nothing.
+  discard chatItemsName(sessionId)   # refuses what isn't a session id
+  let dir = defaultSessionsDir()
+  var places = openChats(dir).getOrDefault(sessionId)
+  if sessionId in sessionIds():
+    let mine = places.find("sdk-cli")
+    if mine >= 0: places.delete(mine)
+  %*{"place": (if places.len > 0: openPlace(places[0]) else: ""), "known": dirExists(dir)}
 
 proc chatOf(n: JsonNode; id: string): bool = n.kind == JObject and n{"id"}.getStr == id
 

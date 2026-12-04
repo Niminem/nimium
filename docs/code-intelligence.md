@@ -13,11 +13,32 @@ a line in CLAUDE.md's "Ruled out or left for later".
 
 ## Decisions
 
-- **Problems survive a page reload, not a restart** (decided 2026-12-02).
-  The server keeps the page's list in memory, so a reload or a second tab
-  shows the same errors and marks at once. Not saved to disk: files can
-  change while Nimium is stopped, and checking the files again on start
-  would run something by itself.
+- **Problems survive a page reload and a restart** (decided 2026-12-02
+  for reloads, 2026-12-04 for restarts). The server keeps the page's list
+  in memory, so a reload or a second tab shows the same errors and marks
+  at once. It also writes it to `.nimium/problems.json` with each
+  involved file's stamp (modified time and size) from when it was checked.
+  On start only the problems whose file and checked file still have that
+  stamp come back. Checking the files again on start was ruled out (it
+  would run something by itself), and so was showing what may no longer
+  hold. Accepted: a problem can be stale through an import that changed
+  while Nimium was stopped, as it can during a run (saving a.nim doesn't
+  check b.nim, which imports it).
+
+- **Files Claude changes through Bash are checked** (decided 2026-12-04).
+  The server notes the modified time and size of every `.nim` file quick
+  open would list when a chat's turn starts, and compares when it ends;
+  what changed is checked with the files Edit/Write reported, by any
+  means (Bash, scripts, formatters, subagents). Reading Bash commands and
+  `git status` were ruled out (unreliable; git only). At most 20 checks
+  after a turn (a `git checkout` can change hundreds), with a notice
+  saying how many were left. A `.nim` file deleted during the turn is
+  handled like a delete in the tree. Review still doesn't track Bash
+  changes (editor.md): it needs the file's text from before. Measured
+  2026-12-04 on Windows: 18 ms for Nimium's repo, 0.7 s for a folder
+  with 4,213 `.nim` files (all of `~/.nimble/pkgs2`), once at the turn's
+  start and once at its end. A background Bash command that changes files
+  after the turn ended is not seen (open-ends.md).
 
 - **nimsuggest only on demand** (decided 2026-11-26; the user finds a
   resident nimsuggest heavy, as in VS Code). Only for explicit questions:

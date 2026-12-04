@@ -3,9 +3,13 @@
 //
 // When a file is checked (nothing runs while typing):
 //   - after a save (`nimium:file-saved` from editor.js);
-//   - after a Claude turn, once for each .nim file its Edit/Write tools
-//     changed during the turn (`nimium:file-changed`, then `nimium:turn-ended`).
-//     Changes made through Bash are not seen;
+//   - after a Claude turn, once for each .nim file changed during the turn:
+//     those its Edit/Write tools report (`nimium:file-changed`), and those
+//     the server saw change on disk by any means, Bash included
+//     (`nimium:nim-files-changed`, decided 2026-12-04), then
+//     `nimium:turn-ended`. At most `MAX_TURN_CHECKS` per turn's end (a
+//     `git checkout` can change hundreds); a notice says how many were left.
+//     A .nim file deleted during the turn is handled as a delete in the tree;
 //   - after a move, rename or delete in the tree (`nimium:path-moved`,
 //     `nimium:path-deleted`): the moved file, and every file whose problems
 //     involved a moved or deleted one (see `pathChanged`). A file that
@@ -23,11 +27,14 @@
 // file they are in, warnings only in the checked file, stdlib errors pinned
 // to the workspace line that led to them, no hints.
 //
-// The list survives a page reload and a tab that takes the window over: after
-// every change the whole list goes to the server (`neel.saveProblems`, kept in
-// memory only, so a restart of Nimium starts empty), and a new page asks for it
-// first thing (`restore`). A check that finishes before that answer wins over
-// what the server kept for the same file.
+// The list survives a page reload, a tab that takes the window over and a
+// restart: after every change the whole list goes to the server
+// (`neel.saveProblems`), and a new page asks for it first thing (`restore`).
+// The server also writes it to `.nimium/problems.json` with the stamps of the
+// files involved; after a restart it gives back only the problems whose files
+// haven't changed since they were checked (decided 2026-12-04; "Stamps" in
+// nimcheck.nim). A check that finishes before that answer wins over what the
+// server kept for the same file.
 //
 // Marks in the editor go through `nimiumEditor.setProblems`; clicking an
 // entry in the panel calls `nimiumEditor.reveal`. The panel is one of the
@@ -273,12 +280,28 @@ document.addEventListener("nimium:file-changed", (e) => {
   if (rel && isCheckable(rel)) changedThisTurn.add(rel);
 });
 
+// Comes just before the turn's end; the server's paths are workspace-relative.
+document.addEventListener("nimium:nim-files-changed", (e) => {
+  for (const path of e.detail.changed) if (isCheckable(path)) changedThisTurn.add(path);
+  for (const path of e.detail.deleted) {
+    changedThisTurn.delete(path);
+    pathChanged(path, null);
+  }
+});
+
 // With several chats, a turn's end checks what any of them changed since the
-// last check; the next turn's end would only check it again.
+// last check; the next turn's end would only check it again. Edit/Write's
+// files come first (they arrive during the turn), then the server's.
+const MAX_TURN_CHECKS = 20;
 document.addEventListener("nimium:turn-ended", () => {
   const paths = [...changedThisTurn];
   changedThisTurn.clear();
-  for (const path of paths) check(path);
+  for (const path of paths.slice(0, MAX_TURN_CHECKS)) check(path);
+  const left = paths.length - MAX_TURN_CHECKS;
+  if (left > 0) {
+    nimiumEditor.notice(`${left} more changed .nim file${left === 1 ? " was" : "s were"} not checked ` +
+      `(at most ${MAX_TURN_CHECKS} after a turn). Save one to check it.`);
+  }
 });
 
 // A file or folder moved, renamed or deleted in the tree (editor.js).

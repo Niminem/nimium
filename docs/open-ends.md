@@ -28,18 +28,22 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   new list instead of joining it. The panel's fold isn't kept across a
   reload.
 
-- Subagents (2026-12-04): Stop ends the chat's turn but not a background
-  subagent (Nimium sends no `TaskStop`), and continuing one with
-  `SendMessage` is for later (chat.md). The card's time moves only with
+- Subagents (2026-12-04): continuing one with `SendMessage` is for later
+  (chat.md). A card stopped while running may show "Stopped" without its
+  counts after a reload (a foreground one's result has none, nor has a
+  background one stopped by Stop, which no turn follows). Commands
+  Claude runs in the background show only in the status line ("1
+  command running in the background"), with no stop button of their
+  own; Stop stops them with everything else. The card's time moves only with
   `task_progress` events, so a subagent in one long command shows the
   same seconds until its next step. An `Agent` card from a Claude Code
   that wrote no `.meta.json` files, or whose files are gone, opens a tab
   that says its transcript wasn't found.
 
-- `nim check` problems are kept for one run of Nimium (they survive a page
-  reload): a restart empties the list until the next save. Files Claude
-  changes through Bash are not checked
-  (only Edit/Write/MultiEdit/NotebookEdit report paths).
+- `nim check` after a turn sees `.nim` files changed while the turn ran
+  (docs/code-intelligence.md). A background Bash command that changes
+  files after its turn ended is not seen, nor are files over quick open's
+  cap (20,000 files) or ones git ignores.
 
 - nimsuggest sees unsaved text only for the file asked about, not unsaved
   edits in other open files. `sug` on a blank line needs a workaround
@@ -50,12 +54,6 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   type shows `type Obj = Obj`: nimsuggest gives the type's own name as its
   signature there.
 
-- Continuing a chat that's still open in another Claude app (terminal,
-  VS Code, desktop) makes both processes write to the same transcript. Nimium
-  only shows a warning when the transcript changed in the last 10 minutes.
-  Opening it as a fork (`--fork-session`, with `--session-id` so Nimium
-  keeps choosing the id, as forks do) would avoid this, at the cost of a
-  second chat in the history list.
 - Forks: a fork not sent yet shows and copies its parent's transcript, so
   deleting the parent (or moving its transcript) first leaves the fork
   with a note and nothing to start from. An unsent fork has no transcript
