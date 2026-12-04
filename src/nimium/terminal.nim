@@ -49,11 +49,23 @@
 ## them. `arrangeTerminals` keeps the page's tab order, so a reload shows
 ## them as they were.
 ##
+## Folder (decided 2026-12-04). The page counts relative paths in a
+## terminal's output from the folder the shell was in when they were
+## printed, for its links. Shells report it with OSC 7
+## (`ESC ] 7 ; file://host/path ESC \`) before each prompt, which xterm.js
+## hands to the page with the output. PowerShell doesn't by itself, and
+## its `cd` doesn't change its process's folder, so Windows' default shell
+## starts with `PromptHook` (`-NoExit -EncodedCommand`, after the user's
+## profile, so a custom prompt is wrapped, not replaced). ConPTY passes
+## OSC 7 through, after the output before it (spikes/terminal/FINDINGS.md).
+## On macOS and Linux, `shellDir` asks the OS for the foreground
+## program's folder instead (pty.nim's `foregroundDir`), for any shell.
+##
 ## Snapshots (Mod+L in a terminal): `writeSnapshot` saves the text the page
 ## sends to `.nimium/terminals/<number>-<hhmm>.txt`; `clearSnapshots`
 ## empties that folder when Nimium starts.
 
-import std/[os, locks, tables, strtabs, strutils, times]
+import std/[os, locks, tables, strtabs, strutils, times, base64]
 import pty, claude
 
 type
@@ -98,6 +110,19 @@ const
     ## A terminal's kept output; trimmed to `ScrollbackKeep` at a line start.
   ScrollbackKeep = ScrollbackMax - 128 * 1024
   SnapshotDir* = ".nimium" / "terminals"
+  PromptHook* = """
+$global:__nimiumPrompt = $function:prompt
+function global:prompt {
+  $l = $executionContext.SessionState.Path.CurrentLocation
+  $u = ''
+  if ($l.Provider.Name -eq 'FileSystem') {
+    $u = 'file://localhost/' + $l.ProviderPath.Replace('%', '%25').Replace([char]92, [char]47)
+  }
+  "$([char]27)]7;$u$([char]27)\" + (& $global:__nimiumPrompt)
+}
+"""
+    ## PowerShell's prompt, wrapped to report the folder first (see
+    ## "Folder"); an empty one away from the file system (`cd HKLM:`).
 
 var
   termLock: Lock
@@ -269,14 +294,25 @@ proc shellEnv(): StringTableRef =
       for k, v in envPairs(): result[k] = v
     result["TERM"] = "xterm-256color"
 
+proc shellCommand*(): seq[string] =
+  ## The OS's shell (`defaultShell`); PowerShell with `PromptHook`.
+  result = defaultShell()
+  let name = result[0].extractFilename.changeFileExt("").toLowerAscii
+  if name in ["powershell", "pwsh"]:
+    var utf16 = ""   # -EncodedCommand is UTF-16LE; the hook is ASCII
+    for c in PromptHook:
+      utf16.add c
+      utf16.add '\0'
+    result.add ["-NoExit", "-EncodedCommand", encode(utf16)]
+
 proc startTerminal*(cwd: string; cols, rows: int; sink: TerminalSink;
                     ctx = 0; command: seq[string] = @[]): TerminalInfo {.gcsafe.} =
-  ## Starts `command` (default: the OS's shell, `defaultShell`) in a new
+  ## Starts `command` (default: the OS's shell, `shellCommand`) in a new
   ## terminal in `cwd`. Raises PtyError when it can't start.
   doAssert not sink.isNil
   var p: Pty
   {.cast(gcsafe).}:
-    p = startPty(if command.len > 0: command else: defaultShell(),
+    p = startPty(if command.len > 0: command else: shellCommand(),
                  cwd = cwd, cols = cols, rows = rows, env = shellEnv())
   let t = createShared(Term)
   t.pty = p
@@ -331,6 +367,13 @@ proc resizeTerminal*(id, cols, rows: int) {.gcsafe.} =
   withTerm id, t:
     withLock t.ioLock:
       if not t.closed: t.pty.resize(cols, rows)
+
+proc shellDir*(id: int): string {.gcsafe.} =
+  ## The folder of the terminal's foreground program, from the OS (see
+  ## "Folder"); "" on Windows and when unknown.
+  withTerm id, t:
+    withLock t.ioLock:
+      if not t.closed: result = t.pty.foregroundDir()
 
 proc stopOne(t: ptr Term) =
   ## Under termLock.

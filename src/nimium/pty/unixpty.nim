@@ -224,6 +224,37 @@ proc resize*(p: Pty; cols, rows: int) =
   var ws = Winsize(ws_row: cushort(clamp(rows, 1, 65535)), ws_col: cushort(clamp(cols, 1, 65535)))
   if cIoctl(p.master, TIOCSWINSZ, addr ws) != 0: fail("TIOCSWINSZ")
 
+when defined(macosx):
+  type
+    VnodeInfoPath {.importc: "struct vnode_info_path", header: "<sys/proc_info.h>".} = object
+      vip_path: array[1024, char]   # MAXPATHLEN
+    ProcVnodePathInfo {.importc: "struct proc_vnodepathinfo",
+                        header: "<sys/proc_info.h>".} = object
+      pvi_cdir: VnodeInfoPath
+  var PROC_PIDVNODEPATHINFO {.importc, header: "<sys/proc_info.h>".}: cint
+  proc procPidinfo(pid, flavor: cint; arg: uint64; buffer: pointer; size: cint): cint {.
+    importc: "proc_pidinfo", header: "<libproc.h>".}
+
+proc dirOf(pid: int): string =
+  ## A process's current folder, or "".
+  when defined(macosx):
+    var info: ProcVnodePathInfo
+    let size = cint(sizeof(info))
+    if procPidinfo(cint(pid), PROC_PIDVNODEPATHINFO, 0, addr info, size) == size:
+      result = $cast[cstring](addr info.pvi_cdir.vip_path[0])
+  else:
+    try: result = expandSymlink("/proc/" & $pid & "/cwd")
+    except OSError: result = ""
+
+proc foregroundDir*(p: Pty): string =
+  ## The current folder of the terminal's foreground program: the shell at
+  ## its prompt, a shell started in it (`bash` typed in zsh), or the
+  ## program running; the shell's own when the OS can't tell which that is.
+  ## "" when neither is known.
+  let fg = tcgetpgrp(p.master)
+  if fg > 0: result = dirOf(int(fg))
+  if result.len == 0: result = dirOf(p.pid)
+
 proc stop*(p: Pty) =
   var b = 'x'
   discard posix.write(p.stopWrite, addr b, 1)

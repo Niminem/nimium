@@ -34,6 +34,10 @@
 ##       exit code.
 ##   p.pid
 ##       The shell's process id.
+##   foregroundDir(p): string
+##       The current folder of what runs in the terminal's foreground (the
+##       shell, at its prompt), or "": always "" on Windows, where the shell
+##       reports it itself (terminal.nim).
 ##   backendInfo(): (name, build)
 ##       "conpty" and Windows' build number, or "unix" and 0: the page's
 ##       xterm.js handles ConPTY's output a little differently.

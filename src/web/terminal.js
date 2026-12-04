@@ -58,9 +58,20 @@
 // Links (xterm.js's link provider): compiler locations as `nim` prints them
 // (`a.nim(12, 5) Error: ...`, as nimcheck.nim parses them), `path:12:5`, and
 // plain paths with an extension, when they name a file or folder in the
-// workspace (absolute ones through `nimiumEditor.toRel`; relative ones from
-// the workspace, where shells start). Candidates are checked with
-// `statFile` (cached for a few seconds), so words like `v1.2` stay text.
+// workspace (absolute ones through `nimiumEditor.toRel`). Candidates are
+// checked with `statFile` (cached for a few seconds), so words like `v1.2`
+// stay text. Relative paths count from the folder the shell was in when
+// the line was printed (decided 2026-12-04), so they still point right
+// after a `cd`: the shell reports its folder with OSC 7 before each prompt
+// (Windows' PowerShell through terminal.nim's prompt hook; on macOS and
+// Linux any shell that does it), and each report is a marker on its line
+// (`dirs`), so older output keeps the folder it was printed in, also after
+// a reload's replay. Lines above the first report count from the
+// workspace, where shells start. With no report at all (macOS and Linux
+// shells that don't send it), `terminalDir` asks the server for the
+// shell's folder now. A relative path is a link only if it leads into
+// the workspace (`<name>/main.nim` from its parent folder is one); in a place
+// that isn't a folder (PowerShell's `cd HKLM:`) none is.
 // Mod+click opens a file in the editor (at its line) and shows a folder in
 // the tree, as Cmd/Ctrl+click follows a definition in the editor; a plain
 // click stays the terminal's (focus, selection). Files outside the
@@ -90,6 +101,7 @@ const sbButton = $("#sb-terminal");
 
 const SCROLLBACK_LINES = 10000;
 const LINK_CACHE_MS = 5000;
+const DIR_CACHE_MS = 1000;   // `terminalDir` answers (macOS, Linux)
 
 const terms = new Map();   // id -> Term, in tab order
 const early = new Map();   // id -> [{text, endAt} | {exit: code}]: pushes before the terminal was built
@@ -144,6 +156,8 @@ class Term {
     this.opened = false;     // xterm opened into its pane
     this.nudge = false;      // redraw after a replay, once fitted
     this.size = null;        // {cols, rows} the shell has
+    this.dirs = [];          // [{marker, dir}]: the shell's folder from that line on (see "Links")
+    this.dirAsk = null;      // {at, dir: Promise}: the last `terminalDir`
     this.xterm = new lib.Terminal({
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "monospace",
       fontSize: 13,
@@ -160,6 +174,7 @@ class Term {
     this.xterm.onBinary((data) => this.send(data));
     this.xterm.attachCustomKeyEventHandler((e) => this.key(e));
     this.xterm.registerLinkProvider({ provideLinks: (y, cb) => provideLinks(this, y, cb) });
+    this.xterm.parser.registerOscHandler(7, (data) => { this.dirReport(data); return true; });
 
     this.pane = document.createElement("div");
     this.pane.className = "term-pane";
@@ -190,6 +205,37 @@ class Term {
     if (start < this.endAt) text = text.slice(this.endAt - start);
     this.endAt = endAt;
     this.xterm.write(text);
+  }
+
+  // OSC 7: the shell's folder from the cursor's line on (see "Links").
+  dirReport(data) {
+    const marker = this.xterm.registerMarker(0);
+    if (!marker) return;
+    this.dirs = this.dirs.filter((d) => {
+      if (d.marker.isDisposed) return false;
+      if (d.marker.line !== marker.line) return true;
+      d.marker.dispose();   // an earlier report on the same line
+      return false;
+    });
+    this.dirs.push({ marker, dir: osc7Dir(data) });
+  }
+
+  // The folder buffer line `row` (0-based) counts from: a path, null (not
+  // a folder), or undefined (the workspace).
+  async dirAt(row) {
+    let dir;
+    for (const d of this.dirs) {
+      if (d.marker.isDisposed) continue;
+      if (d.marker.line > row) break;
+      dir = d.dir;
+    }
+    if (this.dirs.length || pty.backend === "conpty" || this.id === null) return dir;
+    const now = performance.now();
+    if (!this.dirAsk || now - this.dirAsk.at > DIR_CACHE_MS) {
+      const asked = neel.terminalDir(this.id).then((d) => d || undefined, () => undefined);
+      this.dirAsk = { at: now, dir: asked };
+    }
+    return this.dirAsk.dir;
   }
 
   // Keys and pastes to the shell, one write in flight (see "Keys").
@@ -420,9 +466,33 @@ function statOf(rel) {
   return stat;
 }
 
-// A path as printed to a workspace path, or null.
-function workspacePath(p) {
-  if (/^([A-Za-z]:[\\/]|[\\/]|~)/.test(p)) return window.nimiumEditor?.toRel(p) ?? null;
+// The folder in an OSC 7 report (`file://host/path`, percent-encoded), or
+// null for anything else (an empty report: not a folder).
+function osc7Dir(data) {
+  const m = /^file:\/\/[^/]*(\/.*)$/.exec(data);
+  if (!m) return null;
+  let p = m[1];
+  try { p = decodeURIComponent(p); } catch (_) { /* as sent */ }
+  return /^\/[A-Za-z]:/.test(p) ? p.slice(1) : p;   // "/C:/x" on Windows
+}
+
+// `rel` from folder `dir`, `.` and `..` resolved: "C:/a/b", "/a/b".
+function joinPath(dir, rel) {
+  const d = dir.replace(/\\/g, "/");
+  const root = /^([A-Za-z]:)?\//.exec(d)?.[0] ?? "";
+  const parts = d.slice(root.length).split("/").filter(Boolean);
+  for (const seg of rel.replace(/\\/g, "/").split("/")) {
+    if (seg === "..") parts.pop();
+    else if (seg && seg !== ".") parts.push(seg);
+  }
+  return root + parts.join("/");
+}
+
+// A path as printed to a workspace path, or null. `dir`: what `dirAt` gave.
+function workspacePath(p, dir) {
+  if (/^([A-Za-z]:[\\/]|[\\/]|~)/.test(p)) return window.nimiumEditor?.toRel(p) || null;
+  if (dir === null) return null;
+  if (dir !== undefined) return window.nimiumEditor?.toRel(joinPath(dir, p)) || null;
   const rel = p.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
   return rel && !rel.startsWith("../") ? rel : null;
 }
@@ -431,7 +501,8 @@ const LOCATION = /((?:[A-Za-z]:)?[^\s"'`<>|()[\]{}]*[\w-]\.\w+)\((\d+)(?:,\s?(\d
 const PATH = /(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|[\\/])?(?:[\w.@+-]+[\\/])*[\w@+-][\w.@+-]*\.[A-Za-z0-9]+(?::(\d+)(?::(\d+))?)?/g;
 
 // The logical line (wrapped rows joined) around buffer row `y` (1-based),
-// with each character's cell: [{text, cells: [{x, y}]}].
+// with each character's cell, and its first row (0-based):
+// {text, cells: [{x, y}], first}.
 function logicalLine(xterm, y) {
   const buf = xterm.buffer.active;
   let first = y - 1;
@@ -450,11 +521,11 @@ function logicalLine(xterm, y) {
       text += s;
     }
   }
-  return { text, cells };
+  return { text, cells, first };
 }
 
 async function provideLinks(t, y, callback) {
-  const { text, cells } = logicalLine(t.xterm, y);
+  const { text, cells, first } = logicalLine(t.xterm, y);
   const found = [];
   const taken = [];
   const add = (start, end, path, line, col) => {
@@ -470,8 +541,9 @@ async function provideLinks(t, y, callback) {
     add(m.index, m.index + m[0].length, path, m[1] ? +m[1] : 0, m[2] ? +m[2] : 1);
   }
   const links = [];
+  const dir = found.length ? await t.dirAt(first) : undefined;
   await Promise.all(found.map(async (f) => {
-    const rel = workspacePath(f.path);
+    const rel = workspacePath(f.path, dir);
     if (!rel) return;
     const stat = await statOf(rel);
     if (!stat) return;

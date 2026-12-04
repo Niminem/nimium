@@ -119,6 +119,35 @@ suite "shells":
   let dir = getTempDir() / "nimium-tterminal-ws"
   createDir(dir)
 
+  test "the shell's folder, after a cd":
+    createDir(dir / "sub 100%")
+    let t = startTerminal(dir, 120, 30, sink, ctx = 7)
+    proc reports(): seq[string] =
+      ## The folders in the terminal's OSC 7 reports so far.
+      for part in seenOf(t.id).output.split("\e]7;")[1..^1]:
+        let stop = part.find("\e\\")
+        if stop >= 0: result.add part[0 ..< stop]
+    when defined(windows):
+      # PowerShell's prompt hook, after each prompt.
+      let start = "file://localhost/" & dir.replace('\\', '/')
+      check waitFor(proc (): bool = reports().len >= 1)
+      check reports()[0].cmpIgnoreCase(start) == 0
+      writeTerminal(t.id, "cd 'sub 100%'\r")
+      check waitFor(proc (): bool = reports().len >= 2)
+      check reports()[^1].cmpIgnoreCase(start & "/sub 100%25") == 0
+      writeTerminal(t.id, "cd HKCU:\\\r")   # not a folder: an empty report
+      check waitFor(proc (): bool = reports().len >= 3)
+      check reports()[^1] == ""
+      check shellDir(t.id) == ""
+    else:
+      # The OS's answer, for any shell.
+      check waitFor(proc (): bool = seenOf(t.id).output.len > 0)
+      check waitFor(proc (): bool = sameFile(shellDir(t.id), dir))
+      writeTerminal(t.id, "cd 'sub 100%'\r")
+      check waitFor(proc (): bool = sameFile(shellDir(t.id), dir / "sub 100%"))
+    killTerminal(t.id)
+    check waitFor(proc (): bool = seenOf(t.id).exited)
+
   test "output, scrollback, order, kill, exit":
     let a = startTerminal(dir, 120, 30, sink, ctx = 7)
     let b = startTerminal(dir, 120, 30, sink, ctx = 7)

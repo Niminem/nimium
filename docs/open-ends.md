@@ -13,9 +13,10 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   Parameter hints (`con`) are not built yet.
 
 - Terminals (2026-12-03): the macOS and Linux PTY backend has never run
-  (`tests/tpty.nim` there first). Links in a terminal resolve relative
-  paths from the workspace, so after a `cd` they may point wrong (or
-  nowhere); files outside the workspace are never linked. Once, right
+  (`tests/tpty.nim` there first). Files outside the workspace are never
+  linked in a terminal. A shell started inside a terminal (`cmd`, a
+  second `powershell`) doesn't report its folder, so relative links count
+  from the last folder its parent reported. Once, right
   after a shell started, widening the panel dropped part of the first
   prompt line (ConPTY's repaint against xterm.js's reflow); it didn't
   happen again.

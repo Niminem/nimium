@@ -303,6 +303,12 @@ proc resize*(p: Pty; cols, rows: int) =
   let hr = resizePC(p.pc, coord(cols, rows))
   if hr != 0: raise newException(PtyError, "ResizePseudoConsole failed: 0x" & toHex(hr))
 
+proc foregroundDir*(p: Pty): string =
+  ## Always "": PowerShell's `cd` doesn't change its process's folder, and
+  ## another process's folder can't be read without its memory. The shell
+  ## reports its folder itself (terminal.nim's prompt hook, OSC 7).
+  ""
+
 proc stop*(p: Pty) =
   discard setEvent(p.stopEvent)
 

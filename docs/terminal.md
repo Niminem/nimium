@@ -120,9 +120,21 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   - **Links open with Mod+click**, as a definition does in the editor and
     links do in VS Code's terminal; a plain click stays the terminal's
     (focus, selection). Only files and folders in the workspace are
-    links (relative paths count from the workspace, where shells start);
-    the editor opens files outside it only when a chat or nimsuggest
-    named them.
+    links; the editor opens files outside it only when a chat or
+    nimsuggest named them.
+- **Relative paths in a terminal count from the shell's folder**
+  (decided 2026-12-04), the one it was in when the line was printed, so
+  `git status` or `ls` after a `cd` link the right files, and older
+  output keeps its own folder. The shell reports its folder before each
+  prompt (OSC 7, as VS Code's and macOS Terminal's shell integrations
+  do): Nimium starts PowerShell with a small hook around the user's own
+  prompt (PowerShell's `cd` doesn't change its process's folder, so
+  nothing else can tell). On macOS and Linux Nimium asks the OS for the
+  shell's folder instead, which works for any shell without changing its
+  startup; a shell there that sends OSC 7 itself gets the per-line
+  folders too. Lines from before the first report count from the
+  workspace. A relative path that leads outside the workspace is no link
+  (outside files stay unlinked), from wherever the shell is.
   - **The last terminal gone hides the panel**, whether by the trash or
     `exit`, as in VS Code: an empty panel has nothing to show.
   - **A reload keeps the tabs' order** (the server keeps it,

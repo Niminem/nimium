@@ -646,7 +646,13 @@ Then in Chrome by hand:
   usable. Mod+click on `src/a.nim(12, 5)` in `nim c` output, on
   `src/a.nim:12:5` and on a plain `src/a.nim` opens the file at the spot
   (a folder shows in the tree); a plain click doesn't; `v1.2` or a missing
-  file is no link. Mod+L with lines selected adds `(Reference:
+  file is no link. After `cd src`, `ls` / `dir` output links each file in
+  `src/` (not one of the same name at the top level) and `..\README.md`
+  / `../README.md` links the top one; output printed before the `cd` still
+  opens what it named, also after a reload; from the
+  workspace's parent folder, `<workspace>\main.nim` /
+  `<workspace>/main.nim` links and a bare `main.nim` doesn't. Mod+L with
+  lines selected adds `(Reference:
   .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and those are the
   selected lines in that file (long wrapped lines joined); a Haiku chat
   asked about them reads them. Restarting Nimium empties
@@ -732,6 +738,12 @@ says its transcript wasn't found, look there first.
 Nothing.
 
 ### Last verified
+
+- 2026-12-04: terminal links after a `cd`, by hand in Chrome: `src/`
+  files after `cd src`, `..\README.md`, older output keeping its folder,
+  `git status`, a reload, a folder named `sub 100%`, the workspace's
+  parent folder, `cd HKCU:\`, the prompt as before. A path with a space
+  in `git status` showed no link (the matcher's, not the folder's).
 
 - 2026-12-04: slash commands Nimium handles itself (`/clear`, `/new`,
   `/reset`, `/model`, `/effort`, the aside's note, a reload after `/new`)

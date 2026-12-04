@@ -57,6 +57,12 @@ key echo and throughput.
   send keys as Windows key events), `ESC[?1004h` (focus events), a clear
   screen and an OSC 0 window title (the shell's path). xterm.js ignores
   9001 unless it's told; check its `windowsPty` option when building.
+- **OSC 7** (the shell's folder, 2026-12-04, build 26300, Windows
+  PowerShell 5.1): ConPTY passes it through as the shell wrote it, after
+  the output written before it (a command's lines, then the next
+  prompt's report). The very first one comes before ConPTY's opening
+  clear screen. PowerShell's `-NoExit -EncodedCommand` runs after the
+  profile, so the prompt hook in `terminal.nim` wraps a custom prompt.
 - **Ending**: stop + close took about 80 ms; the shell's exit code is then
   `0xC000013A` (STATUS_CONTROL_C_EXIT, from CTRL_CLOSE_EVENT). A `ping -t`
   started with `Start-Process -NoNewWindow` (left running, attached to the
@@ -79,6 +85,11 @@ key echo and throughput.
   `ExitCheckMs` wake-up while a shell runs (the one idle wake-up; Windows
   has none).
 - `ptsname` isn't thread-safe: `unixpty.nim` holds a lock around it.
+- The shell's folder (`foregroundDir`, `tests/tterminal.nim`): `tcgetpgrp`
+  on the master, then `/proc/<pid>/cwd` on Linux and `proc_pidinfo`
+  (`PROC_PIDVNODEPATHINFO`) on macOS, never run yet; whether macOS
+  answers `tcgetpgrp` on the master side (it falls back to the shell's
+  pid).
 - macOS: the login shell (`-l`) and `TERM=xterm-256color` (set by
   `tests/tpty.nim` and by Nimium's `terminal.nim`); a repo under `~/Desktop` may need the
   scratch-folder build from CLAUDE.md.

@@ -998,7 +998,7 @@ proc pushTerminal(ctx, id: int; output: string; endAt: int; exited: bool;
     discard  # disconnected between the lookup and the send
 
 proc terminalStart(cols, rows: int): TerminalInfo {.expose.} =
-  ## A new shell in the workspace (pty.nim's `defaultShell`), `cols` x `rows`.
+  ## A new shell in the workspace (terminal.nim's `shellCommand`), `cols` x `rows`.
   startTerminal(root(), cols, rows, pushTerminal, currentWindowId())
 
 proc terminalWrite(id: int; data: string) {.expose.} =
@@ -1007,6 +1007,11 @@ proc terminalWrite(id: int; data: string) {.expose.} =
 
 proc terminalResize(id, cols, rows: int) {.expose.} =
   resizeTerminal(id, cols, rows)
+
+proc terminalDir(id: int): string {.expose.} =
+  ## The folder the terminal's shell is in, from the OS, for its links;
+  ## "" on Windows (the shell reports it with OSC 7) or when unknown.
+  shellDir(id)
 
 proc terminalKill(id: int) {.expose.} =
   ## The trash button; `terminalExit` follows.
