@@ -1033,6 +1033,10 @@ proc terminalArrange(ids: seq[int]) {.expose.} =
   ## The page's tab order, for the next `terminalList`.
   arrangeTerminals(ids)
 
+proc terminalActivate(id: int) {.expose.} =
+  ## The page's active tab, for the next `terminalList`.
+  activateTerminal(id)
+
 proc terminalSnapshot(id: int; text: string): string {.expose.} =
   ## Mod+L in a terminal: saves its text (the page's plain-text copy of the
   ## whole buffer) to `.nimium/terminals/` and returns the path for the

@@ -81,7 +81,10 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   on Linux `$SHELL`, else bash, else sh. Each starts in the workspace
   folder, with the chats' environment (`childEnv`: a `claude` run in the
   terminal uses the user's own login), plus `TERM=xterm-256color` on
-  macOS and Linux.
+  macOS and Linux. On macOS, a shell with no locale set (a Nimium started
+  from an app gets no `LANG`) gets a UTF-8 `LANG` from the user's region
+  setting, as Terminal.app does (2026-12-05: without it zsh showed typed
+  `é✓日本` as bytes); a locale the user set is kept.
 - **Output goes to the page in batches** (about every 16 ms, with a size
   cap), so a command that prints a lot doesn't flood the websocket. UTF-8
   sequences split across reads are held back until complete.
@@ -129,10 +132,15 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   prompt (OSC 7, as VS Code's and macOS Terminal's shell integrations
   do): Nimium starts PowerShell with a small hook around the user's own
   prompt (PowerShell's `cd` doesn't change its process's folder, so
-  nothing else can tell). On macOS and Linux Nimium asks the OS for the
-  shell's folder instead, which works for any shell without changing its
-  startup; a shell there that sends OSC 7 itself gets the per-line
-  folders too. A path not found from its line's folder is tried from the
+  nothing else can tell). zsh gets the same (decided 2026-12-05, the
+  macOS pass: with only the OS's answer, paths printed before a `cd`
+  stopped linking): Nimium starts it with `ZDOTDIR` at its own startup
+  files in `.nimium/zsh/`, which run the user's own files and then add
+  the OSC 7 report, as VS Code's terminal does. For other shells on
+  macOS and Linux (bash, fish) Nimium asks the OS for the shell's
+  current folder, which works without changing their startup but gives
+  older lines today's folder; one that sends OSC 7 itself gets the
+  per-line folders too. A path not found from its line's folder is tried from the
   folder reported after it, the one the command ended in (`cd src; git
   status` in one line, `cls` before the output). Lines from before the
   first report count from the workspace. A relative path that leads outside the workspace is no link
@@ -146,8 +154,10 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   (`foo (2).nim`) links only in quotes.
   - **The last terminal gone hides the panel**, whether by the trash or
     `exit`, as in VS Code: an empty panel has nothing to show.
-  - **A reload keeps the tabs' order** (the server keeps it,
-    `terminalArrange`); the first tab is the active one after a reload.
+  - **A reload keeps the tabs' order and the active tab** (the server
+    keeps them, `terminalArrange` and `terminalActivate`; 2026-12-05, the
+    first tab was active after a reload before, while CHECKS.md expected
+    the active one kept).
   - **Titles** are "Terminal N" with the lowest free N, as VS Code
     numbers them; a shell's own window title (OSC 0) isn't shown.
   - **Snapshots** are named `<N>-<hhmm>.txt`, with `-2`, `-3`, ... for

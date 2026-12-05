@@ -27,7 +27,12 @@
 ## 1 MB, trimmed at a line start) so a reloaded page can rebuild it
 ## (`terminalList`): pushes sent while the page reconnects are lost.
 ## Trimming at a line start keeps the replay from starting inside an escape
-## sequence in all but odd cases. Every push and the scrollback carry `endAt`,
+## sequence in all but odd cases. The page replays it at the shell's size
+## (`cols`, `rows`, kept from the start and each resize): output is laid
+## out for that width, and a terminal hidden at the reload gets it before
+## its pane is fitted. zsh's prompt mark (`%`, then spaces to the line's
+## end, then a space over the `%`) wrapped at xterm.js's default 80 columns
+## and left the `%` on screen. Every push and the scrollback carry `endAt`,
 ## where they end in the terminal's whole output counted in UTF-16 units (as
 ## JavaScript counts a string), so a page that rebuilt a terminal from its
 ## scrollback can drop, or cut, a push that overlaps it: the flusher may send
@@ -46,8 +51,8 @@
 ##
 ## Numbers. Terminals get ids that are never reused in a run, and numbers
 ## for their titles ("Terminal 2"): the lowest one free, as the page shows
-## them. `arrangeTerminals` keeps the page's tab order, so a reload shows
-## them as they were.
+## them. `arrangeTerminals` keeps the page's tab order and
+## `activateTerminal` its active tab, so a reload shows them as they were.
 ##
 ## Folder (decided 2026-12-04). The page counts relative paths in a
 ## terminal's output from the folder the shell was in when they were
@@ -58,8 +63,29 @@
 ## starts with `PromptHook` (`-NoExit -EncodedCommand`, after the user's
 ## profile, so a custom prompt is wrapped, not replaced). ConPTY passes
 ## OSC 7 through, after the output before it (spikes/terminal/FINDINGS.md).
-## On macOS and Linux, `shellDir` asks the OS for the foreground
-## program's folder instead (pty.nim's `foregroundDir`), for any shell.
+## zsh doesn't either (decided 2026-12-05: without it, paths printed
+## before a `cd` stopped linking on macOS), so a zsh starts with
+## `ZDOTDIR` at `.nimium/zsh/` in the workspace (`addZshHook`, as VS
+## Code's terminal does): each of its startup files runs the user's own
+## (from their `ZDOTDIR` or home, at top level, with their `ZDOTDIR`
+## set, which their `.zshenv` may change), then points `ZDOTDIR` back at
+## ours for zsh's next file. Our `.zshrc` adds a `precmd` that sends OSC 7
+## (`%` as `%25`, as the page decodes it); the last file (`.zlogin` for a
+## login shell, else `.zshrc`) leaves the user's `ZDOTDIR` as it was, so
+## a zsh started inside is plain. A workspace that can't be written to
+## gets no hook. For other shells, and lines from before a shell's first
+## report, `shellDir` asks the OS for the foreground program's folder
+## (pty.nim's `foregroundDir`).
+##
+## Locale (2026-12-05). A Nimium started from a macOS app (the Claude
+## desktop app, Finder, launchd) gets no LANG, so its shells ran in the C
+## locale and zsh's line editor showed typed UTF-8 as bytes (`é✓` became
+## `é?<009c>…`; output was fine). As Terminal.app does, a shell with none
+## of LC_ALL, LC_CTYPE and LANG gets LANG from the user's region setting
+## (CoreFoundation's current locale, as `<lang>_<REGION>.UTF-8` when macOS
+## has it, else `en_US.UTF-8`). A locale the user set is kept, even a
+## non-UTF-8 one. Linux desktop sessions set LANG themselves; Windows'
+## ConPTY doesn't use it.
 ##
 ## Snapshots (Mod+L in a terminal): `writeSnapshot` saves the text the page
 ## sends to `.nimium/terminals/<number>-<hhmm>.txt`; `clearSnapshots`
@@ -84,9 +110,12 @@ type
     title*: string
     scrollback*: string   ## recent output, to replay
     endAt*: int           ## where it ends (see "Scrollback")
+    cols*, rows*: int     ## the shell's size, to replay at (see "Scrollback")
+    active*: bool         ## the page's active tab (see "Numbers")
 
   Term = object
     id, number, ctx: int
+    cols, rows: int       # the shell's size; under termLock
     sink: TerminalSink
     pty: Pty
     reader: Thread[ptr Term]
@@ -131,6 +160,7 @@ var
   terms {.guard: termLock.}: Table[int, ptr Term]
   order {.guard: termLock.}: seq[int]
   nextId {.guard: termLock.}: int
+  activeId {.guard: termLock.}: int   # the page's active tab
   quitting {.guard: termLock.}: bool
   flusherStarted {.guard: termLock.}: bool
   flusher: Thread[void]
@@ -284,15 +314,98 @@ proc flushLoop() {.thread.} =
 
 # --- the API -----------------------------------------------------------------------
 
+when defined(macosx):
+  {.passL: "-framework CoreFoundation".}
+  proc CFLocaleCopyCurrent(): pointer {.importc, cdecl.}
+  proc CFLocaleGetIdentifier(locale: pointer): pointer {.importc, cdecl.}
+  proc CFStringGetCString(s: pointer; buf: cstring; size: int;
+                          encoding: uint32): uint8 {.importc, cdecl.}
+  proc CFRelease(p: pointer) {.importc, cdecl.}
+
+  proc userLocale(): string =
+    ## The user's region setting as CoreFoundation names it ("en_US",
+    ## "zh-Hans_CN", "de_DE@rg=chzzzz"), or "".
+    let loc = CFLocaleCopyCurrent()
+    if loc.isNil: return
+    var buf: array[256, char]
+    if CFStringGetCString(CFLocaleGetIdentifier(loc), cast[cstring](addr buf),
+                          buf.len, 0x08000100'u32) != 0:   # UTF-8
+      result = $cast[cstring](addr buf)
+    CFRelease(loc)
+
+proc utf8Lang*(id: string): string =
+  ## The UTF-8 locale for a CoreFoundation locale `id` that macOS has in
+  ## /usr/share/locale ("en_US" -> "en_US.UTF-8", "zh-Hans_CN" ->
+  ## "zh_CN.UTF-8"), else "en_US.UTF-8" (see "Locale").
+  result = "en_US.UTF-8"
+  let s = id.split('@')[0]
+  let lang = s.split({'-', '_'})[0]
+  let parts = s.split('_')
+  if lang.len == 0 or parts.len < 2: return
+  let name = lang & "_" & parts[^1] & ".UTF-8"
+  if dirExists("/usr/share/locale" / name): result = name
+
+proc addLocale*(env: StringTableRef) =
+  ## macOS: sets LANG to the user's UTF-8 locale when none of LC_ALL,
+  ## LC_CTYPE and LANG is set (see "Locale"). Elsewhere, nothing.
+  when defined(macosx):
+    for k in ["LC_ALL", "LC_CTYPE", "LANG"]:
+      if env.getOrDefault(k).len > 0: return
+    env["LANG"] = utf8Lang(userLocale())
+
 proc shellEnv(): StringTableRef =
   ## The chats' environment (`childEnv`: a `claude` typed in the terminal
-  ## uses the user's own login), plus TERM on macOS and Linux.
+  ## uses the user's own login), plus TERM on macOS and Linux and a locale
+  ## on macOS (`addLocale`).
   result = childEnv()
   when not defined(windows):
     if result.isNil:
       result = newStringTable(modeCaseSensitive)
       for k, v in envPairs(): result[k] = v
     result["TERM"] = "xterm-256color"
+    addLocale(result)
+
+const
+  ZshUser = """
+if [[ -n $__nimium_zset ]]; then ZDOTDIR=$__nimium_z; else unset ZDOTDIR; fi
+[[ -f ${ZDOTDIR:-$HOME}/NAME ]] && source ${ZDOTDIR:-$HOME}/NAME
+__nimium_z=${ZDOTDIR-} __nimium_zset=${ZDOTDIR+1}
+"""
+    ## Runs the user's startup file NAME as zsh would, then remembers
+    ## their ZDOTDIR (see "Folder").
+  ZshBack = "ZDOTDIR=$__nimium_hook\n"
+  ZshDone = """
+if [[ -n $__nimium_zset ]]; then export ZDOTDIR=$__nimium_z; else unset ZDOTDIR; fi
+unset __nimium_hook __nimium_z __nimium_zset
+"""
+  ZshHook* = [
+    (".zshenv", "# Nimium's zsh startup files: src/nimium/terminal.nim, \"Folder\".\n" &
+      "__nimium_hook=$ZDOTDIR __nimium_z=${NIMIUM_ZDOTDIR-} __nimium_zset=${NIMIUM_ZDOTDIR+1}\n" &
+      "unset NIMIUM_ZDOTDIR\n" & ZshUser.replace("NAME", ".zshenv") & ZshBack),
+    (".zprofile", ZshUser.replace("NAME", ".zprofile") & ZshBack),
+    (".zshrc", ZshUser.replace("NAME", ".zshrc") & """
+__nimium_osc7() { printf '\033]7;file://localhost%s\033\\' "${PWD//\%/%25}" }
+precmd_functions+=(__nimium_osc7)
+if [[ -o login ]]; then ZDOTDIR=$__nimium_hook; else
+""" & ZshDone & "fi\n"),
+    (".zlogin", ZshUser.replace("NAME", ".zlogin") & ZshDone)]
+    ## zsh's startup files in our ZDOTDIR (see "Folder").
+
+proc addZshHook*(env: StringTableRef; dir: string): bool =
+  ## Writes `ZshHook` to `dir` (when it differs) and points `env`'s
+  ## ZDOTDIR there, keeping the user's in NIMIUM_ZDOTDIR; false, with
+  ## `env` as it was, when `dir` can't be written (see "Folder").
+  try:
+    createDir(dir)
+    for (name, text) in ZshHook:
+      let path = dir / name
+      if not fileExists(path) or readFile(path) != text: writeFile(path, text)
+  except OSError, IOError:
+    return false
+  env.del("NIMIUM_ZDOTDIR")
+  if env.hasKey("ZDOTDIR"): env["NIMIUM_ZDOTDIR"] = env["ZDOTDIR"]
+  env["ZDOTDIR"] = dir
+  true
 
 proc shellCommand*(): seq[string] =
   ## The OS's shell (`defaultShell`); PowerShell with `PromptHook`.
@@ -312,12 +425,18 @@ proc startTerminal*(cwd: string; cols, rows: int; sink: TerminalSink;
   doAssert not sink.isNil
   var p: Pty
   {.cast(gcsafe).}:
-    p = startPty(if command.len > 0: command else: shellCommand(),
-                 cwd = cwd, cols = cols, rows = rows, env = shellEnv())
+    let cmd = if command.len > 0: command else: shellCommand()
+    let env = shellEnv()
+    when not defined(windows):
+      if cmd[0].extractFilename == "zsh":
+        discard addZshHook(env, cwd / ".nimium" / "zsh")
+    p = startPty(cmd, cwd = cwd, cols = cols, rows = rows, env = env)
   let t = createShared(Term)
   t.pty = p
   t.sink = sink
   t.ctx = ctx
+  t.cols = cols
+  t.rows = rows
   initLock(t.ioLock)
   withLock termLock:
     {.cast(gcsafe).}:
@@ -367,6 +486,9 @@ proc resizeTerminal*(id, cols, rows: int) {.gcsafe.} =
   withTerm id, t:
     withLock t.ioLock:
       if not t.closed: t.pty.resize(cols, rows)
+    withLock termLock:   # not under ioLock: stopOne takes them the other way
+      t.cols = cols
+      t.rows = rows
 
 proc shellDir*(id: int): string {.gcsafe.} =
   ## The folder of the terminal's foreground program, from the OS (see
@@ -398,7 +520,12 @@ proc listTerminals*(): seq[TerminalInfo] {.gcsafe.} =
         let t = terms[id]
         if t.ended: continue
         result.add TerminalInfo(id: id, number: t.number, title: "Terminal " & $t.number,
-                                scrollback: t.scrollback, endAt: t.total)
+                                scrollback: t.scrollback, endAt: t.total,
+                                cols: t.cols, rows: t.rows, active: id == activeId)
+
+proc activateTerminal*(id: int) {.gcsafe.} =
+  ## The page's active tab, for the next `listTerminals`.
+  withLock termLock: activeId = id
 
 proc arrangeTerminals*(ids: seq[int]) {.gcsafe.} =
   ## The page's tab order; ids it doesn't name keep their place at the end.

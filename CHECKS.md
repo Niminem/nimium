@@ -627,7 +627,8 @@ Then in Chrome by hand:
   the panel hidden shows the terminal and focuses it (starting a shell when
   there is none), with the focus in it hides the panel, with the focus
   elsewhere gives it back. Colors (`nim c` errors in red), UTF-8 both ways
-  (`echo é✓日本`), a resize (drag the splitter, fold the chat: the prompt
+  (`echo é✓日本` shows right while typed and when printed; on macOS also
+  with Nimium started from the Claude desktop app), a resize (drag the splitter, fold the chat: the prompt
   reflows, `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
   `ping -t` / `sleep 30` and the shell lives on; with text selected Ctrl+C
   copies instead (Cmd+C on macOS); Ctrl+V pastes; Ctrl+A, Ctrl+L, Ctrl+F
@@ -636,7 +637,9 @@ Then in Chrome by hand:
   start; never the page's select all), while Mod+P, Mod+Shift+F, Ctrl+H /
   Ctrl+Alt+H and Alt+Z stay the page's. Several terminals: + adds Terminal 2, dragging a tab
   moves it, and a reload keeps the order, each one's output and the active
-  one; a full-screen program (`edit` on Windows, `vim` / `less` elsewhere)
+  one (also when it isn't the first tab, and with the panel hidden); a
+  terminal hidden at the reload shows its output as it was when first
+  shown (no stray `%` line under zsh); a full-screen program (`edit` on Windows, `vim` / `less` elsewhere)
   looks right after a reload. Hiding the panel or showing Problems keeps
   them running. The trash ends the active one and what runs in it (a `ping
   -t` started with `Start-Process -NoNewWindow` / `sleep 300 &`); `exit`
@@ -740,7 +743,10 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
-Nothing.
+- From the macOS pass (2026-12-05), by hand in Chrome: a reload keeps
+  the active terminal when it isn't the first tab, and a terminal
+  hidden at the reload looks as it did (each replayed at the shell's
+  size).
 
 ### Last verified
 

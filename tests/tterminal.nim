@@ -1,10 +1,12 @@
 ## tests/tterminal.nim - the terminal panel's server side (src/nimium/terminal.nim):
-## UTF-8 held back and cleaned, the scrollback's trim, snapshots, and real
-## shells started through the module (output through the sink, the
-## scrollback for a reload, the tab order, kill and `exit`, shutdown).
+## UTF-8 held back and cleaned, the scrollback's trim, snapshots, the
+## shell's locale on macOS, and real shells started through the module
+## (output through the sink, zsh's folder reports through Nimium's
+## startup files, the scrollback, size and active tab for a reload, the
+## tab order, kill and `exit`, shutdown).
 ## The PTY backends themselves are tpty.nim's.
 
-import std/[os, strutils, unittest, locks, monotimes, times, tables]
+import std/[os, strutils, strtabs, unittest, locks, monotimes, times, tables]
 import ../src/nimium/terminal
 
 type Seen = object
@@ -115,9 +117,47 @@ suite "snapshots":
     clearSnapshots(root)
     check not dirExists(root / ".nimium/terminals")
 
+suite "locale":
+  test "a UTF-8 locale macOS has, else en_US.UTF-8":
+    check utf8Lang("") == "en_US.UTF-8"
+    check utf8Lang("en") == "en_US.UTF-8"        # no region
+    check utf8Lang("xx_YY") == "en_US.UTF-8"     # no such locale
+    when defined(macosx):
+      check utf8Lang("en_GB") == "en_GB.UTF-8"
+      check utf8Lang("de_DE@rg=chzzzz") == "de_DE.UTF-8"
+      check utf8Lang("zh-Hans_CN") == "zh_CN.UTF-8"
+
+  test "LANG only where no locale is set, only on macOS":
+    var env = newStringTable(modeCaseSensitive)
+    addLocale(env)
+    when defined(macosx):
+      check env.getOrDefault("LANG").endsWith(".UTF-8")
+    else:
+      check not env.hasKey("LANG")
+    for (k, v) in [("LANG", "C"), ("LC_ALL", "fr_FR.UTF-8"), ("LC_CTYPE", "UTF-8")]:
+      env = newStringTable(modeCaseSensitive)
+      env[k] = v
+      addLocale(env)
+      check env[k] == v
+      check k == "LANG" or not env.hasKey("LANG")
+
 suite "shells":
   let dir = getTempDir() / "nimium-tterminal-ws"
   createDir(dir)
+
+  test "a shell started without a locale gets UTF-8 (macOS)":
+    when defined(macosx):
+      var saved: seq[(string, string)]
+      for k in ["LANG", "LC_ALL", "LC_CTYPE"]:
+        if existsEnv(k): saved.add (k, getEnv(k))
+        delEnv(k)
+      let t = startTerminal(dir, 120, 30, sink, ctx = 7)
+      for (k, v) in saved: putEnv(k, v)
+      check waitFor(proc (): bool = seenOf(t.id).output.len > 0)
+      writeTerminal(t.id, "locale charmap\r")
+      check waitFor(proc (): bool = "UTF-8" in plain(seenOf(t.id).output))
+      killTerminal(t.id)
+      check waitFor(proc (): bool = seenOf(t.id).exited)
 
   test "the shell's folder, after a cd":
     createDir(dir / "sub 100%")
@@ -148,6 +188,40 @@ suite "shells":
     killTerminal(t.id)
     check waitFor(proc (): bool = seenOf(t.id).exited)
 
+  test "zsh reports its folder and runs the user's startup files":
+    let zsh = findExe("zsh")
+    if zsh.len > 0:   # macOS's shell; Linux may not have it
+      let user = dir / "zdot"
+      createDir(user)
+      for (name, line) in [(".zshenv", "export NIMIUM_T_ENV=e"), (".zprofile", "NIMIUM_T_PROFILE=p"),
+                           (".zshrc", "NIMIUM_T_RC=r"), (".zlogin", "NIMIUM_T_LOGIN=l")]:
+        writeFile(user / name, line & "\n")
+      let saved = getEnv("ZDOTDIR")
+      let had = existsEnv("ZDOTDIR")
+      for (args, userDir, want) in [(@[zsh, "-l"], user, "eprl"), (@[zsh], user, "er"),
+                                    (@[zsh, "-l"], "", "")]:
+        if userDir.len > 0: putEnv("ZDOTDIR", userDir) else: delEnv("ZDOTDIR")
+        let t = startTerminal(dir, 120, 30, sink, ctx = 7, command = args)
+        if had: putEnv("ZDOTDIR", saved) else: delEnv("ZDOTDIR")
+        proc reports(): seq[string] =
+          for part in seenOf(t.id).output.split("\e]7;")[1..^1]:
+            let stop = part.find("\e\\")
+            if stop >= 0: result.add part[0 ..< stop]
+        proc dirOf(report: string): string =
+          report.replace("file://localhost", "").replace("%25", "%")
+        check waitFor(proc (): bool = reports().len >= 1)
+        check sameFile(dirOf(reports()[0]), dir)
+        writeTerminal(t.id, "cd 'sub 100%'\r")
+        check waitFor(proc (): bool = reports().len >= 2)
+        check sameFile(dirOf(reports()[^1]), dir / "sub 100%")
+        # The user's files ran, and their ZDOTDIR is back for shells started inside.
+        writeTerminal(t.id, "echo \"<$NIMIUM_T_ENV$NIMIUM_T_PROFILE$NIMIUM_T_RC$NIMIUM_T_LOGIN|$ZDOTDIR|${NIMIUM_ZDOTDIR-none}>\"\r")
+        let want2 = "<" & want & "|" & userDir & "|none>"
+        check waitFor(proc (): bool = want2 in plain(seenOf(t.id).output))
+        killTerminal(t.id)
+        check waitFor(proc (): bool = seenOf(t.id).exited)
+      check readFile(dir / ".nimium/zsh/.zshrc") == ZshHook[2][1]
+
   test "output, scrollback, order, kill, exit":
     let a = startTerminal(dir, 120, 30, sink, ctx = 7)
     let b = startTerminal(dir, 120, 30, sink, ctx = 7)
@@ -163,10 +237,15 @@ suite "shells":
     check list[0].id == a.id
     check "nimium-ok" in plain(list[0].scrollback)
     check list[0].endAt == utf16Len(list[0].scrollback)   # nothing trimmed yet
+    check list[0].cols == 120 and list[0].rows == 30
     arrangeTerminals(@[b.id, a.id])
     list = listTerminals()
     check list[0].id == b.id and list[1].id == a.id
     resizeTerminal(a.id, 100, 20)
+    activateTerminal(a.id)
+    list = listTerminals()
+    check list[1].cols == 100 and list[1].rows == 20   # replayed at this size
+    check list[1].active and not list[0].active
 
     # The trash button; then the lowest free number again.
     killTerminal(b.id)

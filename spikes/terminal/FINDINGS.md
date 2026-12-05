@@ -87,6 +87,19 @@ comparisons below). `tests/tpty.nim` passes, `tests/tterminal.nim` too.
   a symlinked spelling when `PWD` already names it. Nimium's workspace is
   the real path (`expandFilename`, see `workspace` in `src/nimium.nim`),
   so its terminals start there and the test compares with the real path.
+- **No LANG from a macOS app: typed UTF-8 shows as bytes.** A Nimium
+  started from the Claude desktop app (also Finder, launchd) has no
+  `LANG` / `LC_*`, so its shells ran in the C locale: `echo é✓日本`
+  printed right, but zsh's line editor drew what was typed as
+  `é?<009c><0093>…`. With `LANG=en_US.UTF-8` it's right. `terminal.nim`
+  now gives the shell a UTF-8 `LANG` from the user's region setting when
+  no locale is set ("Locale" in its header), as Terminal.app does.
+- **zsh sends no OSC 7 by itself** (only Apple's `/etc/zshrc_Apple_Terminal`
+  does, for Terminal.app), so links in lines printed before a `cd`
+  counted from the shell's current folder and broke. `terminal.nim` now
+  starts zsh with `ZDOTDIR` at its own startup files ("Folder" in its
+  header); `tterminal` checks the reports and that the user's
+  `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin` still run.
 - **Key echo 0.2 ms; throughput** 2.5 MB/s for 20,000 lines, 25 MB/s for
   a 4 MB file. First output about 70 ms after the start.
 - **Ending: stop + close takes about 25 ms**; zsh exits with 1 (its

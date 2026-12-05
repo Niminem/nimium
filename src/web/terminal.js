@@ -50,10 +50,14 @@
 //
 // Reload (decided 2026-12-03). The shells live in the server; a reloaded
 // page rebuilds every tab from `terminalList` (in the page's last order,
-// `terminalArrange`), writes each one's kept output (about 1 MB, starting
-// at a line start), and, once the pane is fitted, nudges the shell to
-// redraw by resizing it one row smaller and back, so a full-screen program
-// (vim, less) repaints itself instead of showing the replay's leftovers.
+// `terminalArrange`, with its last active tab, `terminalActivate`), writes
+// each one's kept output (about 1 MB, starting at a line start) into an
+// xterm sized as the shell is (a hidden one isn't fitted yet, and zsh's
+// `%` prompt mark, padded to the shell's width, stays on screen when the
+// replay wraps it elsewhere), and, once the pane is fitted, nudges the
+// shell to redraw by resizing it one row smaller and back, so a
+// full-screen program (vim, less) repaints itself instead of showing the
+// replay's leftovers.
 //
 // Links (xterm.js's link provider): compiler locations as `nim` prints them
 // (`a.nim(12, 5) Error: ...`, as nimcheck.nim parses them), `path:12:5`, and
@@ -69,17 +73,16 @@
 //
 // Relative paths count from the folder the shell was in when the line was
 // printed (decided 2026-12-04), so they still point right after a `cd`:
-// the shell reports its folder with OSC 7 before each prompt (Windows'
-// PowerShell through terminal.nim's prompt hook; on macOS and Linux any
-// shell that does it), and each report is a marker on its line (`dirs`),
+// the shell reports its folder with OSC 7 before each prompt (PowerShell
+// and zsh through terminal.nim's hooks; any other shell that does it),
+// and each report is a marker on its line (`dirs`),
 // so older output keeps the folder it was printed in, also after a
 // reload's replay. A path not found from there is tried from the next
 // report below its line, the folder at the end of the command that
 // printed it (`cd src; git status` in one line; `cls` dropping the marks
 // above). Lines above the first report count from the workspace, where
-// shells start. With no report at all (macOS and Linux
-// shells that don't send it), `terminalDir` asks the server for the
-// shell's folder now. A relative path is a link only if it leads into
+// shells start. With no report at all (bash, fish, ... that don't send
+// it), `terminalDir` asks the server for the shell's folder now. A relative path is a link only if it leads into
 // the workspace (`<name>/main.nim` from its parent folder is one); in a place
 // that isn't a folder (PowerShell's `cd HKLM:`) none is.
 // Mod+click opens a file in the editor (at its line) and shows a folder in
@@ -348,6 +351,7 @@ function activate(t) {
   }
   t?.layout();
   $("#term-kill").disabled = !t;
+  if (t?.id != null) neel.terminalActivate(t.id).catch(() => {});
 }
 
 function sbTitle() {
@@ -368,6 +372,8 @@ function adopt(lib, info) {
   const t = new Term(lib, { id: info.id, title: info.title });
   t.tab.title = info.title;
   terms.set(info.id, t);
+  // At the shell's size: its output was laid out for it (see "Reload").
+  if (info.cols > 0 && info.rows > 0) t.xterm.resize(info.cols, info.rows);
   if (info.scrollback) {
     t.xterm.write(info.scrollback);
     t.nudge = true;
@@ -715,7 +721,7 @@ new ResizeObserver(() => active()?.layout()).observe(host);
   if (infos.length) {
     const lib = await loadXterm();
     for (const info of infos) adopt(lib, info);
-    activate(terms.values().next().value);
+    activate(terms.get(infos.find((i) => i.active)?.id) ?? terms.values().next().value);
   }
   listed = true;
   // Pushes for terminals that weren't listed belong to ones that ended.
