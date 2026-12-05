@@ -34,7 +34,7 @@ when defined(windows):
   from std/winlean import SO_EXCLUSIVEADDRUSE
 import neel
 import nimium/[bigfile, claude, files, haiku, history, instance, nimcheck, outside, pty, review,
-               search, shell, suggest, terminal]
+               search, shell, spawn, suggest, terminal]
 
 const
   DefaultPort = 8765
@@ -46,7 +46,13 @@ const
   Usage = "usage: nimium [folder] [--port:N] [--no-open]"
 
 var workspace: string
-  ## Absolute workspace path; written once in main before `startApp`.
+  ## Absolute workspace path; written once in main before `startApp`. It is
+  ## the folder's real path (`expandFilename`): symlinks resolved on macOS
+  ## and Linux (`realpath`; macOS's `/var` is `/private/var`), the OS's full
+  ## form on Windows (`GetFullPathNameW`: backslashes, no `..`; junctions
+  ## kept). That is the path Claude Code sees as its working directory and
+  ## names its transcript folder after, the path in its tool calls, and the
+  ## path a terminal's folder is read as, so they all compare equal to it.
 
 proc root(): string =
   {.cast(gcsafe).}: workspace
@@ -1068,7 +1074,8 @@ proc openWhenListening(port: int) {.thread.} =
     try:
       s.connect("127.0.0.1", Port(port), timeout = 500)
       s.close()
-      openDefaultBrowser("http://127.0.0.1:" & $port)
+      withSpawnLock:   # see nimium/spawn
+        openDefaultBrowser("http://127.0.0.1:" & $port)
       return
     except CatchableError:
       s.close()
@@ -1111,6 +1118,8 @@ proc main() =
   workspace = absolutePath(if folder.len > 0: folder else: getCurrentDir())
   if not dirExists(workspace):
     quit "Nimium: not a folder: " & workspace, 2
+  try: workspace = expandFilename(workspace)
+  except OSError: discard   # keep the absolute path; dirExists said it's there
   var lock: InstanceLock  # held until the process exits
   var locked = false
   try:

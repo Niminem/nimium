@@ -717,6 +717,11 @@ Looked at on 2.1.330 across ~40 transcripts from `cli`, `claude-desktop`,
   per line. The drive letter keeps its case (`c--…` and `C--…` both occur), and
   names over 200 characters are cut and given a hash suffix. Subagent
   transcripts live in `<session>/subagents/`.
+- The encoded cwd is the **real path**: symlinks resolved (seen 2026-12-05 on
+  macOS, 2.1.330: a session started with cwd `/var/folders/…/T/x` wrote to
+  `-private-var-folders-…-T-x`, since `/var` links to `/private/var`). So
+  Nimium resolves its workspace with `expandFilename` before anything is
+  compared or encoded (`workspace` in `src/nimium.nim`).
 - `user` / `assistant` records have the same `message` shape as the live
   `user` / `assistant` events (one assistant record per content block) **and
   the same `uuid`**, so live events and transcript records can be matched.

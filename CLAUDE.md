@@ -36,6 +36,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, one flusher thread batching output to the page (~16 ms), UTF-8 held back and cleaned, ~1 MB of scrollback for a reload, tab order, Mod+L snapshots in `.nimium/terminals/` |
 | `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run yet; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
+| `src/nimium/spawn.nim` | Starting child processes from many threads (`startChild`, `spawnLock`): one spawn at a time, the pipe ends Nimium keeps close-on-exec |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
 | `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the speaker icon on replies and the `haikuText` push for speech.js and tidy.js, the task list panel above the message box (with tasklist.js; no cards for the task tools), the review bar above the message box (files Claude changed, Undo all / Keep all), subagents (Agent cards with live status, read-only "⤷" tabs from their transcripts, the background note), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
 | `src/web/tasklist.js` | The chat's task list: `TaskList` (built from Claude's TaskCreate / TaskUpdate calls and results, live or replayed), the panel above the message box (spinner, checks, folding), the done line in the log, which tool calls get no card |
@@ -79,7 +80,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
-| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `tgitignore`, `thaiku`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim`, `fakehaiku.nim` and `fakeopen.nim` are fakes that `tsuggest`, `tclaudestatus`, `thaiku` and `tshell` compile |
+| `tests/` | `tbigfile`, `tclaudestatus`, `tfiles`, `tgitignore`, `thaiku`, `thistory`, `tinstance`, `tnimcheck`, `toutside`, `tpty` (the PTY backend, real shells), `treview`, `tsearch`, `tshell`, `tspawn`, `tsuggest`, `tterminal`, `ttoolchain` (offline), `tclaude` (real Claude sessions); `fakesuggest.nim`, `fakeclaude.nim`, `fakehaiku.nim`, `fakeopen.nim` and `fakeecho.nim` are fakes that `tsuggest`, `tclaudestatus`, `thaiku`, `tshell` and `tspawn` compile |
 
 Every module starts with a header comment that explains its design. Read it
 before you change the module, and keep it up to date.
@@ -161,6 +162,10 @@ nim r tests/tfiles.nim                    # one file
 - Files use LF line endings, enforced by `.gitattributes`. A checkout from
   before that may still have CRLF files; with a clean tree, fix it with
   `git rm -r -q --cached .` then `git reset --hard`.
+- Start child processes with `startChild` (`nimium/spawn`), never
+  `startProcess`, `execCmdEx` or a fork of your own: Nimium spawns from many
+  threads, and plain `startProcess` lets children inherit each other's
+  pipes (and, on macOS and Linux, start in another thread's folder).
 - Put model output and file content into the DOM with `textContent`, never `innerHTML`.
 - Anything foldable in the chat (tool output, thinking, long messages) uses
   `<details>` / `<summary>` and keeps its text on the page while closed,

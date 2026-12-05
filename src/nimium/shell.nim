@@ -47,7 +47,7 @@
 import std/[os, osproc, strutils, times]
 when defined(windows):
   import std/[base64, widestrs, winlean]
-import files, pipes
+import files, pipes, spawn
 
 type
   OpenError* = object of CatchableError
@@ -97,23 +97,25 @@ proc locate*(items: seq[DroppedItem]; selected, folders: seq[string]): seq[strin
           break
     result.add found
 
-proc runCapture(exe: string; args: seq[string]; timeoutMs: int): string =
-  ## stdout of `exe`, killed after `timeoutMs`; "" if it can't be started.
-  var p: Process
-  try:
-    p = startProcess(exe, args = args, options = {poUsePath, poDaemon, poStdErrToStdOut})
-  except OSError:
-    return ""
-  defer: p.close()
-  let deadline = epochTime() + timeoutMs / 1000
-  while true:
-    let (data, eof) = p.readAvailable(50)
-    result.add data
-    if eof: break
-    if epochTime() > deadline:
-      p.kill()
-      break
-  discard p.waitForExit(1000)
+when defined(windows) or defined(macosx):
+  proc runCapture(exe: string; args: seq[string]; timeoutMs: int): string =
+    ## stdout of `exe`, killed after `timeoutMs`; "" if it can't be started.
+    ## Windows and macOS only: asking the file manager for its selection.
+    var p: Process
+    try:
+      p = startChild(exe, args = args, options = {poUsePath, poDaemon, poStdErrToStdOut})
+    except OSError:
+      return ""
+    defer: p.close()
+    let deadline = epochTime() + timeoutMs / 1000
+    while true:
+      let (data, eof) = p.readAvailable(50)
+      result.add data
+      if eof: break
+      if epochTime() > deadline:
+        p.kill()
+        break
+    discard p.waitForExit(1000)
 
 when defined(windows):
   const SelectionScript = """
@@ -164,20 +166,22 @@ proc managerSelection*(timeoutMs = SelectionTimeoutMs): tuple[selected, folders:
     of 'D': result.folders.add line[2 .. ^1]
     else: discard
 
-proc fileUri(path: string): string =
-  ## `file://` URI of an absolute POSIX path, every byte but [A-Za-z0-9-._~/]
-  ## percent-encoded (commas too: dbus-send splits arrays on them).
-  result = "file://"
-  for c in path:
-    if c in {'A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/'}: result.add c
-    else: result.add '%' & toHex(ord(c), 2)
+when not defined(windows) and not defined(macosx):
+  proc fileUri(path: string): string =
+    ## `file://` URI of an absolute POSIX path, every byte but [A-Za-z0-9-._~/]
+    ## percent-encoded (commas too: dbus-send splits arrays on them). Linux
+    ## only: Reveal's D-Bus call.
+    result = "file://"
+    for c in path:
+      if c in {'A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/'}: result.add c
+      else: result.add '%' & toHex(ord(c), 2)
 
 proc revealPath*(path: string) =
   ## Opens the file manager with `path` (absolute) selected. Returns at once.
   when defined(windows):
     # explorer parses its own command line: `/select,"<path>"` with the path
     # quoted (spaces, commas). Windows paths can't contain `"`.
-    let p = startProcess("explorer.exe /select,\"" & path & "\"", options = {poEvalCommand, poParentStreams})
+    let p = startChild("explorer.exe /select,\"" & path & "\"", options = {poEvalCommand, poParentStreams})
     p.close()
   else:
     let cmd =
@@ -189,7 +193,7 @@ proc revealPath*(path: string) =
           "org.freedesktop.FileManager1.ShowItems " &
           quoteShell("array:string:" & fileUri(path)) & " string: || xdg-open " &
           quoteShell(path.parentDir)
-    let p = startProcess("/bin/sh", args = ["-c", "(" & cmd & ") >/dev/null 2>&1 &"],
+    let p = startChild("/bin/sh", args = ["-c", "(" & cmd & ") >/dev/null 2>&1 &"],
                          options = {poParentStreams})
     discard p.waitForExit(5000)
     p.close()
@@ -302,7 +306,7 @@ else:
     const script = "( \"$0\" \"$1\" </dev/null >/dev/null 2>&1; echo \"$?\" ) &"
     var p: Process
     try:
-      p = startProcess("/bin/sh", args = ["-c", script, opener, path], options = {})
+      p = startChild("/bin/sh", args = ["-c", script, opener, path], options = {})
     except OSError as e:
       raise newException(OpenError, "could not start " & opener & ": " & e.msg)
     defer: p.close()

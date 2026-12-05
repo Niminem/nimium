@@ -88,7 +88,7 @@
 ## stopping it stops it and its memory is its own (`toolchain.nim`).
 
 import std/[os, osproc, streams, strutils, locks, times, atomics]
-import files, outside, pipes, toolchain
+import files, outside, pipes, spawn, toolchain
 
 when defined(windows):
   import std/winlean
@@ -419,7 +419,7 @@ proc ownerLoop(o: ptr Owner) {.thread.} =
         if exe.len == 0:
           answer(SuggestResult(status: "error", message: "nimsuggest not found on PATH"))
           continue
-        p = startProcess(exe, workingDir = req.project.parentDir,
+        p = startChild(exe, workingDir = req.project.parentDir,
                          args = ["--stdin", req.project], options = {poStdErrToStdOut})
         project = req.project
         answered = false

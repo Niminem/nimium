@@ -55,7 +55,7 @@
 
 import std/[os, osproc, strutils, parseutils, sequtils, locks, tables, times, atomics,
             json, algorithm]
-import files, pipes, toolchain
+import files, pipes, spawn, toolchain
 
 const
   CheckTimeoutMs* = 60_000
@@ -250,7 +250,7 @@ proc checkIn*(root, rel: string; nimPath = ""; timeoutMs = CheckTimeoutMs): Chec
         if generations.getOrDefault(path) == gen: generations.del(path)
   var p: Process
   try:
-    p = startProcess(exe, workingDir = path.parentDir,
+    p = startChild(exe, workingDir = path.parentDir,
                      args = ["check", "--hints:off", "--colors:off", "--listFullPaths:on", path],
                      options = {poStdErrToStdOut})
   except OSError as e:

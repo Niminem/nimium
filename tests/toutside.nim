@@ -22,12 +22,15 @@ suite "canonical":
     check canonical(A, Home) == A
     check canonical(slashed(A), Home) == A
     check canonical("~/.claude/plans/plan.md", Home) == A
-    check canonical("~\\.claude\\plans\\plan.md", Home) == A
     check canonical("~/.claude/x/../plans/./plan.md", Home) == A
     check canonical("notes/a.md", Home) == ""
     check canonical("", Home) == ""
     when defined(windows):
+      check canonical("~\\.claude\\plans\\plan.md", Home) == A
       check canonical("/tmp/a.md", Home) == ""   # depends on the current drive
+    else:
+      # A backslash is part of a file name here: a relative path, not `~`.
+      check canonical("~\\.claude\\plans\\plan.md", Home) == ""
 
 suite "pathsIn":
   test "Markdown links, with and without angle brackets, escapes, %20":

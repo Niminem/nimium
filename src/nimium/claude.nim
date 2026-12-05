@@ -146,7 +146,7 @@
 
 import std/[os, osproc, streams, strtabs, strutils, sequtils, json, locks,
             tables, times, atomics, sysrand]
-import pipes
+import pipes, spawn
 
 type
   EventSink* = proc(ctx: int; sessionId: string; lines: seq[string]) {.nimcall, gcsafe.}
@@ -381,7 +381,7 @@ proc runQuick(cmd: tuple[exe: string; pre: seq[string]]; args: seq[string];
               workingDir = ""): tuple[output: string; code: int] =
   ## Runs a short claude command to the end, its stdin closed at once (`-p`
   ## would wait for it); code -1 when it had to be killed.
-  let p = startProcess(cmd.exe, workingDir = workingDir, args = cmd.pre & args,
+  let p = startChild(cmd.exe, workingDir = workingDir, args = cmd.pre & args,
                        env = env, options = {poStdErrToStdOut})
   defer: p.close()
   try: p.inputStream.close() except CatchableError: discard
@@ -466,7 +466,7 @@ proc claudeOptions*(cwd: string; claudePath = ""; keepHostEnv = false;
   ## out), for the chat's `/` list and the commands the page handles itself. The account's details in `initialize` are never kept.
   ## Raises when claude doesn't answer.
   let cmd = claudeCommand(SessionOptions(claudePath: claudePath))
-  let p = startProcess(cmd.exe, workingDir = cwd, env = childEnv(keepHostEnv),
+  let p = startChild(cmd.exe, workingDir = cwd, env = childEnv(keepHostEnv),
     args = cmd.pre & @["-p", "--input-format", "stream-json", "--output-format",
                         "stream-json", "--verbose"])
   defer:
@@ -558,7 +558,7 @@ proc runSession(s: ptr Session) {.thread.} =
   try:
     let (exe, pre) = claudeCommand(s.opts)
     let cwd = if s.opts.cwd.len > 0: s.opts.cwd else: getCurrentDir()
-    p = startProcess(exe, workingDir = cwd, args = pre & claudeArgs(id, s.opts),
+    p = startChild(exe, workingDir = cwd, args = pre & claudeArgs(id, s.opts),
                      env = sessionEnv(s.opts), options = {poStdErrToStdOut})
   except CatchableError as e:
     emit @[nimiumEvent("error", {"message": %e.msg}),

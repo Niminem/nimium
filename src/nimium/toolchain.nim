@@ -13,7 +13,8 @@
 ## also gives the stdlib folder (`libPath`). Used by `nimcheck` (`nim`) and
 ## `suggest` (`nimsuggest`).
 
-import std/[os, osproc, strutils, json, locks]
+import std/[os, osproc, streams, strutils, json, locks]
+import spawn
 
 var
   lock: Lock
@@ -29,8 +30,12 @@ proc dump() =
   let nim = findExe("nim")
   if nim.len == 0: return
   try:
-    let (output, code) = execCmdEx(quoteShell(nim) &
-      " dump --dump.format:json --hints:off --colors:off .", options = {poUsePath})
+    # `startChild`, not `execCmdEx`: every spawn goes through spawn.nim.
+    let p = startChild(nim, args = ["dump", "--dump.format:json", "--hints:off",
+                                    "--colors:off", "."], options = {poStdErrToStdOut})
+    let output = p.outputStream.readAll()
+    let code = p.waitForExit()
+    p.close()
     let start = output.find('{')
     if code == 0 and start >= 0:
       let j = parseJson(output[start .. ^1])

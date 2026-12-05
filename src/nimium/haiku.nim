@@ -49,7 +49,7 @@
 
 import std/[os, osproc, streams, strutils, json, locks, tables, times, atomics, sets]
 from std/unicode import runeLen
-import claude, files, pipes
+import claude, files, pipes, spawn
 
 type
   HaikuKind* = enum
@@ -163,7 +163,7 @@ proc runCall(c: ptr Call) {.thread.} =
     let cmd = claudeCommand(SessionOptions(claudePath: c.opts.claudePath))
     let dir = if c.opts.workDir.len > 0: c.opts.workDir else: haikuWorkDir()
     createDir(dir)
-    p = startProcess(cmd.exe, workingDir = dir, args = cmd.pre & c.args,
+    p = startChild(cmd.exe, workingDir = dir, args = cmd.pre & c.args,
                      env = childEnv(c.opts.keepHostEnv), options = {poStdErrToStdOut})
   except ClaudeSessionError as e:
     error = e.msg

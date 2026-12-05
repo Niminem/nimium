@@ -70,25 +70,23 @@ proc check(name: string; cond: bool; detail = "") =
   echo (if cond: "  ok   " else: "  FAIL "), name, (if detail.len > 0: "  (" & detail & ")" else: "")
   if not cond: quit 1
 
-let work = getTempDir() / "nimium-tclaude-" & $getCurrentProcessId()
-createDir work
+let work = block:
+  # The real path, as Nimium makes its workspace (see `workspace` in
+  # nimium.nim): macOS's temp folder is under `/var`, a symlink to
+  # `/private/var`, and Claude Code names its transcript folder after the
+  # real path.
+  let dir = getTempDir() / "nimium-tclaude-" & $getCurrentProcessId()
+  createDir dir
+  expandFilename(dir)
 let opts = SessionOptions(cwd: work, model: "haiku", taskTools: true)
 
 proc cleanUp() =
-  ## The work folder and its transcripts. Claude Code names the transcript
-  ## folder after the cwd it sees, which may be the resolved path (macOS:
-  ## `/var/folders/...` is `/private/var/folders/...`), so both are tried.
+  ## The work folder and its transcripts.
   stopAll()
-  var cwds = @[work]
-  try:
-    let real = expandFilename(work)
-    if real != work: cwds.add real
-  except OSError: discard
-  for cwd in cwds:
-    for (dir, exact) in transcriptDirs(defaultProjectsDir(), cwd):
-      if exact:
-        try: removeDir(dir)
-        except OSError: echo "could not remove ", dir, ": ", getCurrentExceptionMsg()
+  for (dir, exact) in transcriptDirs(defaultProjectsDir(), work):
+    if exact:
+      try: removeDir(dir)
+      except OSError: echo "could not remove ", dir, ": ", getCurrentExceptionMsg()
   try: removeDir(work)
   except OSError: echo "could not remove ", work, ": ", getCurrentExceptionMsg()
 

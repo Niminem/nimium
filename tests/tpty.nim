@@ -145,7 +145,10 @@ const
   # A program left running in the terminal, its pid printed after "child=".
   startChildWin = "$p = Start-Process ping -ArgumentList '-t','127.0.0.1' -NoNewWindow -PassThru; " &
                   "echo ('chi'+'ld=' + $p.Id)"
-  startChildSh = "sleep 300 & echo chi''ld=$!"
+  # The `sleep 0.2` lets the job exec before its pid is printed: a job
+  # still in the shell's fork loses the hangup under zsh (FINDINGS.md), and
+  # no user closes a terminal within milliseconds of starting a job.
+  startChildSh = "sleep 300 & sleep 0.2; echo chi''ld=$!"
 
 proc hold(dir: string) =
   let t = openTerm(dir)
@@ -156,8 +159,11 @@ proc hold(dir: string) =
   while true: sleep(1000)
 
 proc main() =
-  let dir = getTempDir() / "nimium-pty-check"
-  createDir(dir)
+  # The real path, as Nimium gives its terminals (its workspace, see
+  # `workspace` in nimium.nim): a shell reports the real path, and macOS's
+  # temp folder is under `/var`, a symlink to `/private/var`.
+  createDir(getTempDir() / "nimium-pty-check")
+  let dir = expandFilename(getTempDir() / "nimium-pty-check")
   if paramCount() >= 1 and paramStr(1) == "--hold":
     hold(dir)
     return

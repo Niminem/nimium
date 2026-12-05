@@ -153,7 +153,9 @@ suite "Open with Default App":
       try:
         runOpener(fake("exit4"), ws / "notes.txt")
       except OpenError as e:
-        check "no default app" in e.msg
+        # The fake is named `exit4`, not `xdg-open` or `open`, so the message
+        # is the generic one (the named ones: `openFailure` above).
+        check e.msg == "exit4 failed (exit code 4)."
       expect OpenError:
         runOpener(base / "no-such-opener", ws / "notes.txt")
 

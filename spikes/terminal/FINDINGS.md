@@ -8,7 +8,7 @@ resize, stop, close), and each OS has its own backend:
 | OS | Backend | Status |
 |---|---|---|
 | Windows | [pty/conpty.nim](../../src/nimium/pty/conpty.nim): ConPTY | **All checks pass** (2026-12-03, Windows 11 build 26300, Windows PowerShell 5.1; no `pwsh` on that machine) |
-| macOS | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt`, login shell | Compiles (`nim check --os:macosx`), **never run** |
+| macOS | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt`, login shell | **All checks pass** (2026-12-05, macOS 13.7 Intel, zsh 5.9) |
 | Linux | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt` | Compiles (`nim check --os:linux`), **never run** |
 
 macOS and Linux share one file because the API is the same; the few
@@ -76,20 +76,51 @@ key echo and throughput.
   our end of the output first so it can't hang), and Windows 10 1809's
   older ConPTY in general.
 
-## macOS and Linux: what to watch for when they're run
+## macOS, 2026-12-05
+
+macOS 13.7 (Intel), zsh 5.9 as a login shell (`/bin/bash` 3.2.57 for the
+comparisons below). `tests/tpty.nim` passes, `tests/tterminal.nim` too.
+
+- **Starts in the folder, as its real path.** The shell reports its folder
+  as the real path: `/var/folders/…` (macOS's temp folder) comes back as
+  `/private/var/folders/…`, because `/var` is a symlink and zsh only keeps
+  a symlinked spelling when `PWD` already names it. Nimium's workspace is
+  the real path (`expandFilename`, see `workspace` in `src/nimium.nim`),
+  so its terminals start there and the test compares with the real path.
+- **Key echo 0.2 ms; throughput** 2.5 MB/s for 20,000 lines, 25 MB/s for
+  a 4 MB file. First output about 70 ms after the start.
+- **Ending: stop + close takes about 25 ms**; zsh exits with 1 (its
+  read of the hung-up terminal fails), bash with 129 (SIGHUP).
+- **A second SIGHUP made bash leave jobs running.** `close` used to send
+  the shell its own SIGHUP right after closing the master, on top of the
+  kernel's. With bash 3.2, a `sleep 300 &` then survived the trash button
+  in 3 to 7 of 20 tries, whether it had run 0.2 s or 2 s; a killed parent
+  (the kernel's hangup alone) left nothing, 0 of 40. Without our SIGHUP:
+  0 of 40 with bash, 0 of 20 with zsh. SIGHUP first and the master closed
+  after the shell exits was worse for zsh (19 of 20 jobs survived). So
+  `close` relies on the kernel's hangup and sends its own SIGHUP only if
+  the shell still runs 500 ms later (`HangupFallbackMs`).
+- **A job closed within milliseconds of its start lives on under zsh.**
+  Hung up right after `sleep 300 & echo $!` printed, the job survived 20
+  of 20 times, with the trash button and with a killed parent, `zsh -f`
+  too; 100 ms later, 0 of 20; with `sleep 300 & sleep 0.2; echo $!`, 0 of
+  30. zsh 5.9's `killrunjobs` does SIGHUP every running job on both of
+  its exits (the hangup signal and a failed terminal read), so the job
+  must still have been zsh's own fork, before its `exec`: zsh's handler
+  takes the signal into its queue and the `exec` drops it. No `close`
+  order helps; no person closes a terminal that fast. The test's job now
+  sleeps 0.2 s before printing its pid. bash and sh didn't show it.
+
+## Linux: what to watch for when it's run
 
 - `tests/tpty.nim` uses `sleep 300 &` as the program left running: whether it
   ends on close depends on the shell passing SIGHUP to its jobs (bash and
-  zsh do by default; zsh's `NO_HUP` would keep it).
+  zsh do by default; zsh's `NO_HUP` would keep it). Linux's bash is newer
+  than macOS's 3.2: see whether the trash button leaves jobs (above).
 - The end of output: EIO on Linux, 0 on macOS, both handled; and the
   `ExitCheckMs` wake-up while a shell runs (the one idle wake-up; Windows
   has none).
 - `ptsname` isn't thread-safe: `unixpty.nim` holds a lock around it.
 - The shell's folder (`foregroundDir`, `tests/tterminal.nim`): `tcgetpgrp`
-  on the master, then `/proc/<pid>/cwd` on Linux and `proc_pidinfo`
-  (`PROC_PIDVNODEPATHINFO`) on macOS, never run yet; whether macOS
-  answers `tcgetpgrp` on the master side (it falls back to the shell's
-  pid).
-- macOS: the login shell (`-l`) and `TERM=xterm-256color` (set by
-  `tests/tpty.nim` and by Nimium's `terminal.nim`); a repo under `~/Desktop` may need the
-  scratch-folder build from CLAUDE.md.
+  on the master, then `/proc/<pid>/cwd` (passes on macOS through
+  `proc_pidinfo`).

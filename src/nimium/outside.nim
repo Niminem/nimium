@@ -52,9 +52,10 @@ initLock(lock)
 
 proc canonical*(path: string; home = getHomeDir()): string =
   ## `path` with `~` expanded, `.` and `..` resolved and native separators,
-  ## or "" when it is not absolute.
+  ## or "" when it is not absolute. `~\` is the home folder only on Windows:
+  ## on macOS and Linux a backslash is part of a file name.
   var p = path.strip
-  if p == "~" or p.startsWith("~/") or p.startsWith("~\\"):
+  if p == "~" or p.startsWith("~/") or (defined(windows) and p.startsWith("~\\")):
     p = home.strip(leading = false, chars = {'/', '\\'}) & DirSep & p.substr(2)
   if p.len == 0 or not p.isAbsolute: return ""
   # Only `C:\...` on Windows: `/x` there would depend on the current drive.
