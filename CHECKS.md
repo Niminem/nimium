@@ -628,7 +628,9 @@ Then in Chrome by hand:
   there is none), with the focus in it hides the panel, with the focus
   elsewhere gives it back. Colors (`nim c` errors in red), UTF-8 both ways
   (`echo é✓日本` shows right while typed and when printed; on macOS also
-  with Nimium started from the Claude desktop app), a resize (drag the splitter, fold the chat: the prompt
+  with Nimium started from the Claude desktop app), the shell's own
+  history (the up arrow shows commands from the OS's terminal and the
+  other way round; with zsh, no `.nimium/zsh/.zsh_history`), a resize (drag the splitter, fold the chat: the prompt
   reflows, `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
   `ping -t` / `sleep 30` and the shell lives on; with text selected Ctrl+C
   copies instead (Cmd+C on macOS); Ctrl+V pastes; Ctrl+A, Ctrl+L, Ctrl+F
@@ -751,6 +753,8 @@ says its transcript wasn't found, look there first.
 - From the macOS pass (2026-12-05): `cls; git status -uall` in `src`
   (with a `main.nim` at the top too) opens `src/main.nim`, also after a
   reload.
+- From the macOS pass (2026-12-05): the up arrow in a terminal shows
+  commands typed in a PowerShell outside Nimium, and the other way round.
 
 ### Last verified
 

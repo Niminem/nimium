@@ -136,7 +136,10 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   macOS pass: with only the OS's answer, paths printed before a `cd`
   stopped linking): Nimium starts it with `ZDOTDIR` at its own startup
   files in `.nimium/zsh/`, which run the user's own files and then add
-  the OSC 7 report, as VS Code's terminal does. For other shells on
+  the OSC 7 report, as VS Code's terminal does. The shell keeps the user's
+  history file (2026-12-05, the macOS pass: macOS's `/etc/zshrc` names
+  it after `ZDOTDIR`, so Nimium's terminals had a history of their own
+  in `.nimium/zsh/`; the up arrow didn't show the user's commands). For other shells on
   macOS and Linux (bash, fish) Nimium asks the OS for the shell's
   current folder, which works without changing their startup but gives
   older lines today's folder; one that sends OSC 7 itself gets the

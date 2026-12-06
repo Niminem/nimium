@@ -193,7 +193,10 @@ suite "shells":
     if zsh.len > 0:   # macOS's shell; Linux may not have it
       let user = dir / "zdot"
       createDir(user)
-      for (name, line) in [(".zshenv", "export NIMIUM_T_ENV=e"), (".zprofile", "NIMIUM_T_PROFILE=p"),
+      # HISTFILE in Nimium's folder, as macOS's /etc/zshrc sets it from ZDOTDIR.
+      let ours = dir / ".nimium" / "zsh"
+      for (name, line) in [(".zshenv", "export NIMIUM_T_ENV=e\nHISTFILE='" & ours & "/.zsh_history'"),
+                           (".zprofile", "NIMIUM_T_PROFILE=p"),
                            (".zshrc", "NIMIUM_T_RC=r"), (".zlogin", "NIMIUM_T_LOGIN=l")]:
         writeFile(user / name, line & "\n")
       let saved = getEnv("ZDOTDIR")
@@ -227,10 +230,20 @@ suite "shells":
           check last >= 0
           check sameFile(dirOf(o[last + 4 ..< o.find("\e\\", last)]), dir)
           check "\e]7;" notin o[i ..< j]
-        # The user's files ran, and their ZDOTDIR is back for shells started inside.
+        # The user's files ran, their ZDOTDIR is back for shells started
+        # inside, and the history is theirs, not in Nimium's folder.
         writeTerminal(t.id, "echo \"<$NIMIUM_T_ENV$NIMIUM_T_PROFILE$NIMIUM_T_RC$NIMIUM_T_LOGIN|$ZDOTDIR|${NIMIUM_ZDOTDIR-none}>\"\r")
         let want2 = "<" & want & "|" & userDir & "|none>"
         check waitFor(proc (): bool = want2 in plain(seenOf(t.id).output))
+        proc histfile(): string =   # what `echo "[hist:$HISTFILE]"` printed, or "$"
+          let o = plain(seenOf(t.id).output)
+          let at = o.rfind("[hist:") + 6
+          let stop = o.find("]", at)
+          if at < 6 or stop < 0: "$" else: o[at ..< stop]
+        writeTerminal(t.id, "echo \"[hist:$HISTFILE]\"\r")
+        check waitFor(proc (): bool = not histfile().startsWith("$"))
+        check not histfile().startsWith(ours)
+        if userDir.len > 0: check histfile() == userDir / ".zsh_history"
         killTerminal(t.id)
         check waitFor(proc (): bool = seenOf(t.id).exited)
       check readFile(dir / ".nimium/zsh/.zshrc") == ZshHook[2][1]

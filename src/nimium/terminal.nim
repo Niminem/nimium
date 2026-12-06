@@ -76,7 +76,13 @@
 ## `$(cd x)`, whose output it would land in) and to `/dev/tty` (not into
 ## `cd x >/dev/null`'s file). The last file (`.zlogin` for a
 ## login shell, else `.zshrc`) leaves the user's `ZDOTDIR` as it was, so
-## a zsh started inside is plain. A workspace that can't be written to
+## a zsh started inside is plain. The system's startup files run with
+## our `ZDOTDIR`: macOS's `/etc/zshrc` sets `HISTFILE` from it, so our
+## `.zshrc` points a `HISTFILE` in our folder back at the user's
+## (`${ZDOTDIR:-$HOME}/.zsh_history`, 2026-12-05: Nimium's terminals had
+## a history of their own per workspace), before the user's `.zshrc`,
+## which may set its own. The `.zkbd` key maps `/etc/zshrc` loads are
+## still looked for in our folder. A workspace that can't be written to
 ## gets no hook. For other shells, and lines from before a shell's first
 ## report, `shellDir` asks the OS for the foreground program's folder
 ## (pty.nim's `foregroundDir`).
@@ -387,7 +393,9 @@ unset __nimium_hook __nimium_z __nimium_zset
       "__nimium_hook=$ZDOTDIR __nimium_z=${NIMIUM_ZDOTDIR-} __nimium_zset=${NIMIUM_ZDOTDIR+1}\n" &
       "unset NIMIUM_ZDOTDIR\n" & ZshUser.replace("NAME", ".zshenv") & ZshBack),
     (".zprofile", ZshUser.replace("NAME", ".zprofile") & ZshBack),
-    (".zshrc", ZshUser.replace("NAME", ".zshrc") & """
+    (".zshrc", """
+[[ $HISTFILE == "$__nimium_hook/.zsh_history" ]] && HISTFILE=${__nimium_z:-$HOME}/.zsh_history
+""" & ZshUser.replace("NAME", ".zshrc") & """
 __nimium_osc7() { printf '\033]7;file://localhost%s\033\\' "${PWD//\%/%25}" }
 __nimium_cd() { (( ZSH_SUBSHELL )) || { __nimium_osc7 >/dev/tty } 2>/dev/null }
 precmd_functions+=(__nimium_osc7)
