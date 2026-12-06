@@ -75,13 +75,15 @@
 // printed (decided 2026-12-04), so they still point right after a `cd`:
 // the shell reports its folder with OSC 7 before each prompt (PowerShell
 // and zsh through terminal.nim's hooks; any other shell that does it),
-// and each report is a marker on its line (`dirs`),
-// so older output keeps the folder it was printed in, also after a
-// reload's replay. A path not found from there is tried from the next
-// report below its line, the folder at the end of the command that
-// printed it (`cd src; git status` in one line; `cls` dropping the marks
-// above). Lines above the first report count from the workspace, where
-// shells start. With no report at all (bash, fish, ... that don't send
+// zsh also right after each `cd`, and each report is a marker on its line
+// (`dirs`), so older output keeps the folder it was printed in, also
+// after a reload's replay. A path not found from there is tried from the
+// next report below its line, the folder at the end of the command that
+// printed it (`cd src; git status` in one line under PowerShell). Lines
+// above the first report count from that report's folder first, then the
+// workspace (`clear` / `cls` drop the marks above, so `clear; git status`
+// in `src` finds `src/main.nim` before `main.nim`; when a shell starts,
+// both are the workspace). With no report at all (bash, fish, ... that don't send
 // it), `terminalDir` asks the server for the shell's folder now. A relative path is a link only if it leads into
 // the workspace (`<name>/main.nim` from its parent folder is one); in a place
 // that isn't a folder (PowerShell's `cd HKLM:`) none is.
@@ -235,10 +237,11 @@ class Term {
 
   // The folders buffer line `row` (0-based) may count from, to try in
   // order: the last one reported at or above it, then the next one below
-  // it (the folder at the end of the command that printed the line: `cd
-  // src; git status` reports `src` only after git's output, and `cls`
-  // drops the marks above). Each a path, null (not a folder) or undefined
-  // (the workspace).
+  // it (the folder at the end of the command that printed the line: under
+  // PowerShell, `cd src; git status` reports `src` only after git's
+  // output). Above the first report (`cls` drops the marks above): that
+  // report's folder, then the workspace. Each a path, null (not a folder)
+  // or undefined (the workspace).
   async dirsAt(row) {
     const live = this.dirs.filter((d) => !d.marker.isDisposed);
     if (!live.length && pty.backend !== "conpty" && this.id !== null) {
@@ -250,6 +253,7 @@ class Term {
       return [await this.dirAsk.dir];
     }
     const next = live.findIndex((d) => d.marker.line > row);
+    if (next === 0) return [live[0].dir, undefined];   // above the first report
     const own = next === -1 ? live.at(-1) : live[next - 1];
     const dirs = [own?.dir];
     if (next !== -1 && live[next].dir !== own?.dir) dirs.push(live[next].dir);

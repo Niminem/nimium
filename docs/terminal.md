@@ -142,8 +142,14 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   older lines today's folder; one that sends OSC 7 itself gets the
   per-line folders too. A path not found from its line's folder is tried from the
   folder reported after it, the one the command ended in (`cd src; git
-  status` in one line, `cls` before the output). Lines from before the
-  first report count from the workspace. A relative path that leads outside the workspace is no link
+  status` in one line). zsh also reports right after each `cd`
+  (2026-12-05, the macOS pass: in `cd src; git status`, `main.nim`
+  opened the top-level `main.nim`, found from the folder before the
+  `cd`), so git's lines count from `src`; PowerShell has no such hook
+  yet. Lines above the first report (`clear` / `cls` before the output
+  drop the marks above) count from that report's folder first, then the
+  workspace (2026-12-05, the same `main.nim` in `clear; git status` in
+  `src`). A relative path that leads outside the workspace is no link
   (outside files stay unlinked), from wherever the shell is.
 - **Paths with spaces link** (decided 2026-12-04): a quoted path is tried
   whole (`git status --short`, PowerShell's errors), and an unquoted one

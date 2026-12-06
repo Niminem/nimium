@@ -214,6 +214,19 @@ suite "shells":
         writeTerminal(t.id, "cd 'sub 100%'\r")
         check waitFor(proc (): bool = reports().len >= 2)
         check sameFile(dirOf(reports()[^1]), dir / "sub 100%")
+        # A `cd` reports at once, before the output after it in the same
+        # line; one in a subshell or a `$(...)` doesn't (nor lands in its output).
+        writeTerminal(t.id, "cd ..; echo nimium-$((6*7)); v=$(cd 'sub 100%'; echo x); (cd 'sub 100%'); echo \"<$v>\"\r")
+        check waitFor(proc (): bool = "<x>" in seenOf(t.id).output)
+        block:
+          let o = seenOf(t.id).output
+          let i = o.find("nimium-42")
+          let j = o.find("<x>")
+          check i >= 0 and j > i
+          let last = o[0 ..< i].rfind("\e]7;")
+          check last >= 0
+          check sameFile(dirOf(o[last + 4 ..< o.find("\e\\", last)]), dir)
+          check "\e]7;" notin o[i ..< j]
         # The user's files ran, and their ZDOTDIR is back for shells started inside.
         writeTerminal(t.id, "echo \"<$NIMIUM_T_ENV$NIMIUM_T_PROFILE$NIMIUM_T_RC$NIMIUM_T_LOGIN|$ZDOTDIR|${NIMIUM_ZDOTDIR-none}>\"\r")
         let want2 = "<" & want & "|" & userDir & "|none>"

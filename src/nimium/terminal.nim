@@ -70,7 +70,11 @@
 ## (from their `ZDOTDIR` or home, at top level, with their `ZDOTDIR`
 ## set, which their `.zshenv` may change), then points `ZDOTDIR` back at
 ## ours for zsh's next file. Our `.zshrc` adds a `precmd` that sends OSC 7
-## (`%` as `%25`, as the page decodes it); the last file (`.zlogin` for a
+## (`%` as `%25`, as the page decodes it), and a `chpwd` that sends it as
+## soon as a `cd` runs (2026-12-05), so in `cd src; git status` git's
+## output counts from `src`; only from the shell itself (not `(cd x)` or
+## `$(cd x)`, whose output it would land in) and to `/dev/tty` (not into
+## `cd x >/dev/null`'s file). The last file (`.zlogin` for a
 ## login shell, else `.zshrc`) leaves the user's `ZDOTDIR` as it was, so
 ## a zsh started inside is plain. A workspace that can't be written to
 ## gets no hook. For other shells, and lines from before a shell's first
@@ -385,7 +389,9 @@ unset __nimium_hook __nimium_z __nimium_zset
     (".zprofile", ZshUser.replace("NAME", ".zprofile") & ZshBack),
     (".zshrc", ZshUser.replace("NAME", ".zshrc") & """
 __nimium_osc7() { printf '\033]7;file://localhost%s\033\\' "${PWD//\%/%25}" }
+__nimium_cd() { (( ZSH_SUBSHELL )) || { __nimium_osc7 >/dev/tty } 2>/dev/null }
 precmd_functions+=(__nimium_osc7)
+chpwd_functions+=(__nimium_cd)
 if [[ -o login ]]; then ZDOTDIR=$__nimium_hook; else
 """ & ZshDone & "fi\n"),
     (".zlogin", ZshUser.replace("NAME", ".zlogin") & ZshDone)]

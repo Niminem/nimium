@@ -16,7 +16,11 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   (`tests/tpty.nim` there first). Files outside the workspace are never
   linked in a terminal. A shell started inside a terminal (`cmd`, a
   second `powershell`) doesn't report its folder, so relative links count
-  from the last folder its parent reported. Once, right
+  from the last folder its parent reported. PowerShell reports its folder
+  only before a prompt, so in `cd src; git status` in one line a name in
+  both folders (`main.nim`) opens the top one; zsh reports after each `cd`
+  (`chpwd`), PowerShell 7's `LocationChangedAction` might do the same,
+  untried. Once, right
   after a shell started, widening the panel dropped part of the first
   prompt line (ConPTY's repaint against xterm.js's reflow); it didn't
   happen again.

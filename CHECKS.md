@@ -659,7 +659,8 @@ Then in Chrome by hand:
   link `../sub 100%/notes.md` (the whole path), `nim c` of a file with an
   error in a folder with a space links the error's location, `echo see
   main.nim` links only `main.nim`; `cd src; git status -uall` in one
-  line and `cls; git status -uall` in `src` link git's paths too. Mod+L with
+  line (zsh; PowerShell: open-ends.md) and `cls; git status -uall` in
+  `src` link git's paths too, `main.nim` opening `src/main.nim`. Mod+L with
   lines selected adds `(Reference:
   .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and those are the
   selected lines in that file (long wrapped lines joined); a Haiku chat
@@ -747,6 +748,9 @@ says its transcript wasn't found, look there first.
   the active terminal when it isn't the first tab, and a terminal
   hidden at the reload looks as it did (each replayed at the shell's
   size).
+- From the macOS pass (2026-12-05): `cls; git status -uall` in `src`
+  (with a `main.nim` at the top too) opens `src/main.nim`, also after a
+  reload.
 
 ### Last verified
 
