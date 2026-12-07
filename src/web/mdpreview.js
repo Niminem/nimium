@@ -52,6 +52,15 @@
 // block like any other (double-click goes to its source); its text isn't
 // in the find bar's reach.
 //
+// Images load after the render too (each render makes new `<img>`
+// elements, so even cached ones do) and push what is below them down.
+// Until the user scrolls, each one that loads puts `anchor` back at its
+// height, as a drawing does (`pin`), and Chrome's scroll anchoring is off
+// (`md-pinned`): its own correction is a scroll that isn't ours, which
+// would count as the user's and make going back to the source follow the
+// preview's top (macOS pass, 2026-12-07). Once the user has scrolled,
+// Chrome's anchoring keeps the top block in place as images load.
+//
 // A copy from the preview is cleaned for Google Docs and Gmail by
 // richcopy.js (`data-rich-copy` on the scrolling host). Mod+A selects the
 // rendered document only (`selectAll`, called by editor.js).
@@ -139,9 +148,22 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     if (!source) return;
     const top = host.scrollTop;
     body.replaceChildren(renderMarkdown(source.text(), { imageSrc, onEmojiLoaded: refresh }));
+    for (const img of body.querySelectorAll("img")) {
+      if (!img.complete) img.addEventListener("load", pin, { once: true });
+    }
     diagrams.apply(body);
     if (anchor && !userScrolled) scrollToLine(anchor.line, anchor.y);
     else setScroll(top);
+  }
+
+  // An image that loaded after the render: see the header.
+  function pin() {
+    if (source && anchor && !userScrolled) scrollToLine(anchor.line, anchor.y);
+  }
+
+  // Whether `anchor` holds; while it does, Chrome's scroll anchoring is off.
+  function setPinned() {
+    host.classList.toggle("md-pinned", !!anchor && !userScrolled);
   }
 
   // A drawing replacing `oldEl` after the render: see the header.
@@ -170,6 +192,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     if (ourTop !== null && Math.abs(host.scrollTop - ourTop) <= 1) return;
     ourTop = null;
     userScrolled = true;
+    setPinned();
   });
 
   // The deepest block holding `line`, else the last one before it. Blocks
@@ -283,6 +306,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
       render();
       if (scrollTop !== null) setScroll(scrollTop);
       userScrolled = false;
+      setPinned();
       if (finder.isOpen) finder.show(false);
     },
     hide() {
@@ -290,6 +314,7 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
       timer = 0;
       source = null;
       anchor = null;
+      setPinned();
       pane.hidden = true;
       finder.close(false);
       body.replaceChildren();
@@ -297,7 +322,12 @@ export function setupPreview({ pane, open, showFolder, onDoubleClick, notice }) 
     refresh,
     get scrollTop() { return host.scrollTop; },
     get userScrolled() { return userScrolled; },
-    scrollToLine(line, y = 0) { scrollToLine(line, y); userScrolled = false; anchor = { line, y }; },
+    scrollToLine(line, y = 0) {
+      scrollToLine(line, y);
+      userScrolled = false;
+      anchor = { line, y };
+      setPinned();
+    },
     scrollToAnchor,
     topLine,
     focus() { host.focus({ preventScroll: true }); },

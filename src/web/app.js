@@ -222,9 +222,14 @@
 // wrong and the fix: not installed (install guide) or not signed in
 // (`claude auth login`). `neel.claudeAvailability` (`claude --version`,
 // `claude auth status`; no tokens, about 0.3 s) runs after the page loads,
-// from "Check again", and when a chat fails to start. A live turn that fails
+// from "Check again", when a chat fails to start, and when its claude
+// exits with an error. A live turn that fails
 // with `authentication_failed` shows it too, and its process is stopped so
 // the next message starts a fresh one (with `--resume`) after the sign-in.
+// A chat whose transcript is gone (`startup_failure_reason`
+// `resume_target_not_found`) says so instead of "Turn failed" and "Claude
+// exited" (macOS pass, 2026-12-07; seen signed out with `HOME` at an empty
+// folder, where the check then brings the banner back).
 // Everything else on the page works without Claude.
 //
 // The message box grows with its text (`fitInput`): from 2 lines up to 16,
@@ -1430,6 +1435,12 @@ class Chat {
     this.sendBtn = $(".send", this.pane);
     this.stopBtn = $(".stop", this.pane);
     this.statusEl = $(".status", this.pane);
+    // The footer's run controls wrap below the usage when the chat is
+    // narrow (style.css, `.composer-actions`); `wrapped` says they did.
+    const actions = $(".composer-actions", this.pane), run = $(".act-run", this.pane);
+    new ResizeObserver(() => {
+      actions.classList.toggle("wrapped", run.offsetTop > actions.firstElementChild.offsetTop + 4);
+    }).observe(actions);
     this.meterBtn = $(".ctx-meter", this.pane);
     this.meterFill = $(".ctx-meter .ctx-fill", this.pane);
     this.meterTick = $(".ctx-meter .ctx-tick", this.pane);
@@ -3007,6 +3018,7 @@ class Chat {
           this.quietExit = false;  // stopped by Nimium after a failed sign-in
         } else if (this.pending > 0 || ev.code !== 0) {
           this.note(`Claude exited (code ${ev.code}). Send a message to resume.`, ev.code !== 0);
+          if (ev.code !== 0 && !this.replaying) claudeBanner.check();   // signed out meanwhile?
         }
         this.pending = 0;
         this.background = [];
@@ -3587,8 +3599,16 @@ class Chat {
     // Stop mid-reply ends a turn `aborted_streaming`, Stop while a tool
     // runs `aborted_tools`: stopped, not failed ("Stopped." says so).
     const stopped = ev.terminal_reason === "aborted_streaming" || ev.terminal_reason === "aborted_tools";
-    if (ev.is_error && !stopped && ev.terminal_reason !== "api_error") {
-      this.note(`Turn failed: ${ev.result || ev.terminal_reason || ev.subtype}`, true);
+    if (ev.startup_failure_reason === "resume_target_not_found") {
+      // Claude Code exits right after this: its "exited" note would say to
+      // send again, which fails the same way.
+      this.note("This chat's transcript isn't in Claude Code's folder any more, so Claude can't " +
+        "resume it. Start a new chat to go on.", true);
+      this.quietExit = true;
+      if (!this.replaying) claudeBanner.check();
+    } else if (ev.is_error && !stopped && ev.terminal_reason !== "api_error") {
+      const errors = Array.isArray(ev.errors) ? ev.errors.filter((e) => typeof e === "string").join(" ") : "";
+      this.note(`Turn failed: ${ev.result || errors || ev.terminal_reason || ev.subtype}`, true);
     }
     if (this.authFailed) {
       // A process that failed to sign in may not notice a later

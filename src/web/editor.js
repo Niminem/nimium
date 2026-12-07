@@ -220,7 +220,8 @@ $("#notice").addEventListener("click", () => { $("#notice").hidden = true; });
 
 // The copy box: a notice that stays up while files dropped from the OS are
 // copied (progress, Cancel) and while a name clash waits for an answer. It
-// sits below the short-lived notice (#notices in style.css).
+// sits above the short-lived notice, which never moves it (#notices in
+// style.css).
 function showCopyBox(text, buttons, { rest = false } = {}) {
   $("#copy-text").textContent = text;
   $("#copy-bar").hidden = true;
@@ -2901,8 +2902,14 @@ async function undoTree() {
       undoSteps.push(last);
       return;
     }
+    const visible = () => [...document.querySelectorAll("#tree .row:not([hidden])")];
+    const index = visible().indexOf(rowOf(last.copy));
     if (await trashPath(last.copy, "remove the copy")) {
-      rowOf(selected)?.focus();
+      // Its folder, as Delete leaves it; a copy at the top level has none
+      // (`selected` is then "", no row), so the row now in its place, or
+      // the next Mod+Z would find no focus in the tree (macOS pass, 2026-12-07).
+      const rows = visible();
+      (rowOf(selected) ?? (index >= 0 && rows.length ? rows[Math.min(index, rows.length - 1)] : null))?.focus();
       notice(`Removed the copy ${last.copy} (moved to the ${BIN})`);
     }
     return;

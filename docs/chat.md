@@ -199,7 +199,11 @@ a line in CLAUDE.md's "Ruled out or left for later".
 - **Model, effort and permission mode** (decided 2026-12-01): under the
   message box, after the context meter, split by faint dots: the model
   and its effort (`Opus 5.5 · High`), then the mode (`Auto`), then Send;
-  each opens a popover like the meter's. The list comes from Claude Code
+  each opens a popover like the meter's. **In a narrow chat** (decided
+  2026-12-07, after the macOS pass found a default-width chat cutting Send
+  off and the model's label shrunk to "·"): when the footer doesn't fit on
+  one row, the model, the mode and Send wrap to a second row under the
+  meter and the cache clock, rather than anything giving way. The list comes from Claude Code
   itself (`list_models`, `get_settings` in a short-lived process at page
   load, no tokens), never hardcoded: aliases first, pinned older versions
   folded under "Older models", effort levels per model. **Changeable
@@ -354,7 +358,11 @@ a line in CLAUDE.md's "Ruled out or left for later".
   on"; the user's wording, 2026-12-02, after trying it), and warns when it
   is open in another app right now (see "Chats open in another app";
   where that can't be told, when another app wrote it in the last 10
-  minutes). On
+  minutes). That warning is all Nimium does about it (decided 2026-12-07):
+  a terminal `claude` that had the chat open writes a small transcript of
+  metadata only (cost state, last prompt, title) when it quits, so
+  `claude --resume` lists the chat again, empty; Nimium's history list
+  doesn't (seen in the macOS pass). On
   Linux it fails with "not supported on this platform yet" until the
   trash is built there (open-ends.md). The server only deletes a chat it
   lists for the workspace, by its id; no path comes from the page.
@@ -686,4 +694,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   login` in a terminal) and Check again. A turn that fails with
   `authentication_failed` shows the banner too and stops its process, so
   the next message starts fresh after the sign-in. The editor never
-  depends on Claude.
+  depends on Claude. A chat whose claude exits with an error checks
+  again; a chat whose transcript is gone says so ("Start a new chat to go
+  on") rather than "Turn failed: error_during_execution" and a "Claude
+  exited" note asking to send again (decided 2026-12-07, from the macOS
+  pass: signed out with `HOME` at an empty folder, an existing chat's
+  transcript wasn't there and the banner didn't come back).

@@ -124,13 +124,13 @@
       <!-- Side questions (app.js, aside.js): the active chat's aside pane. -->
       <div id="aside" hidden></div>
       <div id="notices">
-        <div id="notice" role="status" hidden></div>
         <div id="copy-box" role="alertdialog" aria-labelledby="copy-text" hidden>
           <div id="copy-text"></div>
           <div id="copy-bar" hidden><span></span></div>
           <label id="copy-rest" hidden><input type="checkbox"> Do this for the rest</label>
           <div id="copy-actions"></div>
         </div>
+        <div id="notice" role="status" hidden></div>
       </div>
       <footer id="statusbar">
         <button id="sb-problems" type="button" aria-controls="problems" aria-expanded="false">
@@ -231,11 +231,14 @@
         <div class="composer-grip" title="Drag to make the box taller · double-click for auto"></div>
         <textarea rows="2" placeholder="Ask Claude… (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-actions">
+          <div class="act-group act-usage">
           <button type="button" class="ctx-meter" aria-haspopup="dialog" aria-expanded="false"
                   title="Context window · click for details"><span class="ctx-bar"><span class="ctx-fill"></span><span class="ctx-tick" hidden></span></span><span class="ctx-text">0%</span></button>
           <span class="act-sep" aria-hidden="true"></span>
           <button type="button" class="cache-clock none" aria-haspopup="dialog" aria-expanded="false"
                   title="Prompt cache"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.5V8l2.4 1.6"/></svg></button>
+          </div>
+          <div class="act-group act-run">
           <span class="act-sep" aria-hidden="true"></span>
           <button type="button" class="pick pick-model" aria-haspopup="dialog" aria-expanded="false"
                   title="Model and effort"><span class="pick-text"></span></button>
@@ -245,6 +248,7 @@
           <span class="act-gap"></span>
           <button type="button" class="stop" hidden>Stop</button>
           <button type="submit" class="send">Send</button>
+          </div>
         </div>
       </form>
     </div>

@@ -29,6 +29,9 @@
 // handle (app.js fires `nimium:approval-waiting`) until the chat opens.
 // `nimiumLayout.showPanel("files" | "chat")` opens one (find in files uses it).
 //
+// Where scrollbars take no room (macOS's overlay scrollbars), the tab bars
+// hide theirs ("overlay scrollbars" below).
+//
 // Word wrap for the editor (one switch for every tab, default off) is kept
 // here too, since it lives in layout.json: the Wrap button in the status bar
 // (#sb-wrap, aria-pressed while on) and Alt+Z anywhere on the page (as in VS
@@ -148,9 +151,32 @@ window.addEventListener("keydown", (e) => {
   if (!e.repeat) togglePanel(e.altKey ? "chat" : "files");
 }, true);
 
+// --- overlay scrollbars ---
+// macOS's overlay scrollbars (System Settings, "Show scroll bars:
+// Automatic" with a trackpad) take no room: a tab bar that overflows
+// doesn't grow, and the scrollbar draws over the tab names while it
+// scrolls (macOS pass, 2026-12-07). Where scrollbars take no room, the tab
+// bars hide theirs (`overlay-scrollbars` on <html>, style.css); the wheel
+// and the trackpad still scroll them. Checked again on focus, since the
+// setting changes while the page is open (plugging in a mouse, too).
+
+function checkScrollbars() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;top:-200px;width:100px;height:50px;overflow:scroll;scrollbar-width:thin";
+  document.body.append(probe);
+  document.documentElement.classList.toggle("overlay-scrollbars", probe.offsetHeight === probe.clientHeight);
+  probe.remove();
+}
+checkScrollbars();
+window.addEventListener("focus", checkScrollbars);
+
 // --- word wrap ---
 
 const wrapButton = document.getElementById("sb-wrap");
+// macOS writes Option as ⌥, as the tree's menu does (index.html has Alt+Z).
+if (/mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform)) {
+  wrapButton.title = "Word wrap (⌥Z)";
+}
 
 function setWrap(on) {
   wrap = on;

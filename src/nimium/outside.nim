@@ -28,9 +28,13 @@
 ## list. The page picks the candidates (app.js, "paths in replies' text").
 ##
 ## Paths are compared in `canonical` form (`~` expanded, `..` resolved,
-## native separators), without case on Windows and macOS. The page opens a
-## chat's file under its canonical form, so the same file named two ways
-## opens one tab.
+## native separators), then with links resolved on macOS and Linux
+## (`resolved`: macOS's `/tmp` is a link to `/private/tmp`, so a chat that
+## read `/tmp/x` and a reply naming `/private/tmp/x` are one file; macOS
+## pass, 2026-12-07), without case on Windows and macOS. The page opens a
+## chat's file under that form, so the same file named two ways opens one
+## tab. Windows' links (junctions, symlinks) are not resolved: they are rare
+## there, and it has no `realpath`.
 
 import std/[os, strutils, json, sets, locks, uri]
 import files
@@ -38,7 +42,7 @@ import files
 type
   NamedFile* = object
     ## What the page needs to open a path a chat named (`namedFile`).
-    path*: string     ## canonical
+    path*: string     ## canonical, links resolved (`resolved`)
     rel*: string      ## workspace-relative with `/`, when inside the workspace
     inside*: bool     ## inside the workspace: open `rel` as usual
     display*: string  ## the tab's name: `~/notes/a.md` under the home folder, else `path`
@@ -64,9 +68,30 @@ proc canonical*(path: string; home = getHomeDir()): string =
       return ""
   normalizedPath(p)
 
+proc resolved*(canon: string): string =
+  ## A canonical path with its links resolved, as far as it exists (`realpath`
+  ## of its longest existing part, the rest added as named). Unchanged on
+  ## Windows (see the header).
+  when defined(windows):
+    canon
+  else:
+    var head = canon
+    var tail = ""
+    while head.len > 1:
+      try:
+        let real = expandFilename(head)
+        return if tail.len == 0: real else: real / tail
+      except CatchableError:
+        discard
+      let name = head.extractFilename
+      tail = if tail.len == 0: name else: name / tail
+      head = head.parentDir
+    canon
+
 proc keyOf(canon: string): string =
-  when defined(windows) or defined(macosx): canon.toLowerAscii
-  else: canon
+  let r = resolved(canon)
+  when defined(windows) or defined(macosx): r.toLowerAscii
+  else: r
 
 proc allowOutside*(path: string) {.gcsafe.} =
   ## Lets the page open `path` (absolute, or starting with `~`) from now on.
@@ -94,7 +119,8 @@ proc namedFile*(path, root: string; home = getHomeDir()): NamedFile =
   ## for a path outside the workspace that this run hasn't seen named.
   result.path = canonical(path, home)
   if result.path.len == 0: raise newException(PathError, "not an absolute path: " & path)
-  let r = normalizedPath(root)
+  result.path = resolved(result.path)
+  let r = resolved(normalizedPath(root))   # the server's is already; callers' may not be
   if result.path.isInside(r):
     result.inside = true
     result.rel = result.path.substr(r.len).replace('\\', '/').strip(trailing = false, chars = {'/'})

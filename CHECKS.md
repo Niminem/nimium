@@ -61,7 +61,9 @@ Then in Chrome by hand:
   typed there sticks, Escape keeps `(2)`. A folder of thousands of files
   shows "Copying…" until it's done. Mod+Z removes a copy (to the Recycle
   Bin / Trash; asks only with unsaved changes in it), a duplicate named
-  right away in one step, newest first with moves. Files and folders copied
+  right away in one step, newest first with moves; two copies of a
+  top-level file pasted at the top level, then Mod+Z twice: both go, the
+  focus on the row now in the first one's place. Files and folders copied
   in the file manager, then Mod+V on a row: they're copied in (as a drop
   is), and a copy in the tree made after them wins, and the other way
   round; text copied elsewhere pastes nothing (a notice). Copy Path
@@ -73,7 +75,8 @@ Then in Chrome by hand:
 - Files from the OS: files and folders dragged in from the file manager (a
   folder with subfolders merging into an existing one, each kind of clash
   with Replace / Skip / Keep both and "Do this for the rest", a file over
-  8 MiB for the progress, Cancel); a file dropped elsewhere on the page
+  8 MiB for the progress, Cancel; a short notice, from Mod+C on a row
+  while the clash box waits, shows below the box and never moves it); a file dropped elsewhere on the page
   doesn't replace Nimium; one file dropped on the editor (read-only tab,
   the lock asks Chrome for write access, Mod+S writes the original); files
   and folders dropped on the chat from a file manager window and from the
@@ -95,7 +98,8 @@ Then in Chrome by hand:
   (from the console). Windows may put up its own "Pick an app" first for
   any launch of a `.pdf`: that's Windows asking, not a failure.
 - `nim check` on save and after a Claude turn, the problems panel; a click
-  on a problem opens the file at its line. After a page reload the counts,
+  on a problem opens the file at its line. Saving a file with errors, then
+  a file that imports it: each error is listed and counted once. After a page reload the counts,
   the panel and the marks in the editor are back at once. After a restart
   of Nimium they are back too, except for the problems of a file changed
   while Nimium was stopped (and those another file's check found in it).
@@ -124,11 +128,15 @@ Then in Chrome by hand:
 - Folding the tree and the chat (handles, Ctrl+H and Ctrl+Alt+H from the
   editor, tree and chat input, Chrome's History page staying shut, drag
   past the minimum and back out, kept across a reload).
-- Word wrap (Alt+Z from the editor, tree and chat input, the Wrap button,
+- Word wrap (Alt+Z from the editor, tree and chat input, the Wrap button
+  and its tooltip, ⌥Z on macOS,
   every open tab follows, re-wrapping when the chat folds, wrapped rows at
   the line's indentation, Home / End / Down along visible rows, the find
   bar, a problem underline, the definition popup and Ctrl+Space on wrapped
-  rows, kept across a reload).
+  rows, kept across a reload). The status bar in a narrow editor column
+  (a 1024 px window, the chat dragged wide, the editor near its 320 px):
+  the path goes, then the info is cut short with "…", and Wrap stays
+  inside the bar and clickable.
 - Changes on disk from a terminal with the browser window unfocused but
   visible (a file added, renamed, deleted, an open folder deleted: the tree
   follows within about 2 s; a clean open tab reloads; a tab with unsaved
@@ -145,10 +153,14 @@ Then in Chrome by hand:
   the chat's box still pastes as plain text).
 - `tests/manual/markdown-html.md`, which says what each part should show:
   raw HTML, emoji shortcodes, the hostile cases with no dialog, a clean
-  console and no request but `logo.png` and `vendor/gemoji.js` (that one
-  only once the preview renders); find opening a closed `<details>` and
-  two nested ones; double-click on an HTML block to its own line; the
-  preview opening at an HTML table cell at the cursor's height; `<a name>`
+  console and no request but `logo.png`, `vendor/gemoji.js` (that one
+  only once the preview renders), `vendor/mermaid.js` (its diagram) and
+  `https://example.com/x.png` (once scrolled near the hostile section);
+  find opening a closed `<details>` and two nested ones; double-click on
+  an HTML block to its own line; the preview opening at an HTML table
+  cell (the colspan one) at the cursor's height and staying there as the
+  images above it load, also the second time, then back to the source
+  without scrolling: the editor doesn't move; `<a name>`
   and `#user-content-` anchors; an HTML relative link opening the image.
 - `tests/manual/mermaid.md`, in a debug and a release build: every diagram
   drawn in the dark theme, the two errors as code plus Mermaid's message,
@@ -200,7 +212,8 @@ Then in Chrome by hand:
 - Files outside the workspace from a chat: in a Haiku chat that reads a
   file outside the workspace (`/tmp` or `~/`; `C:\...` on Windows), the
   Read card's path and links in the reply (an absolute path, `~/x.md:3`)
-  open read-only with the lock, one tab for both spellings, the `:3` link
+  open read-only with the lock, one tab for both spellings (on macOS also
+  `/tmp/x` and `/private/tmp/x`, `/tmp` being a link), the `:3` link
   at line 3; after restarting Nimium the reopened chat's links still open.
 - Tool cards at the edit: ask a Haiku chat to make two Edits in one
   message, one to a workspace file (two lines) and one to a file outside
@@ -214,7 +227,10 @@ Then in Chrome by hand:
 - The model and mode pickers under the message box: the model list loads,
   a Haiku chat runs at the chosen effort, switching mode (Bypass too)
   mid-chat leaves no error note; the choices after a reload and a restart;
-  a narrow chat panel.
+  a narrow chat panel. A default-width chat with a meter that reads
+  `32k / 1M · 3%` and "Accept edits": the model, the mode and Send on a
+  second row under the meter and the clock, no dot starting it, nothing
+  cut off; dragged wider, one row again.
 - The context meter, with a Haiku chat:
   - A new chat's meter shows "—" and its details say the breakdown comes
     after the first message, without starting a process.
@@ -373,7 +389,9 @@ Then in Chrome by hand:
   down; the history dropdown and the editor's notices open below the taller
   bar; a plain mouse wheel over either bar scrolls it sideways; a
   trackpad's sideways swipe still scrolls it; Mod+wheel / a pinch doesn't
-  scroll it.
+  scroll it. With overlay scrollbars (macOS, "Show scroll bars:
+  Automatic" with a trackpad): no scrollbar over the tab names, the bars
+  still scroll.
 - Languages, once on any OS (it is all page code, nothing per OS): a file
   of each kind (`.js`, `.ts`, `.tsx`, `.jsx`, `.py`, `.gd`, `.json`,
   `.css`, `.html`, `.md`, `.sh` and `.bashrc`, `.yaml`, `.toml`, `.c`,
@@ -417,6 +435,8 @@ Then in Chrome by hand:
   - Delete another app's chat that's open there (a terminal `claude` in
     the workspace): the confirmation warns that it is open in a terminal
     right now; after the delete, `claude --resume` there doesn't list it.
+    Quitting that `claude` then brings it back in `claude --resume`,
+    empty (expected, docs/chat.md); Nimium's history list doesn't show it.
     Quit that `claude` first, delete another one: no warning.
 - A chat open in another app (a terminal `claude` and a desktop app
   session in the workspace, each with a turn or two): opening it from
@@ -618,7 +638,9 @@ Then in Chrome by hand:
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
-  signed in, a Haiku chat with no banner).
+  with `HOME` empty, an existing chat, whose transcript isn't there: the
+  note that its transcript is gone, no "Turn failed" or "Claude exited",
+  and the dismissed banner back; signed in, a Haiku chat with no banner).
 - The terminals (docs/terminal.md). The status bar reads `✕ 0 ⚠ 0 ·
   [terminal]`. A click on the terminal icon shows the terminals and starts
   a shell in the workspace folder (`pwd`), with the focus in it; a second
@@ -746,6 +768,13 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
+- From the macOS pass's fixes (2026-12-07), by hand in Chrome: the tab
+  bars keep their thin scrollbar, growing when they overflow (Windows'
+  scrollbars take room, so `overlay-scrollbars` stays off); the chat
+  footer's second row and the narrow status bar with Windows' fonts; Mod+Z
+  twice on top-level copies; problems from a file and one importing it
+  listed once; the Markdown preview staying at the cursor's height as
+  `markdown-html.md`'s images load; the transcript-gone note.
 - From the macOS pass (2026-12-05), by hand in Chrome: a reload keeps
   the active terminal when it isn't the first tab, and a terminal
   hidden at the reload looks as it did (each replayed at the shell's
@@ -851,7 +880,9 @@ are in this file's history, at commit f580263.
   updated itself from 2.1.330 mid-pass; `nimble testclaude` ran on
   2.1.330): the full pass, in Chrome driven by Claude in Chrome, with
   Haiku chats; the debug build, and `mermaid.md` on the release build
-  too. What it found is in docs/open-ends.md ("Found in the macOS pass").
+  too. What it found was fixed or settled the same day (one commit on
+  `mac-pass`), each fix checked in Chrome on macOS; what Windows still
+  needs is under its "Still to check".
   By hand in Chrome the same day: the drawing frame in DevTools, the Trash
   holding deleted chats, a chat open in the Claude desktop app, the image
   viewer's zoom keys and pinch, copying into Google Docs / Gmail /

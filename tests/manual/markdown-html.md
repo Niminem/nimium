@@ -2,9 +2,11 @@
 
 A file to check the Markdown preview by hand (`markdown.js`, `mdpreview.js`).
 Open it in Nimium and switch to the preview (Mod+Shift+V). Every section says
-what should show. Nothing in the hostile section may run or load: the
-console stays clean and the network tab shows no request for `x`, `evil.png`
-or `evil.css`.
+what should show. Nothing in the hostile section may run: no dialog, and
+the console stays clean. Its web image is requested as it is
+(`https://example.com/x.png`, once scrolled near: web images load in the
+preview), but the network tab shows no request for `x`, `evil.png` or
+`evil.css`.
 
 <p align="center">
   <img src="logo.png" alt="Nimium logo" width="64">
@@ -146,7 +148,10 @@ let t = "10:30:00"  # :rocket: stays in code blocks
 
 <div>:sparkles: in an HTML block becomes an emoji too (as on GitHub)</div>
 
-## Plain code blocks
+## Code blocks: a diagram and plain ones
+
+The `mermaid` block is drawn as a diagram (and `vendor/mermaid.js` is
+requested); `math` and `latex` stay plain code blocks.
 
 ```mermaid
 graph TD

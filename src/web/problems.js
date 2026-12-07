@@ -23,7 +23,11 @@
 // What a check replaces: everything the previous check of that file found,
 // plus every problem located in that file (a check of b.nim that imports
 // a.nim may have reported errors in a.nim; a check of a.nim itself is newer
-// news about a.nim). Problems arrive placed by nimcheck.nim: errors in the
+// news about a.nim). A problem another check already listed in the same
+// place is not listed twice: checking a.nim, then b.nim that imports it,
+// finds a.nim's errors again (macOS pass, 2026-12-07); the copy stays with
+// the check that found it first, until a check replaces that one. Problems
+// arrive placed by nimcheck.nim: errors in the
 // file they are in, warnings only in the checked file, stdlib errors pinned
 // to the workspace line that led to them, no hints.
 //
@@ -94,6 +98,8 @@ async function check(path) {
 }
 
 const byPosition = (a, b) => a.line - b.line || a.col - b.col;
+const sameProblem = (a, b) =>
+  a.line === b.line && a.col === b.col && a.severity === b.severity && a.message === b.message;
 
 function replace(checked, found) {
   if (!restored) checkedHere.add(checked);
@@ -108,7 +114,9 @@ function replace(checked, found) {
   for (const p of found) {
     touched.add(p.path);
     if (!problems.has(p.path)) problems.set(p.path, []);
-    problems.get(p.path).push({ ...p, source: checked });
+    const list = problems.get(p.path);
+    if (list.some((q) => sameProblem(p, q))) continue;   // another check already found it
+    list.push({ ...p, source: checked });
   }
   for (const path of touched) {
     const list = problems.get(path) ?? [];

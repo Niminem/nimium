@@ -99,10 +99,11 @@ suite "namedPaths and the allowed list":
     check not isAllowedOutside(other)
 
   test "namedFile: outside, inside, missing, refused":
-    let dir = getTempDir() / "toutside-nf-" & $getCurrentProcessId()
+    let made = getTempDir() / "toutside-nf-" & $getCurrentProcessId()
+    createDir(made / "ws" / "src")
+    defer: removeDir(made)
+    let dir = expandFilename(made)   # links resolved, as namedFile gives them (macOS: /var -> /private/var)
     let ws = dir / "ws"
-    createDir(ws / "src")
-    defer: removeDir(dir)
     writeFile(ws / "src" / "a.nim", "")
     writeFile(dir / "notes.md", "hi")
     allowOutside(dir / "notes.md")
@@ -121,6 +122,32 @@ suite "namedPaths and the allowed list":
     # Under the home folder the tab's name starts with ~.
     let h = namedFile(dir / "notes.md", ws, home = dir)
     check h.display == "~/notes.md"
+
+  test "one file named through a link and its target is one path":
+    # macOS's /tmp is a link to /private/tmp (macOS pass, 2026-12-07).
+    # Windows' links aren't resolved (outside.nim's header).
+    when defined(windows):
+      skip()
+    else:
+      let made = getTempDir() / "toutside-ln-" & $getCurrentProcessId()
+      createDir(made / "real")
+      defer: removeDir(made)
+      let dir = expandFilename(made)
+      createSymlink(dir / "real", dir / "link")
+      writeFile(dir / "real" / "x.md", "hi")
+      check resolved(dir / "link" / "x.md") == dir / "real" / "x.md"
+      check resolved(dir / "link" / "new" / "y.md") == dir / "real" / "new" / "y.md"   # not there yet
+      check resolved(dir / "real" / "x.md") == dir / "real" / "x.md"
+      allowOutside(dir / "link" / "x.md")
+      check isAllowedOutside(dir / "real" / "x.md")
+      let ws = dir / "ws"
+      check namedFile(dir / "real" / "x.md", ws).path == namedFile(dir / "link" / "x.md", ws).path
+      check namedFile(dir / "link" / "x.md", ws).path == dir / "real" / "x.md"
+      # A workspace reached through a link is still the workspace.
+      createDir(dir / "real" / "ws")
+      writeFile(dir / "real" / "ws" / "a.nim", "")
+      let inside = namedFile(dir / "link" / "ws" / "a.nim", dir / "real" / "ws")
+      check inside.inside and inside.rel == "a.nim"
 
   test "openable: what a path in a reply's text may link to":
     let dir = getTempDir() / "toutside-op-" & $getCurrentProcessId()

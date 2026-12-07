@@ -365,6 +365,11 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   white-space: pre;
 }
 #sb-path { flex: 1; min-width: 0; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; }
+/* In a narrow editor column the path goes first, then the info is cut
+   short; the buttons never shrink, so Wrap stays inside the bar (macOS
+   pass, 2026-12-07: it landed under the chat, which took its clicks). */
+#sb-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#statusbar > :not(#sb-path, #sb-info) { flex-shrink: 0; }
 #sb-checking[hidden] { display: none; }
 
 /* nim check counts; toggles the problems panel (problems.js). */
@@ -536,8 +541,11 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 .term-empty { margin: 4px 12px; font-size: 12px; }
 
 /* Notices stack at the top right of the editor, just below the tabs, where
-   they are seen: the short-lived #notice above the copy box (copies from the OS: progress and name clashes, which
-   stays until answered). The second `top` here and below follows the tab
+   they are seen: the copy box (copies from the OS: progress and name
+   clashes, which stays until answered) above the short-lived #notice, so a
+   notice coming or going never moves the box's buttons under the pointer
+   (macOS pass, 2026-12-07: a click aimed at Skip landed in the editor as a
+   notice above it hid). The second `top` here and below follows the tab
    bar's height, taller while it scrolls (anchor positioning); the first is
    for browsers without anchor(). */
 #notices {
@@ -611,6 +619,8 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
 /* Like #doc-tabs: fixed-height tabs, a thin scrollbar that makes the bar
    taller, wheel scrolls sideways (app.js). */
 #tab-list { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin; }
+/* Overlay scrollbars (macOS, layout.js) would draw over the tab names. */
+.overlay-scrollbars :is(#doc-tabs, #tab-list, #term-tabs) { scrollbar-width: none; }
 #new-tab { border: none; border-radius: 0; padding: 0 14px; font-size: 18px; background: none; }
 #history-btn { border: none; border-radius: 0; padding: 0 8px; background: none; color: var(--muted); display: flex; align-items: center; }
 #history-btn:hover, #history-btn[aria-expanded="true"] { color: var(--text); }
@@ -1067,7 +1077,17 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   box-shadow: inset 0 0 0 1px rgba(227, 179, 65, .45);
   background: linear-gradient(rgba(227, 179, 65, .08), rgba(227, 179, 65, .08)), var(--bg-input);
 }
-.composer-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* Two groups: the usage (meter, cache clock) and the run controls (model,
+   mode, Send). When both don't fit on one row, the run controls wrap to a
+   second row (decided 2026-12-07, after a default-width chat cut Send off
+   and shrank the model to "·"); app.js marks that `wrapped`, which hides
+   the dot that would start the second row (hidden, not removed: a row
+   that got narrower might fit on the first row again, and flip back). */
+.composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.composer-actions .act-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-actions .act-usage { flex: none; }
+.composer-actions .act-run { flex: 1 0 auto; max-width: 100%; }
+.composer-actions.wrapped .act-run > .act-sep:first-child { visibility: hidden; }
 .composer-actions .act-gap { flex: 1; }
 /* The faint dots between the meter, the model and the mode. */
 .composer-actions .act-sep {
@@ -1089,7 +1109,7 @@ body.tabdrag-dragging, body.tabdrag-dragging * { cursor: grabbing !important; }
   border-color: var(--border); color: var(--text); background: var(--bg-raised);
 }
 /* The model and mode buttons (app.js, "model, effort and mode"); the
-   model's name shortens first when the row is narrow. */
+   model's name shortens when even the second row is too narrow. */
 .composer-actions .pick {
   min-width: 0; flex: 0 1 auto;
   padding: 2px 6px;
@@ -1629,6 +1649,8 @@ body.chat-collapsed #fold-chat { right: 0; }
 #md-preview[hidden] { display: none; }
 #doc-host.md-previewing > .cm-editor { visibility: hidden; }
 .md-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; }
+/* While the preview keeps the cursor's line in place itself (mdpreview.js). */
+.md-scroll.md-pinned { overflow-anchor: none; }
 .md-findbar { padding: 4px 6px; border-bottom: 1px solid var(--border); background: var(--bg-raised); }
 .md-findbar[hidden] { display: none; }
 ::highlight(md-find) { background-color: var(--match); color: var(--text); }

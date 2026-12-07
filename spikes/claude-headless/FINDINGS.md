@@ -228,6 +228,7 @@ Outcomes that were observed:
 | Tool denied in-band | the `message` you sent comes back as the error `tool_result`, and is also listed in `permission_denials` |
 | Sign-in expired | `assistant` with `"error":"authentication_failed"` and `is_api_error_message:true`, then `result` with `is_error:true`, `terminal_reason:"api_error"`. Process exit code 1. |
 | Never signed in (2.1.325) | The same, with no tokens spent: `init` has `apiKeySource:"none"`, the `assistant` has `model:"<synthetic>"` and the text "Not logged in · Please run /login", the `result` has `subtype:"success"` but `is_error:true`. The process stays up until stdin closes. A transcript is written, and `--resume` of it is accepted later. |
+| `--resume` of a missing transcript (2.1.339, macOS, 2026-12-07) | Before any API call, signed in or not: stderr "No conversation found with session ID: <id>", then one `result` `subtype:"error_during_execution"`, `is_error:true`, `num_turns:0`, no `result` text, `errors:["No conversation found with session ID: <id>"]`, **`startup_failure_reason:"resume_target_not_found"`**. Process exit code 1. |
 
 ## Model, effort and permission mode (2.1.330, 2026-12-01)
 
