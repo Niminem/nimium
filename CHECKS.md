@@ -852,7 +852,7 @@ are in this file's history, at commit f580263.
   2.1.330): the full pass, in Chrome driven by Claude in Chrome, with
   Haiku chats; the debug build, and `mermaid.md` on the release build
   too. What it found is in docs/open-ends.md ("Found in the macOS pass").
-  Left for checking by hand: the drawing frame in DevTools, the Trash
+  By hand in Chrome the same day: the drawing frame in DevTools, the Trash
   holding deleted chats, a chat open in the Claude desktop app, the image
   viewer's zoom keys and pinch, copying into Google Docs / Gmail /
   TextEdit, the task list, background / nested / stopped subagents and
