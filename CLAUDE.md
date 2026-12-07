@@ -6,9 +6,11 @@ little hand-coding. The user wrote [Neel](https://github.com/Niminem/Neel),
 the library that connects the two halves.
 
 Nimium has to work on Windows, macOS and Linux, and the user has a machine
-for each. **Windows gets fully tested first** (decided 2026-12-02): until
-it passes everything in [CHECKS.md](CHECKS.md), nothing is checked on
-macOS or Linux, though their code must keep compiling (Conventions).
+for each. **Windows is tested first, then macOS, then Linux** (decided
+2026-12-02): Windows passed everything in [CHECKS.md](CHECKS.md) on
+2026-12-02, macOS on 2026-12-07; Linux, which has never run, is next. New
+features are checked on Windows; the other OSes check them in their next
+full pass, and their code must keep compiling meanwhile (Conventions).
 
 The user develops on more than one machine. Anything worth keeping
 between sessions belongs in the repo (this file, README, module header
@@ -76,7 +78,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | The user's product decisions per area (see Product decisions below) |
 | `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
-| `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330) |
+| `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330, `nimble testclaude` passing on 2.1.337) |
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |

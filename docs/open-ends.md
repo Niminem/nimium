@@ -114,5 +114,7 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   On Linux, `trashIn` in `files.nim` raises "not supported on this
   platform yet" (the page shows it); it needs the freedesktop trash (`gio
   trash`, or the spec's `~/.local/share/Trash` layout).
-- The stream-json protocol and transcript format were only verified on Claude
-  Code 2.1.330 and 2.1.325; what to run after a CLI upgrade is in `CHECKS.md`.
+- The stream-json protocol and transcript format were verified on Claude
+  Code 2.1.325 to 2.1.339 (most of FINDINGS.md on 2.1.330; `nimble
+  testclaude` passing on 2.1.337, Windows, 2026-12-07); what to run after
+  a CLI upgrade is in `CHECKS.md`.

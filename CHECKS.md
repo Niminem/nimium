@@ -12,9 +12,10 @@ How this file works:
   versions. Anything added since an OS's last date is unchecked there, so
   macOS and Linux keep no lists of their own: their next pass covers
   everything.
-- **Windows is tested fully first** (decided 2026-12-02), then the other
-  OSes. Until then, checks you couldn't run go into Windows' "Still to
-  check", never under macOS or Linux.
+- **Windows is tested first** (decided 2026-12-02), then macOS and Linux,
+  each in a full pass of its own (macOS passed on 2026-12-07; Linux is
+  next). Checks you couldn't run go into Windows' "Still to check", never
+  under macOS or Linux.
 - **A new feature** adds its checks to the full pass, with `Mod` for
   Cmd/Ctrl.
 - **Windows' "Still to check"** holds what didn't pass, or passed only in
@@ -724,8 +725,10 @@ Then in Chrome by hand:
 ## After a Claude Code upgrade
 
 The stream-json protocol and transcript format are undocumented. Run
-`nimble testclaude` and open an old chat from the history list. Verified
-on 2.1.330 (macOS) and 2.1.325 (Windows 11). Then send a Haiku message and
+`nimble testclaude` and open an old chat from the history list.
+`nimble testclaude` last passed on 2.1.337 (Windows 11, 2026-12-07) and
+2.1.330 (macOS, 2026-12-07); the macOS pass's chats ran on 2.1.339, the
+earlier Windows passes on 2.1.330 and 2.1.325. Then send a Haiku message and
 open the context meter's details: the breakdown (`get_context_usage`) and
 the account's limits (`get_usage`) are undocumented control requests
 (verified on 2.1.330, Windows 11, 2026-11-30). Open the model and mode
@@ -768,6 +771,14 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
+- After the macOS pass's server changes (2026-12-05: every child process
+  through `startChild`, the workspace resolved to its real path), a
+  smoke test by hand in Chrome: an old chat opens from the history list
+  with its replies, a Haiku chat answers and uses a tool, a terminal
+  starts in the workspace folder, Ctrl+Space and Mod+click on a Nim name
+  answer, saving a `.nim` file with an error lists the problem, Open with
+  Default App opens a PDF. `nimble test` and `nimble testclaude` pass
+  (2026-12-07).
 - From the macOS pass's fixes (2026-12-07), by hand in Chrome: the tab
   bars keep their thin scrollbar, growing when they overflow (Windows'
   scrollbars take room, so `overlay-scrollbars` stays off); the chat
@@ -786,6 +797,11 @@ says its transcript wasn't found, look there first.
   commands typed in a PowerShell outside Nimium, and the other way round.
 
 ### Last verified
+
+- 2026-12-07, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
+  macOS pass was merged: `nim c` with no warnings, `nimble test` (one
+  skip: the file symlink test, no Developer Mode) and `nimble testclaude`
+  pass. The checks by hand are under "Still to check".
 
 - 2026-12-04: terminal paths with spaces, by hand in Chrome: `cd src;
   git status -uall` in one line (`../sub 100%/notes.md` one link),
@@ -896,8 +912,9 @@ are in this file's history, at commit f580263.
 
 ## Linux
 
-Nothing has run on Linux yet, only `nim check --os:linux`. After Windows,
-run every check of the full pass here, with Ctrl for Mod.
+Nothing has run on Linux yet, only `nim check --os:linux`. It's next after
+Windows and macOS: run every check of the full pass here, with Ctrl for
+Mod.
 The earlier Linux notes (D-Bus reveal, `xdg-open`, emoji fonts, touchpad
 pinch) are in this file's history, at commit f580263. Delete from the tree
 and deleting chats aren't built for Linux yet (no trash; they show "not
