@@ -34,7 +34,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, one flusher thread batching output to the page (~16 ms), UTF-8 held back and cleaned, ~1 MB of scrollback for a reload, tab order, Mod+L snapshots in `.nimium/terminals/` |
-| `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run yet; `pty/common.nim`) |
+| `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run on Linux yet; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/nimium/spawn.nim` | Starting child processes from many threads (`startChild`, `spawnLock`): one spawn at a time, the pipe ends Nimium keeps close-on-exec |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |

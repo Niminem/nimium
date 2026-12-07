@@ -12,8 +12,9 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   `src/pkg/*.nim`). Worth a minimal repro for Nim's issue tracker.
   Parameter hints (`con`) are not built yet.
 
-- Terminals (2026-12-03): the macOS and Linux PTY backend has never run
-  (`tests/tpty.nim` there first). Files outside the workspace are never
+- Terminals (2026-12-03): the PTY backend for macOS and Linux passes on
+  macOS (2026-12-05) but has never run on Linux (`tests/tpty.nim` there
+  first). Files outside the workspace are never
   linked in a terminal. A shell started inside a terminal (`cmd`, a
   second `powershell`) doesn't report its folder, so relative links count
   from the last folder its parent reported. PowerShell reports its folder
