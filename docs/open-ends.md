@@ -115,3 +115,20 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   trash`, or the spec's `~/.local/share/Trash` layout).
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330 and 2.1.325; what to run after a CLI upgrade is in `CHECKS.md`.
+
+Found in the macOS pass (2026-12-07), to fix after it; none is macOS-only:
+
+- Mod+Z in the tree that removes a copy at the top level (`bulk (2)`)
+  leaves the focus nowhere: the removed row had it, and `undoTree` then
+  focuses `rowOf(selected)`, but `trashPath` set `selected` to the
+  parent, `""`, which has no row. The next Mod+Z does nothing until a row
+  is clicked. A copy inside a folder is fine (its folder gets the focus).
+- The copy box jumps up when the short-lived notice above it hides after
+  3 s (`#notices > [hidden]` takes no space), so a click aimed at Skip
+  landed in the editor once, right after a Mod+C notice.
+- Problems found twice: a check replaces only what the last check of the
+  same file found, plus problems located in the checked file
+  (`problems.js`). Saving `checkme.nim` and then `uses.nim`, which imports
+  it, lists each error in `checkme.nim` twice (5 errors counted for 3).
+- The Wrap button's tooltip says "Alt+Z" on macOS (`#sb-wrap` in
+  `index.html`), where the tree's menu writes ⌥ for Option.
