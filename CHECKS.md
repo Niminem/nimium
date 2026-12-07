@@ -841,14 +841,24 @@ says its transcript wasn't found, look there first.
 
 ## macOS
 
-Not tested since 2026-11-27: Windows gets fully tested first (see
-CLAUDE.md). Then run every check of the full pass here, with Cmd for Mod.
-The macOS notes from earlier passes (Touch Bar Esc, Ctrl+H, Option+Z, the
+Run every check of the full pass here, with Cmd for Mod. The macOS notes from earlier passes (Touch Bar Esc, Ctrl+H, Option+Z, the
 Keychain, Finder's prompt, POSIX saves of big files, overlay scrollbars)
 are in this file's history, at commit f580263.
 
 ### Last verified
 
+- 2026-12-07, macOS 13.7.8, Intel, Nim 2.2.12, Claude Code 2.1.339 (it
+  updated itself from 2.1.330 mid-pass; `nimble testclaude` ran on
+  2.1.330): the full pass, in Chrome driven by Claude in Chrome, with
+  Haiku chats; the debug build, and `mermaid.md` on the release build
+  too. What it found is in docs/open-ends.md ("Found in the macOS pass").
+  Left for checking by hand: the drawing frame in DevTools, the Trash
+  holding deleted chats, a chat open in the Claude desktop app, the image
+  viewer's zoom keys and pinch, copying into Google Docs / Gmail /
+  TextEdit, the task list, background / nested / stopped subagents and
+  stopping background work, read aloud by ear, Tidy with dictation, and
+  Ctrl+G. Not waited for: the cache clock turning amber and blue (the
+  same page code as on Windows).
 - 2026-11-27, macOS 13.7, Intel, Nim 2.2.12, Claude Code 2.1.330: the full
   pass as it was then, in the Claude desktop browser pane, and its keys by
   hand in Chrome. Everything added since is unchecked on macOS.

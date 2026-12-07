@@ -116,7 +116,8 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
 - The stream-json protocol and transcript format were only verified on Claude
   Code 2.1.330 and 2.1.325; what to run after a CLI upgrade is in `CHECKS.md`.
 
-Found in the macOS pass (2026-12-07), to fix after it; none is macOS-only:
+Found in the macOS pass (2026-12-07), to fix after it; only the `/tmp`
+tabs and the overlay scrollbar are macOS-only:
 
 - Mod+Z in the tree that removes a copy at the top level (`bulk (2)`)
   leaves the focus nowhere: the removed row had it, and `undoTree` then
@@ -159,3 +160,25 @@ Found in the macOS pass (2026-12-07), to fix after it; none is macOS-only:
 - `tests/manual/markdown-html.md`'s "Plain code blocks" section predates
   Mermaid: its `mermaid` block is now drawn (and `vendor/mermaid.js`
   requested), so the title and CHECKS' request list are out of date.
+- `/tmp/x` and `/private/tmp/x` open as two read-only tabs of one file:
+  on macOS `/tmp` is a link to `/private/tmp`, and outside files are
+  told apart by the path as named (seen with a chat that read
+  `/tmp/...` while a reply named the `/private/tmp/...` path).
+- The chat's footer doesn't fit a default-width chat (about 430 px in a
+  1680 px window): the model picker's label shrinks to "·" or "H." while
+  the context meter keeps its 163 px. With "Accept edits" as the mode,
+  the model label is gone and the Send button is cut off at the chat's
+  right edge.
+- A chat deleted while a terminal `claude` has it open comes back in
+  Claude Code: quitting that `claude` writes a 2 KB transcript holding
+  only metadata (cost state, last prompt, title), and `claude --resume`
+  lists the chat again. Nimium's history list doesn't show it.
+- With macOS's overlay scrollbars (System Settings, "Show scroll bars:
+  Automatic"), the editor's tab bar doesn't grow when its tabs overflow:
+  the scrollbar draws over the tab names while it scrolls.
+- Signed out with `HOME` at an empty folder, sending in a chat whose
+  transcript isn't there (an existing chat, from the real `HOME`) gives
+  "Turn failed: error_during_execution" and "Claude exited (code 1)"
+  instead of the not-signed-in note, and the dismissed banner doesn't
+  come back. A new chat gets the note and the banner. Maybe only this
+  test setup; a real `claude auth logout` wasn't tried.
