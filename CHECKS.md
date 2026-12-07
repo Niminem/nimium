@@ -771,37 +771,49 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
-- After the macOS pass's server changes (2026-12-05: every child process
-  through `startChild`, the workspace resolved to its real path), a
-  smoke test by hand in Chrome: an old chat opens from the history list
-  with its replies, a Haiku chat answers and uses a tool, a terminal
-  starts in the workspace folder, Ctrl+Space and Mod+click on a Nim name
-  answer, saving a `.nim` file with an error lists the problem, Open with
-  Default App opens a PDF. `nimble test` and `nimble testclaude` pass
-  (2026-12-07).
-- From the macOS pass's fixes (2026-12-07), by hand in Chrome: the tab
-  bars keep their thin scrollbar, growing when they overflow (Windows'
-  scrollbars take room, so `overlay-scrollbars` stays off); the chat
-  footer's second row and the narrow status bar with Windows' fonts; Mod+Z
-  twice on top-level copies; problems from a file and one importing it
-  listed once; the Markdown preview staying at the cursor's height as
-  `markdown-html.md`'s images load; the transcript-gone note.
-- From the macOS pass (2026-12-05), by hand in Chrome: a reload keeps
-  the active terminal when it isn't the first tab, and a terminal
-  hidden at the reload looks as it did (each replayed at the shell's
-  size).
-- From the macOS pass (2026-12-05): `cls; git status -uall` in `src`
-  (with a `main.nim` at the top too) opens `src/main.nim`, also after a
-  reload.
-- From the macOS pass (2026-12-05): the up arrow in a terminal shows
-  commands typed in a PowerShell outside Nimium, and the other way round.
+Nothing.
 
 ### Last verified
 
 - 2026-12-07, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
   macOS pass was merged: `nim c` with no warnings, `nimble test` (one
   skip: the file symlink test, no Developer Mode) and `nimble testclaude`
-  pass. The checks by hand are under "Still to check".
+  pass. Then in Chrome, driven by Claude in Chrome, with Haiku chats:
+  - The smoke test for the server changes that had only been
+    compile-checked on Windows (every child process through
+    `startChild`, the workspace resolved to its real path): a Haiku chat
+    with a Read, its tab closed, Nimium restarted, the chat reopened
+    from the history list with its replies and resumed; a terminal in
+    the workspace folder; Ctrl+click's definition and Ctrl+Space
+    (nimsuggest); an error saved in `src/greet.nim`, then saving
+    `main.nim` that imports it: listed and counted once, back after a
+    reload and a restart.
+  - The macOS pass's fixes: both tab bars overflowing (tabs stay 35 px,
+    the bar grows by a thin scrollbar and pushes the editor and the chat
+    down, a plain wheel scrolls them sideways, the history dropdown
+    opens below); the chat footer's second row with "Accept edits"
+    (no dot starting it, nothing cut off) and one row once dragged
+    wider; the status bar with the editor at its 320 px minimum (path
+    gone, info cut with "…", Wrap inside and clickable; the chat dragged
+    wide, as the window wouldn't leave maximized); Ctrl+Z twice on two
+    top-level copies (both gone, the focus on the row in the first
+    one's place); the Markdown preview at the colspan cell opening 3 px
+    from the cursor's height and staying there for 4 s, the second time
+    too, and back to the source without the editor moving (the images
+    came from the browser cache, so they loaded quickly); the
+    transcript-gone note with `USERPROFILE` at an empty folder (no "Turn
+    failed" or "Claude exited", the dismissed banner back).
+  - Terminals: a reload with Terminal 2 active keeps it active, and
+    Terminal 1, hidden at the reload, shows its output as it was;
+    `cls; git status -uall` in `src` with a `main.nim` at the top:
+    Ctrl+click on `main.nim` opens `src/main.nim`, also after a reload.
+  - By hand, the same day: Open with Default App opens a PDF in its app;
+    the up arrow in a Nimium terminal shows a command typed in a
+    PowerShell outside Nimium, and the other way round.
+  - Seen in passing: a PowerShell terminal started with `USERPROFILE` at
+    an empty folder writes `Microsoft\Windows\PowerShell\
+    ModuleAnalysisCache` into the workspace (PowerShell's, from the test
+    setup only).
 
 - 2026-12-04: terminal paths with spaces, by hand in Chrome: `cd src;
   git status -uall` in one line (`../sub 100%/notes.md` one link),
