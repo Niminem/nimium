@@ -132,3 +132,14 @@ Found in the macOS pass (2026-12-07), to fix after it; none is macOS-only:
   it, lists each error in `checkme.nim` twice (5 errors counted for 3).
 - The Wrap button's tooltip says "Alt+Z" on macOS (`#sb-wrap` in
   `index.html`), where the tree's menu writes ⌥ for Option.
+- The status bar overflows a narrow editor column: in a 1024 px window
+  with the tree at 243 px and the chat at 422 px (editor 359 px, above
+  its 320 minimum), its items need 393 px. `#sb-path` shrinks to nothing,
+  `#sb-info` ("Ln 1, Col 1 Plain text LF UTF-8") doesn't shrink, and
+  `#sb-wrap` lands past the bar's edge under the chat's message box,
+  which takes its clicks.
+- The Markdown preview's first showing can land below the cursor's
+  height: images above the cursor's block load after `scrollToLine`
+  placed it and push it down (82 px for two 64 px images in a 1280 px
+  window); `keepPlace` follows only Mermaid drawings. Showing it again,
+  with the images cached, lands exactly.
