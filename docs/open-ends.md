@@ -141,5 +141,21 @@ Found in the macOS pass (2026-12-07), to fix after it; none is macOS-only:
 - The Markdown preview's first showing can land below the cursor's
   height: images above the cursor's block load after `scrollToLine`
   placed it and push it down (82 px for two 64 px images in a 1280 px
-  window); `keepPlace` follows only Mermaid drawings. Showing it again,
-  with the images cached, lands exactly.
+  window); `keepPlace` follows only Mermaid drawings. Not only the first
+  showing: each render makes new `<img>` elements, so cached images
+  also load after `scrollToLine` (seen in Chrome with the cursor on
+  `markdown-html.md`'s colspan `<td>`, line 105: the cell landed at the
+  cursor's height, then the figure's logo above it loaded and Chrome's
+  scroll anchoring moved the preview 825 → 866, leaving the cell 25 px
+  low). That scroll isn't one `setScroll` left, so it counts as the
+  user's (`userScrolled`), and going back to the source without
+  scrolling follows the preview's top: the editor jumped 1671 → 1331
+  (the cursor from 467 px to 806 px).
+- CHECKS.md's `markdown-html.md` item says "no request but `logo.png`
+  and `vendor/gemoji.js`", but the preview loads web images as they are
+  (markdown.md), so scrolling to the hostile section requests
+  `https://example.com/x.png` (lazy); the test file's intro rules out
+  only `x`, `evil.png` and `evil.css`. The wording needs to match.
+- `tests/manual/markdown-html.md`'s "Plain code blocks" section predates
+  Mermaid: its `mermaid` block is now drawn (and `vendor/mermaid.js`
+  requested), so the title and CHECKS' request list are out of date.
