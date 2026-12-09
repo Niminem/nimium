@@ -135,6 +135,21 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
 - The VM (VirtualBox, 6 CPUs, 6.6 GiB): six busy loops, one per CPU,
   froze it for 24 to 33 s at a time (kernel soft lockups on every CPU)
   and Chrome closed with them. Never load every CPU here.
-- Next: Reveal and Open with Default App, then the full pass in Chrome
-  (scratch workspace `~/nscratch/ws`, Nimium on port 8765). Still for a person: a file from Files dropped on
+- Reveal ("Open Containing Folder" on Linux) and Open with Default App
+  pass, from the tree's menu in Chrome. Reveal D-Bus-activates Nautilus
+  (`OpenWindowsWithLocations` names the folder; `sub 100%` arrives as
+  `sub%20100%25`); the item's selection needs eyes. Open with Default
+  App: `doc.pdf` in Papers, from the menu and from a binary PDF's "Can't
+  open" banner (which closes); `notes & 100% ^x.txt` reaches Text Editor
+  whole (`gio open` in the journal); a binary `.zzq` gives "no default app
+  is set for this type of file."; a folder has no such item; the server
+  refuses a missing file, a folder, `..` and an absolute path; `run.sh`
+  asks first, and Cancel runs nothing. OK runs nothing either: Ubuntu
+  maps `.sh` to `vim.desktop` (`Terminal=true`, `Exec=vim`), only
+  `vim.tiny` is installed, so the terminal's launch fails and `gio open`
+  still exits 0; Nimium can't see that failure (the machine's own
+  association, the same from Files). No process of Nimium's is left
+  behind by either.
+- Next: the full pass in Chrome (scratch workspace `~/nscratch/ws`,
+  Nimium on port 8765). Still for a person: a file from Files dropped on
   the chat (whether Chrome passes a `text/uri-list`).
