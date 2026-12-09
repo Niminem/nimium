@@ -117,3 +117,19 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   Code 2.1.325 to 2.1.339 (most of FINDINGS.md on 2.1.330; `nimble
   testclaude` passing on 2.1.337, Windows, 2026-12-07); what to run after
   a CLI upgrade is in `CHECKS.md`.
+
+The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
+`linux-pass`), so far:
+
+- Done: the build (no warnings), `tests/tpty.nim` (FINDINGS.md "Linux":
+  bash drops a SIGHUP within ~5 ms of a command line ending, so the test
+  now waits 100 ms; dash never hangs up its jobs), `nimble test` (whole),
+  the freedesktop trash (`trashIn`), `.GIT` refused for copies on every OS.
+- Terminal links after a `cd` under bash: Ubuntu's `/etc/bash.bashrc`
+  sources `/etc/profile.d/vte-2.91.sh` for `TERM=xterm*` (Nimium's), and
+  that sends OSC 7 before each prompt, but only when `VTE_VERSION` is set:
+  a Nimium started from GNOME Terminal passes it on, one started from the
+  app launcher doesn't. To check in the browser both ways.
+- Next: `nimble testclaude`, Reveal and Open with Default App, then the
+  full pass in Chrome. Still for a person: a file from Files dropped on
+  the chat (whether Chrome passes a `text/uri-list`).
