@@ -284,6 +284,9 @@ Each area's doc has the reasons.
 - **Extensions are much further out** (decided 2026-11-30): hooks for user
   extensions (Vim bindings, for example). Not on the roadmap yet; until
   then the README tells people to fork the repo and point an agent at it.
+- **Other chat backends are much further out** (decided 2026-12-09): an
+  interface so the chat can run on another agent than Claude Code. Not on
+  the roadmap yet (README, "Much further out").
 
 ## Workflow
 

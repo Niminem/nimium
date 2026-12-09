@@ -1,6 +1,7 @@
 # Nimium
 
-A browser-based IDE for Nim, with a Claude Code chat built into the editor.
+A browser-based IDE for Nim, with first-class AI chat integration.
+The chat currently runs on [Claude Code](https://code.claude.com).
 
 ![Nimium](docs/screenshot.png)
 
@@ -142,6 +143,8 @@ Not on the roadmap yet:
 
 - **Extensions.** Hooks into most of the editor, so you can shape the IDE
   to how you work (Vim bindings, for example) without forking it.
+- **Other chat backends.** An interface between the chat and the agent
+  behind it, so you can swap Claude Code for another one.
 - **More languages.** Beyond colors: checks, go to definition and
   completion for languages other than Nim.
 - **Local speech.** Talking to Claude and hearing its replies the same way
