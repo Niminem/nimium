@@ -70,7 +70,7 @@ here say Ctrl; on macOS most use Cmd.
 
 ## Getting started
 
-You need:
+### Requirements
 
 - [Nim](https://nim-lang.org) 2.2.12 or newer, with its `nimsuggest`, and
   `nimble`. Nimble fetches [Neel](https://github.com/Niminem/Neel) 2.2.
@@ -79,7 +79,18 @@ You need:
   works without it, and the chat says what's missing.
 - Chrome or Edge; other browsers aren't tested.
 
-Install it with nimble from a clone:
+### Installation
+
+**Option 1: from nimble's package list**
+
+```
+nimble install nimium
+```
+
+This works once Nimium is in nimble's package list, which is pending:
+[nim-lang/packages#3647](https://github.com/nim-lang/packages/pull/3647).
+
+**Option 2: from a clone**
 
 ```
 git clone https://github.com/Niminem/nimium
@@ -87,15 +98,13 @@ cd nimium
 nimble install
 ```
 
-This builds a release binary, with the page packed in, and puts `nimium` in
-nimble's `bin` folder (`~/.nimble/bin`, on `PATH` if you installed Nim
-with choosenim).
+Either way, nimble builds a release binary, with the page packed in, and
+puts `nimium` in its `bin` folder (`~/.nimble/bin`, on `PATH` if you
+installed Nim with choosenim).
 
-Nimium's entry in nimble's package list is pending
-([nim-lang/packages#3647](https://github.com/nim-lang/packages/pull/3647)).
-Once it's merged, `nimble install nimium` works without the clone.
+### Running
 
-Then, in the folder you want to work in:
+In the folder you want to work in:
 
 ```
 nimium [folder] [--port:N] [--no-open]
@@ -111,8 +120,10 @@ nimium [folder] [--port:N] [--no-open]
   power button at the bottom left of the file tree, Ctrl-C, or by closing
   its terminal.
 
-To work on Nimium itself, build a debug binary from the repo. It serves
-`src/web/` from the source folder, so page edits show up after a reload:
+### Working on Nimium
+
+Build a debug binary from the repo. It serves `src/web/` from the source
+folder, so page edits show up after a reload:
 
 ```
 nimble install -d                    # only the dependencies (Neel)
