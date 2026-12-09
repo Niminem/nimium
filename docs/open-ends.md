@@ -187,6 +187,31 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   still exits 0; Nimium can't see that failure (the machine's own
   association, the same from Files). No process of Nimium's is left
   behind by either.
-- Next: the full pass in Chrome (scratch workspace `~/nscratch/ws`,
-  Nimium on port 8765). Still for a person: a file from Files dropped on
-  the chat (whether Chrome passes a `text/uri-list`).
+- The full pass in Chrome (driven by Claude in Chrome; scratch workspace
+  `~/nscratch/ws`, Nimium on port 8765 without `VTE_VERSION`), so far:
+  the editor and Ctrl+S; the tree (create, a case-only rename, delete
+  to the freedesktop Trash with its `.trashinfo`, Shift+F10, Enter,
+  drag and drop through dispatched drag events: into a folder, onto a
+  file, to the top level, beside `A.nim` (no clash on Linux), a refused
+  clash, a held folder opening, a folder with an open tab, problems
+  following a move and a delete, Ctrl+Z); Collapse All; Duplicate
+  (4,000 files in 0.2 s, too quick for "Copying…") and Ctrl+Z to the
+  Trash; files from the OS as `File`s dropped by the page (progress,
+  the clash box, Replace reloading the tab, Keep both for the rest);
+  the chat's drop (the notice without a path, a reference from a
+  `text/uri-list`); tree rows onto the chat; `nim check` on save, after
+  a reload and restarts; definitions (workspace and stdlib, unlock
+  asks), Ctrl+Space, the crash retry, Alt+click; quick open and find in
+  files with the gitignore setup; the editor's find bar; folding; Alt+Z;
+  changes on disk; `markdown-html.md` and `mermaid.md` (emoji in colour,
+  every diagram, nothing loaded it shouldn't); a Haiku chat's Markdown
+  reply and its links.
+  - Found and fixed: deleting said "Recycle Bin" on Linux (the tree and
+    the chat history; now "Trash" everywhere but Windows).
+  - Can't be driven here: the clipboard. With the extension driving,
+    Chrome's clipboard writes report success but don't land (Wayland:
+    the window doesn't have the keyboard focus), and a paste event
+    then carries empty text; so the tree's Ctrl+C / Ctrl+V and Copy
+    Path are for a person. A real drag from Files, too.
+- Still for a person: a file from Files dropped on the chat (whether
+  Chrome passes a `text/uri-list`).
