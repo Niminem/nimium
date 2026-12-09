@@ -1,13 +1,13 @@
-# Open ends
+# Known limitations
 
-Known gaps as of 2026-11-26. Remove an entry when it's fixed. What still
-needs a check by hand on each OS (Windows, macOS, Linux) is in
-[CHECKS.md](../CHECKS.md), not here.
+Known gaps the maintainer chose not to fix for now. Remove an entry when
+it's fixed. What still needs a check by hand on each OS (Windows, macOS,
+Linux) is in [CHECKS.md](../CHECKS.md), not here.
 
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in
   `neel/browser.nim`'s code (found 2026-11-26). `suggest.nim` retries such a
-  question once with the file as the project (decided with the user over a
+  question once with the file as the project (chosen over a
   narrower project rule, which would restart nimsuggest for every
   `src/pkg/*.nim`). Worth a minimal repro for Nim's issue tracker.
   Parameter hints (`con`) are not built yet.
@@ -64,7 +64,7 @@ needs a check by hand on each OS (Windows, macOS, Linux) is in
   deleting the parent (or moving its transcript) first leaves the fork
   with a note and nothing to start from. An unsent fork has no transcript
   yet, so it isn't in the history list, and closing its tab discards it
-  (the user is fine with that, 2026-12-02). The fork icon shows on hover and
+  (accepted, 2026-12-02). The fork icon shows on hover and
   keyboard focus only; there's no menu or shortcut for it.
 - The Markdown renderer leaves out footnotes and math formulas (shown as
   text), and follows lazy continuation lines and rare emphasis cases only
@@ -94,9 +94,6 @@ needs a check by hand on each OS (Windows, macOS, Linux) is in
   page loaded is placed after the transcript's newest entry, read when the
   note is made; a live event arriving in that moment can put it one entry
   late.
-- `claudeSessionState` (reload replay of approvals and busy state) has been
-  checked by hand in the browser but has no automated test. `tests/tclaude.nim`
-  could cover it.
 - Quick open and find in files leave out what git ignores, but not from
   the user's global excludes file, and a tracked file that matches a
   pattern is left out too (git would show it; `gitignore.nim`). The

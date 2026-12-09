@@ -696,7 +696,7 @@ Then by hand in Chrome, with chats on Haiku unless a check says otherwise:
     file with an error in a folder with a space links the error's
     location, `echo see main.nim` links only `main.nim`;
     `cd src; git status -uall` in one line (zsh; PowerShell and bash:
-    open-ends.md) and `cls; git status -uall` in `src` link git's paths
+    known-limitations.md) and `cls; git status -uall` in `src` link git's paths
     too, `main.nim` opening `src/main.nim`.
   - Mod+L with lines selected adds
     `(Reference: .nimium/terminals/1-1430.txt, lines: a-b)` to the chat,

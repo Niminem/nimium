@@ -2,31 +2,29 @@
 
 Nimium is a browser-based IDE for Nim with a Claude Code chat sidebar. Most
 code in this project is written by AI agents through that chat, with only a
-little hand-coding. The user wrote [Neel](https://github.com/Niminem/Neel),
-the library that connects the two halves.
+little hand-coding. [Neel](https://github.com/Niminem/Neel), the library
+that connects the two halves, is by the same author.
 
-Nimium has to work on Windows, macOS and Linux, and the user has a machine
-for each. **Windows is tested first, then macOS, then Linux** (decided
-2026-12-02): Windows passed everything in [CHECKS.md](CHECKS.md) on
-2026-12-02, macOS on 2026-12-07, Linux (Ubuntu 26.04) on 2026-12-09. New
-features are checked on Windows; the other OSes check them in their next
-full pass, and their code must keep compiling meanwhile (Conventions).
+Nimium has to work on Windows, macOS and Linux. New features are checked
+on Windows first; macOS and Linux check them in their next full pass
+([CHECKS.md](CHECKS.md)), and their code must keep compiling meanwhile
+(Conventions).
 
-The user develops on more than one machine. Anything worth keeping
-between sessions belongs in the repo (this file, README, module header
-comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
+Anything worth keeping between sessions belongs in the repo (this file,
+README, module header comments, `docs/`, `spikes/`), not in local Claude
+memory or notes folders: work here spans machines and people.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `src/nimium.nim` | Entry point: CLI args, workspace, page state in `<workspace>/.nimium/`, every `{.expose.}` proc, the two HTTP routes (`PUT /upload/<id>`, `GET /workspace/<path>` for preview images) |
-| `src/nimium/claude.nim` | One `claude -p` stream-json child process per chat tab (owner thread, approvals, reload state, info requests for `/context` and `/usage` data, a fork's first start, renaming a running or idle session, read-only sessions for side questions through a PreToolUse hook, turn counting with the turns Claude Code starts itself), the chats' environment (Claude Code's task tools for chats, not asides), `claudeStatus` (installed, signed in) |
-| `src/nimium/haiku.nim` | Short Haiku calls for read aloud and Tidy: one lean `claude -p` per call (low effort, our system prompt, no tools, no transcript) in an empty folder outside the workspace, text streamed to a sink, one call per kind, cancel and timeouts; the names Tidy gathers (declared `.nim` names, file and folder names) |
-| `src/nimium/history.nim` | Reads Claude Code transcripts from `~/.claude/projects/` for the chat history list and replay, by size from the end of the file (Load earlier), with the task calls before the loaded part; free chat names (`freeTitle`: " (2)", " (3)", ...); deleting a chat (`trashChat`: the transcript and what else Claude Code keeps of the session, to the Recycle Bin / Trash); chats a running Claude Code has open (`openChats`, from `~/.claude/sessions/`); subagents' transcripts by their `Agent` call (`loadSubagent`, meta.json, read again from an offset) |
+| `src/nimium/claude.nim` | One `claude -p` stream-json process per chat tab: its owner thread, approvals, state for a reload, forks, renames, read-only sessions for side questions; the chats' environment; `claudeStatus` (installed, signed in) |
+| `src/nimium/haiku.nim` | Short Haiku calls for read aloud and Tidy: one lean `claude -p` per call (no tools, no transcript) in an empty folder, streamed, with cancel and timeouts; the names Tidy gathers |
+| `src/nimium/history.nim` | Claude Code's transcripts (`~/.claude/projects/`): the chat history list, replay by size from the end (Load earlier), free chat names, deleting a chat, chats another Claude Code has open, subagents' transcripts |
 | `src/nimium/instance.nim` | One Nimium per workspace: OS lock on `.nimium/server.lock`, which holds the port |
-| `src/nimium/files.nim` | Workspace file ops with path safety (pure, takes the root; Windows details inside), modified times for the page's 2 s disk check, the capped walk for quick open (leaving out what git ignores), chunked copies from the OS (temp file, clash modes), copies inside the workspace (Duplicate, paste: whole folders, links never followed), chunked saves of big files (replacing the file, keeping its permissions), images (by extension only) for the Markdown preview |
-| `src/nimium/review.nim` | Reviewing Claude's edits, server side: one baseline per file from the Edit / Write results' `originalFile` (noted in `pushClaudeEvents`), kept in `.nimium/review/`, `+N −M` line counts, Keep / Undo (a created file to the Recycle Bin / Trash), per-change baselines, moves |
+| `src/nimium/files.nim` | Workspace file operations with path safety: the capped walk for quick open, copies (from the OS and inside the workspace), chunked saves of big files, the trash, modified times for the 2 s disk check, images for the Markdown preview |
+| `src/nimium/review.nim` | Reviewing Claude's edits, server side: a baseline per file from the Edit / Write results, kept in `.nimium/review/`, line counts, Keep / Undo, moves |
 | `src/nimium/bigfile.nim` | The viewer for files over 50 MB, server side: a sparse line index per file, line ranges, find in chunks |
 | `src/nimium/shell.nim` | The OS file manager: Reveal (Explorer / Finder / D-Bus), Open with Default App (`ShellExecuteExW` / `open` / `xdg-open`, which files may run), and finding a file dropped on the chat in the file manager's selection |
 | `src/nimium/gitignore.nim` | What git ignores, read without git: `.gitignore` files (also those above a workspace inside a repository), `info/exclude`, nested repositories starting over, gitignore(5) patterns; used by the walk for quick open |
@@ -35,12 +33,12 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/suggest.nim` | nimsuggest on demand: one process on an owner thread, `def` (and next `sug`), its limits, the external files it points to |
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
-| `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, one flusher thread batching output to the page (~16 ms), UTF-8 held back and cleaned, ~1 MB of scrollback for a reload, tab order, Mod+L snapshots in `.nimium/terminals/` |
+| `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, output batched to the page, scrollback for a reload, Mod+L snapshots |
 | `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/nimium/spawn.nim` | Starting child processes from many threads (`startChild`, `spawnLock`): one spawn at a time, the pipe ends Nimium keeps close-on-exec |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
-| `src/web/app.js` | Chat sidebar: tabs, forking a chat from a reply, side questions (asides: a throwaway read-only fork per chat, `/btw`, Keep as fork, Insert in chat), chat names (numbered when taken, renamed in the header), the model / effort and permission mode pickers, event rendering (Claude's replies as Markdown with markdown.js, live while streaming; Mermaid through a DiagramSet per chat; file links into the editor; copy buttons on code blocks), approvals, history dropdown, the speaker icon on replies and the `haikuText` push for speech.js and tidy.js, the task list panel above the message box (with tasklist.js; no cards for the task tools), the review bar above the message box (files Claude changed, Undo all / Keep all), subagents (Agent cards with live status, read-only "⤷" tabs from their transcripts, the background note), references inline in the message box ("(Reference: <path>, lines: 12-30)", from files and folders dropped on it from the OS or the tree and from Mod+L in the editor), the not-installed / not-signed-in banner; hidden chats empty their log, long chats load by size; the message box that grows with its text and its drag bar; the context meter and its details popover; the prompt cache clock |
+| `src/web/app.js` | Chat sidebar: chat tabs, event rendering (Markdown replies, tool cards, approvals), forks and side questions, the history dropdown, the pickers, the message box and its references, the context meter and cache clock, subagents, the review bar, the task list panel |
 | `src/web/tasklist.js` | The chat's task list: `TaskList` (built from Claude's TaskCreate / TaskUpdate calls and results, live or replayed), the panel above the message box (spinner, checks, folding), the done line in the log, which tool calls get no card |
 | `src/web/speech.js` | Read aloud: plain or Haiku (rules on the drawn reply), the light clean-up (paths as file names), sentences one at a time through `speechSynthesis`, stop, following a redrawn reply, the voice bar and its voice / speed popover, `voice.json` |
 | `src/web/tidy.js` | Tidy: the button left of Send, the names from code spans, the undo-safe replace (`execCommand("insertText")`), cancel |
@@ -48,24 +46,24 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/aside.js` | Side questions' panel over the editor (placing, dragging, Escape) and the button by a selection in a chat's log ("Ask aside") or an aside's ("Insert in chat"); the asides themselves are app.js's |
 | `src/web/slashlist.js` | The `/` list over a chat's message box: Claude Code's commands and skills while the message starts with `/`, keys and clicks to pick one |
 | `src/web/mentionlist.js` | The `@` list over a chat's message box: the workspace's files and folders while the cursor is in a word starting with `@`; a pick becomes "(Reference: <path>)" |
-| `src/web/editor.js` | File tree (drag and drop, rows dragged onto the chat as references, copy and paste of rows and files copied in the OS, Duplicate, Copy Path, Collapse All, Mod+Z undoes moves and copies, copies dropped from the OS with the clash box, Reveal, Open with Default App) and CodeMirror 6 editor tabs (ES module) with one preview tab while browsing, read-only tabs for files outside the workspace and for one file dropped on the editor, image tabs, viewer tabs; Claude's edits under review (the merge view, Keep / Undo per change, the bar at the bottom, Alt+F5, green / amber names); Mod+L sends the selection to the chat as a reference; the memory budget, chunked saves |
+| `src/web/editor.js` | File tree (drag and drop, copy and paste, Duplicate, Reveal, undo of moves) and CodeMirror 6 editor tabs (the preview tab, read-only, image and viewer tabs); reviewing Claude's edits (merge view, Keep / Undo); Mod+L references; the memory budget |
 | `src/web/bigview.js` | The read-only viewer for files over 50 MB (editor.js decides when): lines asked from the server as they scroll into view, a scaled scrollbar, find on the server, go to line |
 | `src/web/definition.js` | Definition popup: Cmd/Ctrl+click and Mod+I (nimsuggest `def`) |
 | `src/web/completion.js` | Ctrl+Space completion list (nimsuggest `sug`), never opens by itself |
 | `src/web/findpanel.js` | The editor's find/replace bar (Mod+F): CodeMirror search with a compact panel at the top and a match counter |
 | `src/web/chatfind.js` | Find in the chat (Mod+F with the focus in a chat): one `TextFinder` bar per chat pane |
 | `src/web/textfind.js` | `TextFinder`, the find bar over rendered text shared by the chat and the Markdown preview: highlights through the CSS Custom Highlight API, a MutationObserver to follow streaming replies and re-renders |
-| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark blocks and inlines plus GitHub tables, task lists, strikethrough, bare URLs, raw HTML through an allowlist (a tag stack across blocks), `:emoji:` shortcodes; code blocks colored by fence language (languages.js); `data-line` on every block; options for the chat (`webImages: false`, `localLink`) |
+| `src/web/markdown.js` | Markdown to DOM nodes (never HTML text): CommonMark plus GitHub's extensions, raw HTML through an allowlist, `:emoji:`, code blocks colored by fence language; options for the chat |
 | `src/web/mdpreview.js` | The Markdown preview over the editor (Mod+Shift+V, the tab's eye button; editor.js decides when): links into the editor and the tree, scroll sync (kept while diagrams arrive), double-click to source, its own find bar |
-| `src/web/diagrams.js` | Mermaid diagrams for marked code blocks (`DiagramSet`): drawn in one sandboxed iframe (opaque origin, CSP `default-src 'none'`, Mermaid's text posted in by the page), shown as SVG images, cached by source; knows nothing of the editor or the chat (the preview and each chat have their own set) |
+| `src/web/diagrams.js` | Mermaid diagrams (`DiagramSet`): drawn in one sandboxed iframe, shown as SVG images, cached by source; one set per chat and one for the preview |
 | `src/web/richcopy.js` | What a copy from the chat's log or the Markdown preview puts on the clipboard (`data-rich-copy`): plain semantic HTML with no dark-theme styles for Google Docs and Gmail, images as PNG data, the words as shown for plain text |
 | `src/web/imageview.js` | The image viewer over the editor (editor.js decides when): image tabs and SVG tabs in preview; fit, Ctrl/Cmd+wheel zoom around the pointer, drag to pan, click / double-click, Mod+0 / Mod+= / Mod+- |
 | `src/web/quickopen.js` | Quick open (Mod+P): file list from `listFiles` when it opens, fuzzy path match and ranking on the page |
 | `src/web/search.js` | Find in files (Mod+Shift+F): the search view in place of the tree, results, focus handling |
 | `src/web/tabdrag.js` | Dragging a tab along its bar to move it, for the editor's and the chat's tab bars (pointer events, a fixed last tab for the preview tab) |
-| `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away (handles, Ctrl+H / Ctrl+Alt+H, drag past the minimum), the bottom panel (Problems or the terminals: open, view, height; `showBottom` / `hideBottom`), the word wrap switch (Alt+Z, status bar) |
+| `src/web/layout.js` | Splitters between the panels, folding the tree and the chat away, the bottom panel (Problems or the terminals), the word wrap switch |
 | `src/web/problems.js` | When `nim check` runs, the problems it found, the problems panel and status bar counts |
-| `src/web/terminal.js` | The terminals in the bottom panel: tabs (+, trash, dragging), one xterm.js per terminal (loaded on first use), fitting and resizing, one write in flight per terminal, rebuilding after a reload (replay, then a redraw nudge), Ctrl+\`, the terminal's own keys (Ctrl+C copy or interrupt, Ctrl+V), links to compiler locations and paths (Mod+click), Mod+L snapshots as chat references |
+| `src/web/terminal.js` | The terminals in the bottom panel: tabs, one xterm.js per terminal (loaded on first use), resizing, rebuilding after a reload, the terminal's own keys, links to compiler locations and paths, Mod+L snapshots |
 | `src/web/power.js` | Power button (shut down) and the overlay shown when the server is gone |
 | `src/web/nim-mode.js` | Nim syntax highlighting (a StreamLanguage) |
 | `src/web/languages.js` | Which language colors a file (by name or extension) or a Markdown code block (by fence), loading the language bundle on first use; the `syn-*` highlighter shared by the editor and the preview |
@@ -76,8 +74,8 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/vendor/mermaid.js` | Mermaid 11.17.2's browser build (MIT, 3.6 MB), fetched by diagrams.js only when a preview has a diagram; update via `tools/mermaid/README.md` |
 | `CHECKS.md` | Checks by hand: the full pass every OS must pass, what to run after a Claude Code upgrade, notes per OS, and what is still to check |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
-| `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | The user's product decisions per area (see Product decisions below) |
-| `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
+| `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | Product decisions per area (see Product decisions below) |
+| `docs/frontend.md`, `docs/known-limitations.md` | Calls and events between the page's modules; known limitations |
 | `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330, `nimble testclaude` passing on 2.1.340) |
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
@@ -153,8 +151,8 @@ nim r tests/tfiles.nim                    # one file
 
 ## Conventions
 
-- Windows is the main development platform. The user also uses Nimium
-  heavily on macOS, and Linux must be supported too. Keep the POSIX branches
+- Windows is the main development platform. Nimium is used heavily on
+  macOS too, and Linux must be supported. Keep the POSIX branches
   compiling: check with `nim check --os:linux` and `--os:macosx`.
 - Tests cover Windows, macOS and Linux. Don't skip a test on one OS
   because a helper is hard to write there (shell
@@ -202,10 +200,10 @@ nim r tests/tfiles.nim                    # one file
 
 ## Product decisions
 
-The user's decisions, with their reasons and dates, live in a doc per
+Product decisions, with their reasons and dates, live in a doc per
 area. **Before you change or plan anything in an area, read its doc**
-(module header comments say how the code works; the docs say what the
-user chose and why). New decisions go into the area's doc, dated, not
+(module header comments say how the code works; the docs say what was
+chosen and why). New decisions go into the area's doc, dated, not
 into this file.
 
 | Before you touch... | Read |
@@ -218,7 +216,7 @@ into this file.
 | The terminal panel, PTYs per OS, the bottom panel's Problems / terminal switch | [docs/terminal.md](docs/terminal.md) |
 | A call or event between the page's modules | [docs/frontend.md](docs/frontend.md) |
 | Claude Code's stream-json protocol, transcripts, control requests | [spikes/claude-headless/FINDINGS.md](spikes/claude-headless/FINDINGS.md) |
-| Known gaps and bugs | [docs/open-ends.md](docs/open-ends.md) |
+| Known gaps and bugs | [docs/known-limitations.md](docs/known-limitations.md) |
 | Checks by hand per OS | [CHECKS.md](CHECKS.md) |
 
 The rules every session needs:
@@ -247,7 +245,8 @@ The rules every session needs:
 
 ### Ruled out or left for later
 
-The user decided these; don't propose them again unless they bring it up.
+These are decided; don't propose them again unless the maintainer brings
+it up.
 Each area's doc has the reasons.
 
 - Anything that runs by itself: checks while typing, completion per
@@ -279,24 +278,16 @@ Each area's doc has the reasons.
   button before it works the same on every OS (people use their OS's
   dictation); local speech models (Whisper, Piper): later, not on the
   roadmap (chat.md).
-- **Extensions are much further out** (said 2026-11-30): hooks for user
+- **Extensions are much further out** (decided 2026-11-30): hooks for user
   extensions (Vim bindings, for example). Not on the roadmap yet; until
   then the README tells people to fork the repo and point an agent at it.
 
-## Next up
+## Workflow
 
-The plan as of 2026-11-26, in order. Remove an entry when it's done.
-Discuss each step with the user before starting it.
-
-1. The open ends in [docs/open-ends.md](docs/open-ends.md).
-
-## Working with the user
-
-- They work directly on `main`.
 - Ask before committing and before pushing.
 - Verify UI changes in the browser preview (`127.0.0.1`) before calling them done.
-- They work in Chrome only (said 2026-11-27). Check by hand in Chrome; Safari
-  and Firefox issues get discussed when they come up, not tested for.
+- Check by hand in Chrome only; Safari and Firefox issues get discussed
+  when they come up, not tested for.
 - A new feature's checks go into `CHECKS.md`'s full pass; what you
   couldn't check on Windows (by hand in Chrome, say) goes under its
   "Still to check". Keep it out of this file.

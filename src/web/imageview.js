@@ -27,7 +27,7 @@
 // Above 100% a raster image is drawn with `image-rendering: pixelated`, so
 // pixel art and icons stay crisp (an SVG is drawn at the zoomed size).
 //
-// Zoom and pan, as decided with the user (2026-11-30):
+// Zoom and pan, as decided (2026-11-30):
 //   - Ctrl+wheel (Cmd+wheel on macOS; either key on any platform) zooms
 //     around the pointer, so the point under it stays put while the image
 //     is larger than the pane. A mouse notch is 15%; small deltas, as a

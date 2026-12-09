@@ -1,8 +1,8 @@
 # Terminal: decisions
 
-What the user decided for the terminal panel, with dates and reasons.
-Read this before you change or plan anything here, so a choice the user
-already made isn't undone or proposed again. How the code does it will be
+Decisions for the terminal panel, with dates and reasons.
+Read this before you change or plan anything here, so a choice already made
+isn't undone or proposed again. How the code does it will be
 in each module's header comment. The rules for every session in
 CLAUDE.md's Product decisions apply here too.
 
@@ -24,8 +24,8 @@ terminals passed each OS's full pass in Chrome (CHECKS.md).
 
 - **A terminal instead of a build/run panel** (decided 2026-12-03). Real
   terminals in the page, one or several, as in VS Code and Cursor, take
-  the place of the planned Build / Run / Stop panel. The user works on
-  many projects in many ways (nimble tasks, `config.nims`, custom flags,
+  the place of the planned Build / Run / Stop panel. People work on
+  projects in many ways (nimble tasks, `config.nims`, custom flags,
   several entry files), so a Build button would guess wrong; a terminal
   runs whatever they run, and covers `nimble test`, git, a dev server and
   `claude` too, so they don't leave Nimium for those.
@@ -120,7 +120,7 @@ terminals passed each OS's full pass in Chrome (CHECKS.md).
   start (never inside an escape sequence), then resizes the shell one row
   smaller and back, so a full-screen program (vim, less, `edit`) repaints
   itself; a plain shell looks the same.
-- Chosen while building (2026-12-03), not asked:
+- Chosen while building (2026-12-03), not discussed:
   - **Links open with Mod+click**, as a definition does in the editor and
     links do in VS Code's terminal; a plain click stays the terminal's
     (focus, selection). Only files and folders in the workspace are
@@ -191,7 +191,7 @@ terminals passed each OS's full pass in Chrome (CHECKS.md).
 - Knowing when a command ends (shell integration, OSC 133): the 2 s disk
   check already shows new files, and nothing else needs it.
 - Ending what a shell left in the background after the trash button
-  (decided 2026-12-09, the Linux pass, left to Claude by the user). The
+  (decided 2026-12-09, the Linux pass, by the agent that built it). The
   trash closes the PTY and the kernel hangs up the shell, which hangs
   up its jobs, as closing a real terminal does. Two cases slip through
   (spikes/terminal/FINDINGS.md "Linux"): bash drops the hangup within

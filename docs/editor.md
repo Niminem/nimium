@@ -1,10 +1,10 @@
 # Editor, tree and panels: decisions
 
-What the user decided for the editor and its tabs, the file tree, the side
+Decisions for the editor and its tabs, the file tree, the side
 panels, the image viewer, languages, find in files and files from the OS,
 with dates and reasons.
-Read this before you change or plan anything here, so a choice the user
-already made isn't undone or proposed again. How the code does it is in
+Read this before you change or plan anything here, so a choice already made
+isn't undone or proposed again. How the code does it is in
 each module's header comment. The rules for every session in CLAUDE.md's
 Product decisions (nothing in the background, changes on disk, `nim
 check`, shortcuts) apply here too.
@@ -27,7 +27,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
     the find bar keeps the top): `‹ 2 of 5 ›` (previous / next change in
     the file), Undo file, Keep file, `‹ file 1 of 4 ›` (previous / next
     changed file), then, set apart at the right, Undo all and Keep all
-    (the user asked for them there too, 2026-12-03). **Alt+F5 /
+    (asked for there too, 2026-12-03). **Alt+F5 /
     Shift+Alt+F5** go to the next / previous change, as in VS Code
     (Chrome leaves them free); no keys for Keep or Undo for now.
   - **Undo all asks first** ("Undo Claude's changes in 4 files?"): it
@@ -49,10 +49,10 @@ a line in CLAUDE.md's "Ruled out or left for later".
     always the baseline against the file on disk now, never Claude's
     edits one by one. Keeping a change moves it into the baseline;
     undoing it puts the baseline's text back in that place. **The user's
-    own typing shows as changes too** (the user's choice for a start; only
+    own typing shows as changes too** (chosen for a start; only
     Claude's edits counting can come later).
-  - **One review per workspace**, not per chat (the user rarely has two
-    chats editing one file at once): the bar lists every changed file,
+  - **One review per workspace**, not per chat (two
+    chats rarely edit one file at once): the bar lists every changed file,
     whichever chat changed it.
   - **Inline only** for now, no side-by-side view: CodeMirror's
     `@codemirror/merge` (its unified view, chunks with accept / reject
@@ -61,13 +61,13 @@ a line in CLAUDE.md's "Ruled out or left for later".
     lines in the file, to ask Claude why it made a change (it still has
     the edit in its conversation). No Mod+L on red lines.
   - **Deleted text can be copied** (Cursor couldn't), to paste into the
-    chat ("this is what it used to say"): **no Copy button** (the user's
-    choice, 2026-12-03, after trying it in Chrome): the browser's own
+    chat ("this is what it used to say"): **no Copy button** (decided
+    2026-12-03, after trying it in Chrome): the browser's own
     selection and Mod+C copy the red lines like any text. (A Copy button
     was planned and built first, from a check in the Claude desktop
     browser pane where selecting them seemed not to work.)
-  - **Claude is not told about an undo** (the user's choice: they tell it
-    themselves when it matters).
+  - **Claude is not told about an undo** (decided: people tell
+    it themselves when it matters).
   - **Changes made through Bash are not tracked** (sed, scripts,
     formatters, deleted files); accepted. (`nim check` does see them
     since 2026-12-04, by file times: review would need the text from
@@ -82,7 +82,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
     **Undo keeps the file's current line ends and BOM**; Edit keeps a
     file's CRLF, but a Write over a CRLF file leaves it LF, and so does
     its Undo.
-  - **Only workspace files** (the user's choice, 2026-12-03): files outside
+  - **Only workspace files** (decided 2026-12-03): files outside
     the workspace that a chat edits aren't reviewed.
   - **A tab with unsaved changes** (2026-12-03): a per-change or per-file
     Undo there only undoes it in the tab and leaves it unsaved (gold dot),
@@ -122,8 +122,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Mod+S, a double-click on its file in the tree (or Enter / Cmd+Down there,
   the keyboard's double-click; both still focus the editor), a
   double-click on the tab, and a new file made in the tree. **Not pinned
-  by:** scrolling, **a click or the cursor in the text** (the user's
-  choice), focus, Mod+F, the Markdown / SVG source-preview switch. An
+  by:** scrolling, **a click or the cursor in the text**
+  (decided), focus, Mod+F, the Markdown / SVG source-preview switch. An
   already open file just shows its tab (normal or preview). A file dropped
   from the OS opens in a normal tab. No setting to turn it off. Open tabs
   aren't saved across reloads, so neither is the flag. External tabs lost
@@ -132,7 +132,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
 - **Moving tabs** (decided 2026-12-02): editor tabs are dragged along their
   bar. **The preview tab always stays last**: new tabs open just before it,
   and a tab dropped past it lands just before it. **Dragging the preview
-  tab pins it where it's dropped** (the user's choice over not letting it
+  tab pins it where it's dropped** (chosen over not letting it
   move). A thin gold line shows where the tab will land; Escape cancels; a
   plain click still just switches tabs (the drag starts after a few
   pixels); the dropped tab becomes active; the bar scrolls near its ends.
@@ -184,7 +184,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   to the pane (never upscaled), pixelated above 100%. **Zoom is
   Ctrl+wheel (Cmd+wheel on macOS) only**, around the pointer, fit to
   3200%; a trackpad pinch arrives as ctrl+wheel and works too. **A plain
-  wheel never zooms** (the user's choice, so Mac and Linux trackpads
+  wheel never zooms** (decided, so Mac and Linux trackpads
   scroll as usual): it pans, as does a drag. A click toggles fit and
   100%; the second click of a double-click always fits (no click waits
   for a second one). Mod+0 / Mod+= / Mod+- in the viewer. The status bar
@@ -256,9 +256,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   on the server, however long it takes, with a "Copying…" box (no progress,
   no cancel). After Duplicate the new row opens for its name. **Mod+Z
   removes a copy** (to the Recycle Bin / Trash), like it moves a move back;
-  a Replace and a paste from the OS aren't undone. **No Cut**: the user
-  sees no point in it (drag and drop moves). **Files and folders copied
-  in Explorer / Finder paste too** (Mod+V on a row; the user wanted it):
+  a Replace and a paste from the OS aren't undone. **No Cut**: there's
+  no point in it (drag and drop moves). **Files and folders copied
+  in Explorer / Finder paste too** (Mod+V on a row; asked for):
   Chrome hands a paste the files' contents, never their paths, so it is a
   copy from the OS like a drop. Mod+C also puts the row's relative path
   on the clipboard, so whichever was copied last is pasted. The menu's
@@ -273,11 +273,11 @@ a line in CLAUDE.md's "Ruled out or left for later".
   (Cmd+Shift+click on macOS, where Ctrl+click is a right click), which
   neither opens nor toggles the row under it. It closes every level, not
   only the top folders: opening a folder afterwards opens only that one.
-  No header button (the user chose the menu and the click). A plain click
+  No header button (the menu and the click were chosen instead). A plain click
   that closes one folder still keeps what was open inside it.
 
 - **Deleting on Linux goes to the freedesktop trash** (decided
-  2026-12-09, the Linux pass; the user's choice when planning it). The
+  2026-12-09, the Linux pass; chosen when planning it). The
   tree's delete, deleting a chat and undoing a file Claude created move
   the item to the trash GNOME's Files and KDE's Dolphin show and restore
   from: the freedesktop.org Trash spec, written in Nim in `files.nim`

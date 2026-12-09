@@ -20,7 +20,7 @@
 // `bigview.js`), then names that contain it, then paths that contain it,
 // then names that have its characters in order (`edjs` finds
 // `editor.js`). A text with a `/` matches the path instead (start,
-// contains, in order). Within each, folders first (the user's choice),
+// contains, in order). Within each, folders first (decided),
 // then shallower paths, then by name. A bare `@` lists the files open in
 // editor tabs, then the workspace's top folders and files. Each row has
 // the name and, greyed, its folder, so two files of the same name tell

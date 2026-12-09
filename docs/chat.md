@@ -1,11 +1,11 @@
 # Chat: decisions
 
-What the user decided for the chat sidebar (`app.js`, `claude.nim`,
+Decisions for the chat sidebar (`app.js`, `claude.nim`,
 `history.nim`), with dates and reasons. The Markdown renderer it shares
 with the preview, and copying from replies, are in
 [markdown.md](markdown.md).
-Read this before you change or plan anything here, so a choice the user
-already made isn't undone or proposed again. How the code does it is in
+Read this before you change or plan anything here, so a choice already made
+isn't undone or proposed again. How the code does it is in
 each module's header comment. The rules for every session in CLAUDE.md's
 Product decisions (nothing in the background, changes on disk, `nim
 check`, shortcuts) apply here too.
@@ -91,8 +91,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   `overscroll-behavior: contain`; Chrome keeps one wheel gesture in the
   box it started in, so the next one moves the log). A turn can think
   again between tool calls, so one box per block. **Redrawn from the
-  transcript too** (the user chose this on 2026-12-03 over live chats
-  only, once it turned out a tab switch or a reload redraws the log from
+  transcript too** (chosen 2026-12-03 over live chats only, once it turned out a tab switch or a reload redraws the log from
   the transcript and would drop them): `history.nim` passes thinking with
   text, cut to 20,000 characters; chats from before have empty thinking
   and show none. The text is the API's thinking summary, not the raw
@@ -125,8 +124,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Opus do), and no system prompt pushes it. **No panel in asides**:
   read-only and short. Parse defensively: `active_form`, `id` and
   `task_id` occur besides `activeForm` and `taskId`.
-  **As built** (2026-12-03): asides don't get the variable either (the
-  user's choice; an aside without it still reads its chat's whole prompt
+  **As built** (2026-12-03): asides don't get the variable either (a deliberate choice; an aside without it still reads its chat's whole prompt
   cache, measured: FINDINGS.md "Task lists"). The panel sits above the
   review bar; open, its head reads "2 / 4 tasks", folded "2 / 4 ·
   Creating count.nim" with the spinner (not kept across a reload). The
@@ -137,7 +135,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   in it (a fork's ids start at 1 again); a list left unfinished (a stopped turn)
   stays, and later tasks join it, as in Claude Code's own store. A fork
   drops a list that was unfinished where it was made (fixed 2026-12-04,
-  after the user's check in Chrome: a fork made mid-list showed the list
+  after a check by hand in Chrome: a fork made mid-list showed the list
   with its spinner for good), since its own Claude Code has none of
   those tasks; a finished one leaves its done line there. A kept aside
   starts its list after its newest entry when kept. A
@@ -163,13 +161,13 @@ a line in CLAUDE.md's "Ruled out or left for later".
   results; system tools by name only, loaded and deferred in one list,
   since Claude Code gives a headless session no per-tool counts, nor its
   memory files, nor which tools are deferred), This session (the conversation's cost at API list prices, shown
-  on purpose although the user is on a subscription, for comparing costs
+  on purpose even on a subscription, for comparing costs
   later; model, lines, API time, last turn), Account (the plan's limits
   with reset times, as `/usage` shows them). Its data comes from the
   `get_context_usage` and `get_usage` control requests (FINDINGS.md):
   asked when the popover opens, never by themselves, no tokens. A reopened
   chat's process is started to answer; a new chat's isn't (it would fix
-  the model). **Unhandled events stay unlogged** (the user's choice: the
+  the model). **Unhandled events stay unlogged** (decided: the
   CLI has over 100 event subtypes; no console logging or alerts for them).
 
 - **Prompt cache clock** (decided 2026-12-02): a clock icon after its own
@@ -191,9 +189,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   When it redraws: after each API call and turn, when the chat is shown
   or the page comes back into view or focus, on hover, plus **one
   one-shot timer for the next color change** (at most two per cache,
-  only for the active chat while the page is visible). The user first
-  suggested a once-a-minute tick, then only turns and focus; the timer
-  was kept so a cache going warm or cold shows while they work in the
+  only for the active chat while the page is visible). A once-a-minute
+  tick came first, then only turns and focus; the timer
+  was kept so a cache going warm or cold shows while someone works in the
   editor without touching the chat. No server calls.
 
 - **Model, effort and permission mode** (decided 2026-12-01): under the
@@ -211,7 +209,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   Claude Code's settings** (model, effort, `defaultMode`), and start in
   Auto when no mode is set. **Every mode**, Bypass included (processes
   start with `--allow-dangerously-skip-permissions`, which only allows it).
-  **No fast mode** (the user's choice; it's off headless anyway). The
+  **No fast mode** (decided; it's off headless anyway). The
   header shows the chat's title in the middle ("New chat", then the first
   message; headless sessions make no AI title).
 
@@ -221,7 +219,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   (up to 70% of the pane) for the message being written: each chat tab
   keeps the dragged height until Send, a double-click on the bar goes back
   to auto, and it isn't saved across reloads. Japanese and Chinese input
-  methods are not checked by hand (said 2026-12-02); the code still
+  methods are not checked by hand (decided 2026-12-02); the code still
   doesn't send on the Enter that ends a composition.
 
 - **Slash commands** (decided 2026-12-02): typing `/` at the very start
@@ -229,9 +227,9 @@ a line in CLAUDE.md's "Ruled out or left for later".
   message box, filtered as the first word is typed. **Only at the start of
   the message**, not after any space or new line: Claude Code runs a
   command only when the message begins with it, so a `/` further in is
-  plain text and a list there would offer something that won't run (the
-  user first asked for any `/` after a space or at a line start, then
-  agreed). **No delay**: the user first suggested a second's wait, but the
+  plain text and a list there would offer something that won't run
+  (any `/` after a space or at a line start was
+  considered first). **No delay**: a second's wait was considered first, but the
   list is already on the page, so it opens at once; Escape closes it until
   the message stops starting with `/`, so a path like `/usr/lib` can be
   typed. Arrow keys, Enter or Tab, or a click put `/name ` in place of the
@@ -254,7 +252,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
     it is. `/clear <name>` names the new chat, as Claude Code's
     `/clear [name]` does. Claude Code's own `/clear` would move the
     process to a new session id while the tab stays tied to the old
-    transcript. The user asked for `/new` as an alias before we knew
+    transcript. `/new` was asked for as an alias before it turned out
     Claude Code has it. Not in a side question (a note says so).
   - **`/model <name>` and `/effort <level>`** go through the pickers'
     own change, so the pickers follow, with a note in the chat ("Model:
@@ -275,11 +273,11 @@ a line in CLAUDE.md's "Ruled out or left for later".
   drags from the tree (relative to the workspace, a folder ending in
   `/`), not Claude Code's own `@path`: in a terminal that pastes the
   file's contents into the message up front, and the reference rule
-  (below) says Claude reads files itself (the user's choice). **Folders
-  first** (the user's ask), but within each match level, so a weak
+  (below) says Claude reads files itself (a deliberate choice). **Folders
+  first** (decided), but within each match level, so a weak
   folder match never pushes down a file whose name starts with the
   text. **Each row shows its folder**, greyed, besides the full path on
-  hover (the user asked for hover): two files of the same name tell apart
+  hover (decided: hover): two files of the same name tell apart
   with the keyboard too. A bare `@` lists the open tabs' files, then the
   workspace's top level. The list is quick open's (`listFiles`, asked
   each time the list opens); the folders come from the files' paths, so
@@ -292,8 +290,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   message box's cursor with a space on each side, so a reference can sit
   in the middle of a sentence; files and folders dropped on the chat use
   the same form, `(Reference: <absolute path>)`, no longer a line each.
-  **Nothing selected: the whole file**, `(Reference: src/foo.nim)` (the
-  user's choice over the cursor's line). One reference per selection.
+  **Nothing selected: the whole file**, `(Reference: src/foo.nim)` (chosen
+  over the cursor's line). One reference per selection.
   **Unsaved changes are saved first**, so the lines match the file on
   disk; no save, no reference. Text tabs (read-only ones too, by their
   absolute path outside the workspace) and **the viewer for files over
@@ -355,7 +353,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   apps can be deleted too**: the confirmation says the chat is gone for
   Claude Code everywhere, in the same words on every OS ("goes to the
   trash", then "the claude command, IDEs, the Claude desktop app and so
-  on"; the user's wording, 2026-12-02, after trying it), and warns when it
+  on"; wording chosen 2026-12-02, after trying it), and warns when it
   is open in another app right now (see "Chats open in another app";
   where that can't be told, when another app wrote it in the last 10
   minutes). That warning is all Nimium does about it (decided 2026-12-07):
@@ -406,8 +404,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
 - **Subagents** (decided 2026-12-04; built 2026-12-04, notes below; how
   Claude Code reports them is in FINDINGS.md "Subagents"): what a subagent does is
   seen in **a read-only chat tab of its own**, opened from its card, like
-  Cursor's. The user chose a tab in the chat sidebar right after its
-  parent chat's over a tab in the editor area (side by side with the
+  Cursor's. A tab in the chat sidebar right after its parent chat's was
+  chosen over a tab in the editor area (side by side with the
   chat, but editor.js would have to draw chats) and over the asides'
   floating panel. **The card** (the `Agent` tool; `Task` in older
   versions) shows the subagent's description and a live status line from
@@ -463,8 +461,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   subagent), and Mod+L references go to its chat's box. A subagent's
   edits still reach the editor and the review as before.
 
-- **Stopping background work** (decided and built 2026-12-04, with the
-  user choosing both parts). A background subagent ends Claude's turn at
+- **Stopping background work** (decided and built 2026-12-04,
+  both parts). A background subagent ends Claude's turn at
   once, so Stop, shown only while a turn was open, was gone while the
   subagent worked: there was no way to stop it. (The old open end, "Stop
   leaves a background subagent running", was wrong: with no `initialize`
@@ -477,14 +475,14 @@ a line in CLAUDE.md's "Ruled out or left for later".
   "stop everything in this chat", quietly, with no turn after: the
   interrupt stops the turn and background subagents, and the server
   sends a `stop_task` for each command Claude itself left running in the
-  background, which the interrupt doesn't stop (found by the user's
-  check, 2026-12-04). Such a command sends task events too; they're not
+  background, which the interrupt doesn't stop (found in a check
+  by hand, 2026-12-04). Such a command sends task events too; they're not
   a subagent's: its end shows "↳ Background command finished: <its
   description>" (or "stopped", "failed"), where it used to say
   "↳ Subagent finished". A "↳ … stopped" note no turn follows, and a
   "Cancelled." approval card, are gone after a redraw (Claude Code writes
   the stop to the transcript only when the next turn starts): left so on
-  purpose, the card's "Stopped" is enough (the user, 2026-12-04). The tab's
+  purpose, the card's "Stopped" is enough (decided 2026-12-04). The tab's
   busy dot stays for turns only; the power button's question counts the
   chat. **A running subagent's card has a Stop of its own** (Claude
   Code's `stop_task`) that stops only that subagent, background or
@@ -503,7 +501,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   conversation about a chat, like the terminal's `/btw`, so a quick
   question neither grows the chat's context nor needs a fork. **Three ways
   in, no right-click menu** (it would replace Chrome's own: Copy, Inspect,
-  spelling) **and no shortcut** (the user's choice): an icon beside the
+  spelling) **and no shortcut** (a deliberate choice): an icon beside the
   fork icon on each reply (the aside sees the conversation up to that
   reply, like a fork from it); selecting text in a chat's log shows an
   **"Ask aside"** button by the selection (the whole conversation, the
@@ -519,8 +517,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   it is; reads still follow the user's permission rules. **Follow-ups**
   in the same panel, a floating one over the editor that doesn't block it
   (the chat can still be read and scrolled), one aside per chat, the panel
-  showing the active chat's. **Discarded on close**: an **× button** (the
-  user's Mac has a virtual keyboard where Escape often doesn't work) and
+  showing the active chat's. **Discarded on close**: an **× button** (on a Mac
+  with a virtual keyboard Escape often doesn't work) and
   Escape. Closing stops it and deletes its session outright, not to the
   Recycle Bin / Trash (Nimium made it and never lists it; it would only
   pile up there); a page reload closes it too. It never shows in the
@@ -548,7 +546,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   dictation key can't be pressed reliably (and pressing keys for another
   app needs the Accessibility permission), and Linux desktops have no
   dictation. A button that works on one OS and is a hint on the others
-  isn't worth having (the user's call). **Not Chrome's Web Speech API**
+  isn't worth having (decided). **Not Chrome's Web Speech API**
   for dictation: Nimium will be public and not Chrome-only, Firefox
   doesn't have it, Brave turns it off, and the audio goes to Google. A
   mic button comes only when it works the same on every OS, which means
@@ -579,7 +577,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   (the user's login, no API key): a short system prompt and no tools, to
   check, since a bare `claude -p` loads Claude Code's whole system
   prompt and tool list.
-  **Local speech models are left for later** (said 2026-12-03, not on
+  **Local speech models are left for later** (decided 2026-12-03, not on
   the roadmap): Whisper (whisper.cpp) for a mic button on every OS,
   Linux included, and Piper or similar for better voices. As discussed:
   each is a binary and a model file run as a child process on demand,
@@ -589,7 +587,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   both with one install. The README lists it under "Much further out".
 
 - **Read aloud and Tidy, as built** (decided 2026-12-03, from the build
-  plan the user approved that day). Code: `speech.js`, `tidy.js`,
+  plan approved that day). Code: `speech.js`, `tidy.js`,
   `nimium/haiku.nim`; protocol findings in FINDINGS.md ("Lean one-shot
   calls").
   **The Haiku call**: `claude -p --model haiku --effort low` (Tidy:
@@ -679,7 +677,7 @@ a line in CLAUDE.md's "Ruled out or left for later".
   the header**: a click on the name turns it into a text box; Enter or
   clicking away renames, Escape cancels; no Save button (like F2 in the
   tree). A name the user types is numbered too when taken. Chats from
-  before this keep the names they have. **No names made by Haiku** (said
+  before this keep the names they have. **No names made by Haiku** (decided
   2026-12-04): people rename their chats themselves.
 
 - **Moving chat tabs** (decided 2026-12-02): chat tabs are dragged

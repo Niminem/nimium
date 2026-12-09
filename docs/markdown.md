@@ -1,11 +1,11 @@
 # Markdown, Mermaid and copying: decisions
 
-What the user decided for the Markdown preview, Mermaid diagrams and what
+Decisions for the Markdown preview, Mermaid diagrams and what
 a copy puts on the clipboard (`markdown.js`, `mdpreview.js`,
 `diagrams.js`, `richcopy.js`), with dates and reasons. The chat's replies
 use the same renderer; their own rules are in [chat.md](chat.md).
-Read this before you change or plan anything here, so a choice the user
-already made isn't undone or proposed again. How the code does it is in
+Read this before you change or plan anything here, so a choice already made
+isn't undone or proposed again. How the code does it is in
 each module's header comment. The rules for every session in CLAUDE.md's
 Product decisions (nothing in the background, changes on disk, `nim
 check`, shortcuts) apply here too.
@@ -62,5 +62,5 @@ a line in CLAUDE.md's "Ruled out or left for later".
   colors; buttons, icons and hidden text left out; workspace images and
   Mermaid drawings as PNG data (a drawing keeps its dark colors, on the
   page's background). **The plain-text copy is the words as shown**, not
-  the Markdown source (the user's choice). The editor's source view and
+  the Markdown source (decided). The editor's source view and
   inputs copy as before.

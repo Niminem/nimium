@@ -25,7 +25,7 @@
 //   light): a light version would need Mermaid to draw again, which a copy
 //   event can't wait for.
 // - text/plain: the words as they show (`Selection.toString()`, what Chrome
-//   copies anyway), not the Markdown source (the user's choice).
+//   copies anyway), not the Markdown source (decided).
 //
 // It knows nothing of the chat or the editor: importing it adds one `copy`
 // listener on `document`, and a container opts in with `data-rich-copy`.

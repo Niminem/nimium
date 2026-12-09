@@ -20,7 +20,7 @@
 ## output with hints on too.
 ##
 ## Placing. `placeMessages` decides where each message shows in the
-## workspace (the user's choices, 2026-11-26):
+## workspace (decided 2026-11-26):
 ## - hints are dropped;
 ## - errors are shown in the workspace file they are in, even when that is
 ##   an imported file and not the checked one;

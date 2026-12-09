@@ -11,8 +11,8 @@
 ## The lean call (`haikuArgs`; measured 2026-12-03 on 2.1.330, FINDINGS.md):
 ## `--model haiku`, `--effort low` for read aloud (Haiku 5.5 thinks by
 ## default; low effort is the only thing that turned it off, and the first
-## word comes sooner) and `--effort medium` for Tidy (the user found it
-## missed names on low: matching what was said against the names needs a
+## word comes sooner) and `--effort medium` for Tidy (on low it
+## missed names: matching what was said against the names needs a
 ## little thinking, and a second or two more is fine there; `SpeakEffort`,
 ## `TidyEffort`), our own `--system-prompt`, no tools
 ## (`--tools ""`), no MCP servers, no slash commands and no transcript

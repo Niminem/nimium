@@ -1,9 +1,9 @@
 # Code intelligence: decisions
 
-What the user decided for `nim check`, nimsuggest, definitions and
+Decisions for `nim check`, nimsuggest, definitions and
 completion, with dates and reasons.
-Read this before you change or plan anything here, so a choice the user
-already made isn't undone or proposed again. How the code does it is in
+Read this before you change or plan anything here, so a choice already made
+isn't undone or proposed again. How the code does it is in
 each module's header comment. The rules for every session in CLAUDE.md's
 Product decisions (nothing in the background, changes on disk, `nim
 check`, shortcuts) apply here too.
@@ -38,10 +38,10 @@ a line in CLAUDE.md's "Ruled out or left for later".
   2026-12-04 on Windows: 18 ms for Nimium's repo, 0.7 s for a folder
   with 4,213 `.nim` files (all of `~/.nimble/pkgs2`), once at the turn's
   start and once at its end. A background Bash command that changes files
-  after the turn ended is not seen (open-ends.md).
+  after the turn ended is not seen (known-limitations.md).
 
-- **nimsuggest only on demand** (decided 2026-11-26; the user finds a
-  resident nimsuggest heavy, as in VS Code). Only for explicit questions:
+- **nimsuggest only on demand** (decided 2026-11-26; a resident
+  nimsuggest is heavy, as in VS Code). Only for explicit questions:
   Cmd/Ctrl+click or Mod+I (definition popup) and Ctrl+Space. At most one
   process, started on the first question (measured 2026-11-26, macOS Intel,
   Nim 2.2.12: 1.8 s and 65 MB for a small file, 3.2-4.5 s and 180 MB for
