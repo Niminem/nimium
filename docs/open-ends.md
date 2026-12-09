@@ -108,12 +108,11 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
 - A file dropped on the chat on Linux gets only the copy-the-path notice:
   Linux file managers have no interface to ask for their selection (unless
   Chrome there passes a `text/uri-list`, which is used; unverified).
-- Deleting from the file tree, deleting a chat from the history list, and
-  undoing a file Claude created (review.nim) go to the Recycle Bin
-  (Windows) or the Trash (macOS, `trashItemAtURL`).
-  On Linux, `trashIn` in `files.nim` raises "not supported on this
-  platform yet" (the page shows it); it needs the freedesktop trash (`gio
-  trash`, or the spec's `~/.local/share/Trash` layout).
+- The Linux trash (`trashIn`, 2026-12-09) neither copies across devices
+  into the home trash nor keeps the spec's optional `directorysizes`
+  cache (files.nim's header). A file on a mount where no trash can be
+  made (a read-only one, a network share that refuses `.Trash-$uid`)
+  can't be deleted from Nimium at all; the error says so.
 - The stream-json protocol and transcript format were verified on Claude
   Code 2.1.325 to 2.1.339 (most of FINDINGS.md on 2.1.330; `nimble
   testclaude` passing on 2.1.337, Windows, 2026-12-07); what to run after

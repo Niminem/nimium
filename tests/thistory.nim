@@ -57,7 +57,7 @@ proc fakeTrash(root, rel: string) {.nimcall, gcsafe.} =
     binLog.add root.lastPathPart & "/" & rel
 
 proc failingTrash(root, rel: string) {.nimcall, gcsafe.} =
-  raise newException(IOError, "moving to the trash is not supported on this platform yet")
+  raise newException(IOError, "could not move it to the trash")
 
 proc transcriptOnlyTrash(root, rel: string) {.nimcall, gcsafe.} =
   if rel.endsWith(".jsonl"): fakeTrash(root, rel)

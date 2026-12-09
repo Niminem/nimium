@@ -160,7 +160,7 @@ nim r tests/tfiles.nim                    # one file
   because a helper is hard to write there (shell
   scripts don't run on Windows): write fakes and helpers in Nim and compile
   them in the test, as `tsuggest` does with `fakesuggest.nim`. Skip only what
-  the OS itself doesn't have (the Linux trash, `renameat2` on Windows).
+  the OS itself doesn't have (`renameat2` on Windows).
 - Files use LF line endings, enforced by `.gitattributes`. A checkout from
   before that may still have CRLF files; with a clean tree, fix it with
   `git rm -r -q --cached .` then `git reset --hard`.

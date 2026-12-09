@@ -42,7 +42,8 @@ The keys F2 (rename; Enter on macOS, as in Finder), Del (delete;
 Cmd+Backspace on macOS) and Shift+F10 or the Menu key (the right-click menu)
 work on the row that has keyboard focus: the one you clicked last, or one
 you moved to with Tab. Delete asks first and moves
-it to the Recycle Bin (Windows) or the Trash (macOS). A rename that only
+it to the Recycle Bin (Windows) or the Trash (macOS and Linux; on Linux the
+trash your file manager shows). A rename that only
 changes capital letters (`notes.md` to `Notes.md`) works on Windows too.
 Reveal in File Explorer (Reveal in Finder on macOS, Open Containing Folder
 on Linux) in the right-click menu shows the item in your file manager, and
@@ -363,7 +364,7 @@ its earlier messages, and sending a message continues it. The eye on a row
 hides a chat from the list (it moves into **Hidden chats** at the bottom,
 where the crossed-out eye brings it back; only Nimium knows it's hidden).
 The bin, after asking, deletes a chat for Claude Code everywhere: its
-transcript goes to the Recycle Bin or Trash (not on Linux yet), and
+transcript goes to the Recycle Bin or Trash, and
 `claude --resume` no longer has it.
 
 A long chat opens on its last 3 MB of transcript. **Load earlier** at the

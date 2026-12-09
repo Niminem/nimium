@@ -363,8 +363,8 @@ a line in CLAUDE.md's "Ruled out or left for later".
   metadata only (cost state, last prompt, title) when it quits, so
   `claude --resume` lists the chat again, empty; Nimium's history list
   doesn't (seen in the macOS pass). On
-  Linux it fails with "not supported on this platform yet" until the
-  trash is built there (open-ends.md). The server only deletes a chat it
+  Linux it goes to the freedesktop trash (2026-12-09, editor.md). The
+  server only deletes a chat it
   lists for the workspace, by its id; no path comes from the page.
 
 - **Forking a chat** (decided 2026-12-02): to try another direction from

@@ -6,6 +6,8 @@ import std/[os, strutils, unittest, times]
 when defined(windows):
   import std/osproc  # mklink /J for junctions
   import std/winlean # file attributes and sharing for chunked saves
+when defined(linux):
+  from std/posix import Stat, stat, getuid, chmod, access, W_OK
 import ../src/nimium/files
 
 let base = getTempDir() / "nimium-tfiles-" & $getCurrentProcessId()
@@ -303,6 +305,109 @@ suite "create, rename, delete":
     check refusedOp(proc () = trashIn(ws, outside / "secret.txt"))
     check fileExists(outside / "secret.txt") and dirExists(ws)
     expect IOError: trashIn(ws, "missing.txt")
+
+  when defined(linux):
+    # The freedesktop trash, in scratch folders: XDG_DATA_HOME points the
+    # home trash at `base/xdg`, on the same device as `ws`.
+    proc infoOf(trash, name: string): string =
+      readFile(trash / "info" / (name & ".trashinfo"))
+
+    test "delete moves to the home trash (freedesktop)":
+      let saved = getEnv("XDG_DATA_HOME")
+      putEnv("XDG_DATA_HOME", base / "xdg")
+      defer: putEnv("XDG_DATA_HOME", saved)
+      let trash = base / "xdg" / "Trash"
+      check homeTrashDir() == trash
+      createDir(ws / "bin")
+      writeFile(ws / "bin" / "notes.txt", "one")
+      trashIn(ws, "bin/notes.txt")
+      check not fileExists(ws / "bin" / "notes.txt")
+      check readFile(trash / "files" / "notes.txt") == "one"
+      let info = infoOf(trash, "notes.txt").splitLines
+      check info[0] == "[Trash Info]"
+      check info[1] == "Path=" & realPath(ws) & "/bin/notes.txt"
+      check info[2].startsWith("DeletionDate=") and info[2].len == "DeletionDate=".len + 19
+      discard parse(info[2]["DeletionDate=".len .. ^1], "yyyy-MM-dd'T'HH:mm:ss")
+      # A second file of the same name: the next free name, the extension kept.
+      writeFile(ws / "bin" / "notes.txt", "two")
+      trashIn(ws, "bin/notes.txt")
+      check readFile(trash / "files" / "notes.2.txt") == "two"
+      check infoOf(trash, "notes.2.txt").contains("/bin/notes.txt\n")
+      # A folder with its contents; an odd name, URL-escaped in Path=.
+      createDir(ws / "bin" / "dir 100%é" / "deep")
+      writeFile(ws / "bin" / "dir 100%é" / "deep" / "x.nim", "x")
+      trashIn(ws, "bin/dir 100%é")
+      check not dirExists(ws / "bin" / "dir 100%é")
+      check readFile(trash / "files" / "dir 100%é" / "deep" / "x.nim") == "x"
+      check infoOf(trash, "dir 100%é").contains("/bin/dir%20100%25%C3%A9\n")
+      # A link goes itself; its target stays.
+      if tryLink(ws / "src", ws / "bin" / "lnk", dir = true):
+        trashIn(ws, "bin/lnk")
+        check not symlinkExists(ws / "bin" / "lnk") and symlinkExists(trash / "files" / "lnk")
+        check fileExists(ws / "src" / "a.nim")
+      # Refused (a read-only folder): an error, the file kept, no info left.
+      writeFile(ws / "bin" / "kept.txt", "k")
+      setFilePermissions(ws / "bin", {fpUserRead, fpUserExec})
+      defer: setFilePermissions(ws / "bin", {fpUserRead, fpUserWrite, fpUserExec})
+      expect IOError: trashIn(ws, "bin/kept.txt")
+      check readFile(ws / "bin" / "kept.txt") == "k"
+      check not fileExists(trash / "info" / "kept.txt.trashinfo")
+
+    test "the trash at the top of a mount (freedesktop)":
+      let uid = getuid()
+      let top = base / "top"
+      createDir(top)
+      # No .Trash: .Trash-$uid, made with files/ and info/, mode 700.
+      check topTrashDir(top, uid) == top / (".Trash-" & $uid)
+      check dirExists(top / (".Trash-" & $uid) / "files") and
+            dirExists(top / (".Trash-" & $uid) / "info")
+      check getFilePermissions(top / (".Trash-" & $uid)) == {fpUserRead, fpUserWrite, fpUserExec}
+      # An administrator's .Trash with the sticky bit: .Trash/$uid.
+      createDir(top / ".Trash")
+      discard chmod((top / ".Trash").cstring, 0o1777)
+      check topTrashDir(top, uid) == top / ".Trash" / $uid
+      # Without the sticky bit, or a link: not used.
+      let top2 = base / "top2"
+      createDir(top2 / ".Trash")
+      check topTrashDir(top2, uid) == top2 / (".Trash-" & $uid)
+      let top3 = base / "top3"
+      createDir(top3)
+      if tryLink(top / ".Trash", top3 / ".Trash", dir = true):
+        check topTrashDir(top3, uid) == top3 / (".Trash-" & $uid)
+      # Someone else's .Trash-$uid (here: a file in its place) is never used.
+      let top4 = base / "top4"
+      createDir(top4)
+      writeFile(top4 / (".Trash-" & $uid), "")
+      check topTrashDir(top4, uid) == ""
+
+    test "delete on another device goes to that mount's trash":
+      # /dev/shm is a tmpfs of its own on Linux; skipped if this machine's
+      # temp folder shares its device.
+      var a, b: Stat
+      let shm = "/dev/shm"
+      if stat(shm.cstring, a) != 0 or stat(base.cstring, b) != 0 or a.st_dev == b.st_dev or
+          access(shm.cstring, W_OK) != 0:
+        skip()
+      else:
+        let saved = getEnv("XDG_DATA_HOME")
+        putEnv("XDG_DATA_HOME", base / "xdg")
+        defer: putEnv("XDG_DATA_HOME", saved)
+        let trash = shm / (".Trash-" & $getuid())
+        let hadTrash = dirExists(trash)
+        let name = "nimium-tfiles-" & $getCurrentProcessId()
+        let ws2 = shm / name
+        createDir(ws2)
+        defer:
+          removeDir(ws2)
+          removeFile(trash / "files" / (name & ".txt"))
+          removeFile(trash / "info" / (name & ".txt.trashinfo"))
+          if not hadTrash: removeDir(trash)
+        writeFile(ws2 / (name & ".txt"), "far")
+        trashIn(ws2, name & ".txt")
+        check not fileExists(ws2 / (name & ".txt"))
+        check readFile(trash / "files" / (name & ".txt")) == "far"
+        # Path= relative to the mount's top folder.
+        check infoOf(trash, name & ".txt").contains("\nPath=" & name & "/" & name & ".txt\n")
 
   when defined(windows) or defined(macosx):
     test "delete moves to the Recycle Bin / Trash":

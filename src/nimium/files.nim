@@ -45,6 +45,28 @@
 ## Saves of big files use the same chunks (`beginSaveAt`, `finishSave`; see
 ## "chunked saves" at the end): the temp file takes the place of the file,
 ## keeping its permissions, or is written into it where that can't be done.
+##
+## `trashIn` deletes (the tree, chats through history.nim, a file Claude
+## created through review.nim) to the Recycle Bin (Windows, the Shell), the
+## Trash (macOS, `trashItemAtURL`) or, on Linux, the freedesktop.org trash
+## (Trash spec 1.0), written here in Nim, with no `gio`: an entry on the
+## same device as the home trash (`$XDG_DATA_HOME/Trash`, else
+## `~/.local/share/Trash`, made when missing) goes there with an absolute
+## `Path=`; one on another mount (a USB drive, a tmpfs `/tmp`) goes to the
+## trash at the top of that mount, with `Path=` relative to it:
+## `$top/.Trash/$uid` when an administrator made `$top/.Trash` (a real
+## folder with the sticky bit), else `$top/.Trash-$uid` (mode 700, made
+## when missing, never used when it isn't our own folder). Each move first
+## creates `info/<name>.trashinfo` with O_EXCL, which reserves the name
+## (`notes.txt`, then `notes.2.txt`, ...), then renames the entry to
+## `files/<name>` without replacing; if the rename fails the info file
+## goes. GNOME's Files and KDE's Dolphin list and restore what lands
+## there. No copies across devices (the spec allows one into the home
+## trash) and no `directorysizes` cache (optional; file managers measure a
+## trashed folder without it). When no trash can take an entry, `trashIn`
+## raises, as Windows and macOS do when theirs fails: it never deletes for
+## good. A link goes to the trash itself, on Linux as a link; on Windows
+## and macOS it's removed, since their trash calls could act on its target.
 
 import std/[os, strutils, algorithm, times, unicode]
 import gitignore
@@ -628,10 +650,152 @@ when defined(macosx):
     cast[Trash](objc_msgSend)(fm, sel_registerName("trashItemAtURL:resultingItemURL:error:"),
       url, nil, nil) != 0
 
+when defined(linux):
+  # The freedesktop.org Trash spec (1.0), what GNOME's Files, KDE's Dolphin
+  # and `gio trash` use; see "the trash on Linux" in this file's header.
+  proc c_rename(a, b: cstring): cint {.importc: "rename", header: "<stdio.h>".}
+
+  proc homeTrashDir*(): string =
+    ## `$XDG_DATA_HOME/Trash`, `~/.local/share/Trash` when that isn't set
+    ## (or isn't absolute, which the spec says to ignore).
+    var data = getEnv("XDG_DATA_HOME")
+    if not data.isAbsolute: data = getHomeDir() / ".local" / "share"
+    data / "Trash"
+
+  proc devOf(path: string): Dev =
+    var st: Stat
+    if stat(path.cstring, st) != 0: raiseOSError(osLastError(), path)
+    st.st_dev
+
+  proc isOwnDir(path: string; uid: Uid): bool =
+    ## A real folder (not a link) owned by `uid`.
+    var st: Stat
+    lstat(path.cstring, st) == 0 and S_ISDIR(st.st_mode) and st.st_uid == uid
+
+  proc makeDir700(path: string): bool =
+    mkdir(path.cstring, 0o700) == 0 or errno == EEXIST
+
+  proc makeTopTrash(dir: string; uid: Uid): bool =
+    ## Creates a top-directory trash with its `files/` and `info/` (mode
+    ## 700) where missing. False when it can't, or when what is there isn't
+    ## a folder of ours: someone else's `.Trash-1000` in a shared folder
+    ## must never receive our files.
+    if not makeDir700(dir) or not isOwnDir(dir, uid): return false
+    for sub in ["files", "info"]:
+      if not makeDir700(dir / sub) or not isOwnDir(dir / sub, uid): return false
+    true
+
+  proc topTrashDir*(top: string; uid: Uid): string =
+    ## The trash for files under the mount point `top`, "" if none can be
+    ## used: `$top/.Trash/$uid` when an administrator made `$top/.Trash`
+    ## (a real folder, not a link, with the sticky bit), else
+    ## `$top/.Trash-$uid`, created when missing.
+    let shared = top / ".Trash"
+    var st: Stat
+    if lstat(shared.cstring, st) == 0 and S_ISDIR(st.st_mode) and
+        (st.st_mode.cint and S_ISVTX) != 0:
+      let d = shared / $uid
+      if makeTopTrash(d, uid): return d
+    let d = top / (".Trash-" & $uid)
+    if makeTopTrash(d, uid): return d
+    ""
+
+  proc mountTop(path: string): string =
+    ## The mount point the entry `path` is on: the highest folder above it
+    ## on its parent's device.
+    result = path.parentDir
+    let dev = devOf(result)
+    while result != "/":
+      let up = result.parentDir
+      if devOf(up) != dev: break
+      result = up
+
+  proc trashUrl(path: string): string =
+    ## `Path=` is URL-escaped (RFC 2396): bytes outside the unreserved set
+    ## and `/` as `%XX`, so any name, UTF-8 or not, round-trips.
+    for c in path:
+      if c in {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.', '!', '~', '*', '\'', '(', ')', '/'}:
+        result.add c
+      else:
+        result.add '%' & toHex(ord(c), 2)
+
+  proc trashName(name: string; n: int): string =
+    ## `notes.txt`, then `notes.2.txt`, `notes.3.txt`, ... (the extension
+    ## kept, so the file manager's Trash still shows the file's kind).
+    if n == 1: return name
+    let dot = name.rfind('.')
+    if dot <= 0: name & "." & $n
+    else: name[0 ..< dot] & "." & $n & name[dot .. ^1]
+
+  proc trashInto(path, trash, infoPath: string): OSErrorCode =
+    ## Moves `path` into `trash` as the spec says: first `info/<name>.trashinfo`
+    ## is created with O_EXCL, which reserves the name, then the entry is
+    ## renamed to `files/<name>`; if that fails the info file goes again.
+    ## Never copies. Returns 0, or the error of the step that failed
+    ## (EXDEV: `trash` is on another device).
+    let info = "[Trash Info]\nPath=" & trashUrl(infoPath) & "\nDeletionDate=" &
+               now().format("yyyy-MM-dd'T'HH:mm:ss") & "\n"
+    let name = path.extractFilename
+    for n in 1 .. 10_000:
+      let cand = trashName(name, n)
+      let infoFile = trash / "info" / (cand & ".trashinfo")
+      let fd = posix.open(infoFile.cstring, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 0o600)
+      if fd < 0:
+        if errno == EEXIST: continue
+        return osLastError()
+      let wrote = posix.write(fd, unsafeAddr info[0], info.len)
+      let werr = osLastError()
+      if posix.close(fd) != 0 or wrote != info.len:
+        discard unlink(infoFile.cstring)
+        return (if wrote < 0: werr else: OSErrorCode(EIO))
+      let dst = trash / "files" / cand
+      if renameat2(AtFdCwd, path.cstring, AtFdCwd, dst.cstring, RenameNoReplace) == 0:
+        return OSErrorCode(0)
+      var err = osLastError()
+      if err.cint in [EINVAL, ENOSYS, ENOTSUP]:
+        # No no-replace rename on this file system: the name was free a
+        # moment ago (its info file is ours), so a plain rename(2).
+        err = if entryExists(dst): OSErrorCode(EEXIST)
+              elif c_rename(path.cstring, dst.cstring) == 0: OSErrorCode(0)
+              else: osLastError()
+        if err.int == 0: return err
+      discard unlink(infoFile.cstring)
+      if err.cint notin [EEXIST, ENOTEMPTY]: return err
+    OSErrorCode(EEXIST)
+
+  proc trashLinux(path, rel: string) =
+    ## The home trash for an entry on its device, else the trash at the top
+    ## of the entry's mount. Raises when neither can take it; never
+    ## deletes for good.
+    proc fail(why: string) =
+      raise newException(IOError, "could not move " & rel & " to the Trash (" & why & ")")
+    let uid = getuid()
+    let dev = devOf(path.parentDir)
+    let home = homeTrashDir()
+    var homeErr = ""
+    try:
+      createDir(home / "files")
+      createDir(home / "info")
+      if devOf(home) == dev:
+        let err = trashInto(path, home, path)
+        if err.int == 0: return
+        if err.cint != EXDEV: fail(osErrorMsg(err))
+    except OSError as e:
+      homeErr = e.msg
+    let top = mountTop(path)
+    let trash = topTrashDir(top, uid)
+    if trash.len == 0:
+      fail("no trash folder can be used on " & top &
+           (if homeErr.len > 0: ", and the home trash: " & homeErr else: ""))
+    # Path= relative to the mount point, as the spec asks of these trashes.
+    let err = trashInto(path, trash, if top == "/": path[1 .. ^1] else: path[top.len + 1 .. ^1])
+    if err.int != 0: fail(osErrorMsg(err))
+
 proc trashIn*(root, rel: string) =
   ## Moves a file or folder to the Recycle Bin (Windows; the Shell shows its
-  ## own warning if the item is too big to be recycled) or the Trash (macOS).
-  ## Not supported on Linux yet.
+  ## own warning if the item is too big to be recycled) or the Trash (macOS;
+  ## Linux: the freedesktop.org trash, see this file's header). Raises
+  ## rather than delete for good when that fails.
   let path = resolveEntry(root, rel, "delete")
   if not entryExists(path): raise newException(IOError, "no such file or folder: " & rel)
   when defined(windows):
@@ -660,6 +824,10 @@ proc trashIn*(root, rel: string) =
       return
     if not trashMac(path) or entryExists(path):
       raise newException(IOError, "could not move " & rel & " to the Trash")
+  elif defined(linux):
+    # A link goes to the Trash itself (rename(2) never follows it), so it
+    # can be restored; what it points to is untouched.
+    trashLinux(path, rel)
   else:
     raise newException(IOError, "moving to the trash is not supported on this platform yet")
 
@@ -727,12 +895,15 @@ proc withName(rel, name: string): string =
   if slash < 0: name else: rel[0 .. slash] & name
 
 proc checkCopyTarget(root, rel: string): string =
-  ## `rel` normalized, refused inside the top-level `.git` / `.nimium`.
+  ## `rel` normalized, refused inside the top-level `.git` / `.nimium`, in
+  ## any case on every OS: on Linux the workspace may be on a drive that
+  ## ignores case (exFAT, NTFS, an ext4 casefold folder), where `.GIT` is
+  ## `.git`.
   discard resolveInside(root, rel)  # every check first: `relOf` assumes a path inside
   result = relOf(root, rel)
   let top = result.split('/')[0]
   for hidden in HiddenNames:
-    if samePathText(top, hidden):
+    if cmpIgnoreCase(top, hidden) == 0:
       raise newException(PathError, "Nimium doesn't copy into " & hidden)
 
 proc makeParents(path, rel: string) =

@@ -276,6 +276,19 @@ a line in CLAUDE.md's "Ruled out or left for later".
   No header button (the user chose the menu and the click). A plain click
   that closes one folder still keeps what was open inside it.
 
+- **Deleting on Linux goes to the freedesktop trash** (decided
+  2026-12-09, the Linux pass; the user's choice when planning it). The
+  tree's delete, deleting a chat and undoing a file Claude created move
+  the item to the trash GNOME's Files and KDE's Dolphin show and restore
+  from: the freedesktop.org Trash spec, written in Nim in `files.nim`
+  (not by running `gio trash`, which not every desktop has). Files on
+  another mount (a USB drive, a tmpfs `/tmp`) go to that mount's own
+  trash at its top folder, as the spec says. When no trash can take a
+  file (no usable trash on its mount, a read-only folder), the delete
+  fails with a message, as on Windows and macOS: **never a fallback to
+  deleting for good**. Links go to the trash as links (restorable; their
+  targets untouched).
+
 - **Open with Default App** (decided 2026-11-30): for files the editor
   can't show (PDF, audio, video, Office, archives), the tree's menu (files
   only; a folder is Reveal's job) and the "Can't open" banner (binary or
