@@ -129,7 +129,44 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   sources `/etc/profile.d/vte-2.91.sh` for `TERM=xterm*` (Nimium's), and
   that sends OSC 7 before each prompt, but only when `VTE_VERSION` is set:
   a Nimium started from GNOME Terminal passes it on, one started from the
-  app launcher doesn't. To check in the browser both ways.
+  app launcher doesn't. Checked in Chrome both ways:
+  - With `VTE_VERSION` (8400): the page takes VTE's report
+    (`file://ubuntu/...`, any host, `sub%20100%25` decoded). After `cd src`,
+    `ls` links `src/main.nim`; that output still opens `src/main.nim`
+    after a `cd '../sub 100%'` and after a reload; `notes.md` there opens
+    `sub 100%/notes.md`. `cd src; ls` in one line opens the top-level
+    `main.nim` (the report comes only before the prompt, as PowerShell's).
+  - Without it (the launcher's case): no report. `ls` in `src` links
+    `src/main.nim` (the OS's answer, `terminalDir`), but `ls main.nim`
+    printed at the top before the `cd` opens `src/main.nim` too: older
+    lines take the shell's folder now, as the CHECKS terminal item says
+    they mustn't. So the pass's "output printed before the `cd`" check
+    passes only for a Nimium started with `VTE_VERSION`.
+  - Seen in passing (any OS): the link provider is async (`terminalDir`,
+    `statFile`), so a Ctrl+click that lands with the mouse's first move
+    over a word does nothing; a person's pointer gets there first.
+  - What a bash hook like zsh's would take (not built; the user decides):
+    on Linux bash runs as a plain interactive shell (no `-l`), so start it
+    as `bash --rcfile <ws>/.nimium/bash/bashrc`. Debian's and Ubuntu's
+    bash still read `/etc/bash.bashrc` first with `--rcfile` (checked:
+    VTE's hook still loads); Fedora's and Arch's system files come from
+    the user's own `~/.bashrc`. Our file sources `~/.bashrc` if there is
+    one, then appends an OSC 7 sender to `PROMPT_COMMAND` (an array in
+    bash 5.1+, else `;`-joined), `%` as `%25` as for zsh; with VTE's
+    hook also there it is a harmless second report. History is
+    untouched (bash's `HISTFILE` is home-based), and a bash started
+    inside is plain (`--rcfile` and `PROMPT_COMMAND` aren't passed on).
+    zsh's `chpwd` (a report right after a `cd`) has no bash equivalent:
+    it would need `cd` / `pushd` / `popd` wrapped as functions (clashing
+    with users' own, rvm or autoenv) or a DEBUG trap (clashing with
+    users' traps, run before every command); without either, `cd src;
+    ls` in one line stays as now. Cost: `addBashHook` beside
+    `addZshHook`, a `tterminal` check (bash is on every Linux; macOS's
+    bash would be a login shell, where `--rcfile` is ignored, so Linux
+    only). Gain: the same per-line folders whether Nimium was started
+    from a terminal or the launcher, on every distro. The other way,
+    setting `VTE_VERSION` in Nimium's shells, would get VTE's hook on
+    Ubuntu and Fedora only, and tells programs the terminal is VTE.
 - `nimble testclaude` passes (Claude Code 2.1.340), no
   `*nimium-tclaude-*` folder left.
 - The VM (VirtualBox, 6 CPUs, 6.6 GiB): six busy loops, one per CPU,
