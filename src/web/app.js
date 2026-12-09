@@ -3824,8 +3824,8 @@ function ago(seconds) {
   return `on ${new Date(seconds * 1000).toLocaleDateString()}`;
 }
 
-const IS_MAC_PAGE = /mac/i.test(navigator.userAgentData?.platform ?? navigator.platform);
-const BIN = IS_MAC_PAGE ? "Trash" : "Recycle Bin";   // as editor.js says it
+const IS_WIN_PAGE = /^win/i.test(navigator.userAgentData?.platform ?? navigator.platform);
+const BIN = IS_WIN_PAGE ? "Recycle Bin" : "Trash";   // as editor.js says it
 
 // Row icons (16x16, stroked): an eye, the eye crossed out, a bin.
 const EYE_D = "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Zm6.5 2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z";

@@ -189,7 +189,7 @@ const PLATFORM = navigator.userAgentData?.platform ?? navigator.platform;
 const IS_MAC = /mac|iphone|ipad/i.test(PLATFORM);
 const IS_WIN = /^win/i.test(PLATFORM);
 const MOD = IS_MAC ? "Cmd" : "Ctrl";
-const BIN = IS_MAC ? "Trash" : "Recycle Bin";
+const BIN = IS_WIN ? "Recycle Bin" : "Trash";   // Windows; macOS, Linux
 const REVEAL = IS_WIN ? "Reveal in File Explorer" : IS_MAC ? "Reveal in Finder" : "Open Containing Folder";
 for (const k of document.querySelectorAll(".mod-key")) k.textContent = MOD;
 
