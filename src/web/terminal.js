@@ -57,7 +57,10 @@
 // replay wraps it elsewhere), and, once the pane is fitted, nudges the
 // shell to redraw by resizing it one row smaller and back, so a
 // full-screen program (vim, less) repaints itself instead of showing the
-// replay's leftovers.
+// replay's leftovers. What xterm.js sends while it parses the replay is
+// dropped: it answers the queries in the old output (a TUI's background
+// colour `OSC 11 ;?`, device attributes `CSI c`) again, and the shell
+// would get the answers as typed text (seen 2026-12-09 after `claude`).
 //
 // Links (xterm.js's link provider): compiler locations as `nim` prints them
 // (`a.nim(12, 5) Error: ...`, as nimcheck.nim parses them), `path:12:5`, and
@@ -170,6 +173,7 @@ class Term {
     this.endAt = 0;          // output shown so far ends here (see "Output")
     this.opened = false;     // xterm opened into its pane
     this.nudge = false;      // redraw after a replay, once fitted
+    this.replaying = false;  // xterm.js's answers to the replay's queries go nowhere
     this.size = null;        // {cols, rows} the shell has
     this.dirs = [];          // [{marker, dir}]: the shell's folder from that line on (see "Links")
     this.dirAsk = null;      // {at, dir: Promise}: the last `terminalDir`
@@ -262,7 +266,7 @@ class Term {
 
   // Keys and pastes to the shell, one write in flight (see "Keys").
   send(data) {
-    if (this.id === null || this.ended) return;
+    if (this.id === null || this.ended || this.replaying) return;
     this.queued += data;
     if (!this.writing) this.pump();
   }
@@ -379,7 +383,8 @@ function adopt(lib, info) {
   // At the shell's size: its output was laid out for it (see "Reload").
   if (info.cols > 0 && info.rows > 0) t.xterm.resize(info.cols, info.rows);
   if (info.scrollback) {
-    t.xterm.write(info.scrollback);
+    t.replaying = true;
+    t.xterm.write(info.scrollback, () => { t.replaying = false; });
     t.nudge = true;
   }
   t.endAt = info.endAt ?? 0;

@@ -665,7 +665,8 @@ Then in Chrome by hand:
   one (also when it isn't the first tab, and with the panel hidden); a
   terminal hidden at the reload shows its output as it was when first
   shown (no stray `%` line under zsh); a full-screen program (`edit` on Windows, `vim` / `less` elsewhere)
-  looks right after a reload. Hiding the panel or showing Problems keeps
+  looks right after a reload, and after a terminal `claude` was run and
+  quit there, a reload types nothing at the prompt. Hiding the panel or showing Problems keeps
   them running. The trash ends the active one and what runs in it (a `ping
   -t` started with `Start-Process -NoNewWindow` / `sleep 300 &`); `exit`
   closes its tab; the last one gone hides the panel. The power button
@@ -774,6 +775,9 @@ says its transcript wasn't found, look there first.
 - Deleting from the tree and from the chat history list still says
   "Recycle Bin" (the question and the notice); the page now says "Trash"
   on every OS but Windows (2026-12-09, the Linux pass).
+- A reload after a terminal `claude` was run and quit: nothing is typed
+  at the prompt (terminal.js drops xterm.js's answers to the replay's
+  queries; 2026-12-09, the Linux pass).
 
 ### Last verified
 

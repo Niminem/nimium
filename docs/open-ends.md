@@ -233,50 +233,93 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
     Claude doesn't answer for the user); the Chrome-only page logic
     already passed on Windows and macOS is only spot-checked (Linux
     differs in keys, fonts, files, processes, the clipboard, drags).
-- **Hand-off (2026-12-09, for the next session).** Still to do, in
-  order: Ctrl+click on `err.nim(2, 16)` in the terminal (the last call
-  was cut off); the rest of the terminals (Ctrl+C on `sleep 30`, Ctrl+A
-  / Ctrl+L to the shell, the up arrow showing `~/.bash_history`,
-  several terminals, dragging tabs, a reload with `less` open, the trash
-  button on `sleep 300 &`, `exit`, the power button ending every shell,
-  `cat` of a 4 MB file, links after `cd` and with spaces, Ctrl+L
-  snapshots and a restart emptying `.nimium/terminals/`); big files (10,
-  20, 50 MB and the viewer over 50 MB); the image viewer (`img/`); the
-  preview tab; moving tabs; select all; `@` mentions (leaving out
-  ignored files); slash commands; forks; asides; chat names; the context
-  meter and the cache clock; thinking blocks (Haiku on Max); scrolling
-  while streaming; find in the chat; subagents and stopping them; the
-  Claude banner (a `PATH` without `claude`, then `HOME` at an empty
-  short folder); read aloud (does Linux Chrome list any voices?) and
-  Tidy with typed text. Then item 4 (the person's list) and item 5
-  (recording the pass). How to drive it:
+- Second session, same day: the terminals (Ctrl+click on
+  `err.nim(2, 16)` to Ln 2, Col 16; Ctrl+C on `sleep 30`, rc 130;
+  Ctrl+A / Ctrl+F / Ctrl+L to bash; the up arrow showing a line added
+  to `~/.bash_history` from outside, and `exit` writing a Nimium
+  terminal's commands there; three terminals, a tab dragged to the
+  front, a reload keeping the order, the active second tab, each one's
+  output and `less` in a hidden tab; the trash ending `sleep 300 &`;
+  `exit` closing its tab; `cat` of 4 MB in 0.35 s; `git status --short`
+  in `src` linking `"../sub 100%/notes.md"`, `nim c` in `sub 100%`
+  linking its error at Ln 1, Col 14, `echo see main.nim` opening
+  `src/main.nim`; a Ctrl+L snapshot of two lines read by a Haiku chat;
+  the power button ending both shells, a background and a foreground
+  `sleep` and `claude`; the restart emptying `.nimium/terminals/`); big
+  files (10, 20 and 49 MB open, type and save, the 20 MB one keeping
+  mode 600 on a new inode; 237 MB in tabs, amber at 414 MB, the "not
+  enough room" banner at 561 MB, Close there opening the waiting file;
+  an 80 MB log in the viewer: Ctrl+End, appended lines showing, Ctrl+G
+  to 700,000, find with Aa on and off (it searches again on Enter, by
+  design), the scrollbar dragged to the middle (line 697,122), the
+  wheel, find in files reaching a copy (`*.log` is ignored here));
+  Ctrl+G and Ctrl+Alt+G in a text tab; the image viewer (fitted on the
+  checkerboard, a click to 100%, the wheel and a drag panning, the file
+  replaced on disk keeping 100% at the same size and fitting a new
+  size, deleted from a shell giving the notice, a 16×16 sprite
+  pixelated at 3200% through dispatched Ctrl+wheel events, `fake.png`'s
+  message, a GIF, an SVG's Ctrl+Shift+V preview following disk and
+  keeping the last good drawing under a message for broken XML);
+  select all in a text tab (the file only); an editor tab dragged to
+  the front; the preview tab reused in place, last; `@.log` listing
+  only `keep.log` (`debug.log` and `bigf/huge.log` ignored), a pick
+  becoming `(Reference: keep.log)`; the `/` list; `/model haiku` in a
+  new chat; the log staying put when scrolled up while a reply streams;
+  find in the chat; a rename in the header reaching the transcript's
+  `custom-title`; a fork from a reply answering its first message; an
+  aside by `/btw`, its PreToolUse hook refusing a Write on Linux (no
+  file made); the context popover; an Agent card, its "⤷" tab, and
+  Stop on a running Agent card ("Stopped · 5 tools · 12s", the chat
+  going on); the banner without `claude` on `PATH` ("isn't installed")
+  and with `HOME` at an empty folder ("isn't signed in", the
+  missing-transcript note); read aloud starting (`speechSynthesis`
+  speaking, the voice bar, Stop; Chrome on Linux lists 19 voices, all
+  Google's network ones) and Tidy with typed text (and Ctrl+Z back).
+  - Found and fixed: a reload replayed a terminal's old output with the
+    queries of a program that ran there (`claude`'s `OSC 11 ;?` and
+    `CSI c`), xterm.js answered them again and bash got
+    `11;rgb:1d1d/2020/2727 1;2c 1;2c` as typed text. terminal.js now
+    drops what xterm.js sends while it writes a replay (any OS).
+  - Seen in passing (any OS): `tests/tpty.nim` and `tterminal.nim`
+    leave `nimium-pty-check` (with a 4 MB `big.txt`),
+    `nimium-tterminal` and `nimium-tterminal-ws` in the temp folder.
+    Claude Code itself blocks a subagent's foreground `sleep 45`, so a
+    long Agent for the Stop check is easiest as many small Reads.
+  - Not driven: a mouse drag in a terminal selects nothing when the
+    extension drags (a triple-click and Shift+click do), and the
+    extension refuses Ctrl+= / Ctrl+- / Ctrl+0 (page zoom keys).
+- **Hand-off (2026-12-09, for the next session).** The driven part of
+  the pass is done. Left: the person's list (below), then recording
+  the pass in CHECKS.md's Linux "Last verified" (and dropping its
+  "no trash" note: the Trash is built). How to drive what's left:
   - Restart Nimium without `VTE_VERSION`: `kill -INT $(pgrep -x
     nimium)`, then from `~/nscratch` `env -u VTE_VERSION setsid
     ~/nimium/nimium ws --port:8765 --no-open > server.log 2>&1 &`.
-  - The page's `confirm()` freezes the extension: stub it after every
-    load (record the question, answer OK unless told otherwise). Tree
-    drags and OS drops work as dispatched `DragEvent`s with a
-    `DataTransfer` (rows are `.row`, `title` = workspace path; the
-    chat's box is the visible `textarea` whose placeholder starts "Ask
-    Claude"); `nimiumEditor.openFile(path)` opens a file.
+  - The page's `confirm()` and `prompt()` (go to line) freeze the
+    extension: stub both after every load. Tree drags and OS drops
+    work as dispatched `DragEvent`s with a `DataTransfer` (rows are
+    `.row`, `title` = workspace path; the chat's box is the visible
+    `textarea` whose placeholder starts "Ask Claude");
+    `nimiumEditor.openFile(path, {preview})` opens a file.
   - Screenshot coordinates are the page's CSS pixels times 1568 /
     `innerWidth` (0.746 here). Terminal links need a hover and a second's
     wait before the Ctrl+click (the provider is async).
-  - Chrome's clipboard-read permission for 127.0.0.1:8765 was granted
-    by the user.
   - Left in the scratch workspace by the checks: `A.nim`, `a.nim`
     (moved up from `src/`), `src/dragdir/` (moved from the top),
     `many/` (4,000 files), `blob.zzq`, `real.pdf`, `uni.txt`,
-    `edit_me.txt`, `deny_me.txt`, `err.nim`, `neeltest.nim`; a Haiku chat
-    "Please do these in order…" is open; the chat panel is folded
-    (Ctrl+Alt+H).
-- For the person's list (item 4) so far: the tree's Ctrl+C / Ctrl+V and
-  Copy Path pasted into another app; dragging files and folders from
-  Files onto the tree and onto the chat (whether Chrome passes a
-  `text/uri-list`); Ctrl+C on a file in Files, then Ctrl+V in the chat
-  box (does it paste the path?); whether Reveal selects the item in
-  Nautilus; optionally trusting `~/nscratch/ws` in a terminal `claude`
-  for the "chat open in another app" check.
+    `edit_me.txt`, `deny_me.txt`, `err.nim`, `neeltest.nim`,
+    `sub 100%/bad.nim` (a type error); chats "Please do these in
+    order…", "Sea creatures" and its fork are open.
+- The person's list: the tree's Ctrl+C / Ctrl+V and Copy Path pasted
+  into another app; dragging files and folders from Files onto the
+  tree, onto the chat (whether Chrome passes a `text/uri-list`) and an
+  image onto the editor (a read-only tab); Ctrl+C on a file in Files,
+  then Ctrl+V in the chat box (does it paste the path?); whether Reveal
+  selects the item in Nautilus; in a terminal, a mouse-drag selection,
+  Ctrl+C copying it and Ctrl+V pasting; read aloud by ear; Ctrl+= /
+  Ctrl+- / Ctrl+0, Ctrl+wheel and a touchpad pinch in the image viewer
+  without the page zooming; optionally trusting `~/nscratch/ws` in a
+  terminal `claude` for the "chat open in another app" check.
 - Waiting for the user: a bash OSC 7 hook (above: without one, output
   printed before a `cd` opens the wrong file in a Nimium started from
   the launcher), and the SIGHUP sweep for background jobs left running
