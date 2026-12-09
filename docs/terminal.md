@@ -15,9 +15,10 @@ The code: `src/nimium/pty.nim` and `pty/` (one backend per OS), the
 shells in `src/nimium/terminal.nim`, the exposed `terminal*` procs in
 `src/nimium.nim`, the page's `src/web/terminal.js`, the bottom panel in
 `layout.js`, xterm.js from `tools/xterm/`; tests in `tests/tpty.nim` and
-`tests/tterminal.nim`. The macOS and Linux backend compiles but has never
-run ([spikes/terminal/FINDINGS.md](../spikes/terminal/FINDINGS.md));
-getting `tests/tpty.nim` to pass is the first job when each is tested.
+`tests/tterminal.nim`. The macOS and Linux backend passes on both
+(macOS 2026-12-05, Linux 2026-12-09;
+[spikes/terminal/FINDINGS.md](../spikes/terminal/FINDINGS.md)), and the
+terminals passed each OS's full pass in Chrome (CHECKS.md).
 
 ## Decisions
 

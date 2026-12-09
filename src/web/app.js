@@ -4533,7 +4533,8 @@ import("./speech.js").then(({ setupSpeech }) => {
 // chat's message box; nothing is copied. Chrome never gives the page a path,
 // so `neel.locateDropped` asks the file manager what is selected (the dragged
 // item is) and matches name, size and date (src/nimium/shell.nim). A
-// `text/uri-list` of file:// URLs, where a browser gives one, is used as is.
+// `text/uri-list` of file:// URLs, where a browser gives one, is used as is
+// (Chrome on Ubuntu 26.04 gives none for a drag from Files, 2026-12-09).
 // What can't be found (Linux file managers have no way to ask; a drag from
 // another app) gets a notice: copy the path in the file manager and paste it.
 // A row dragged from Nimium's own tree (editor.js) carries its

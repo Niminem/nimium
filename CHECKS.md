@@ -13,8 +13,8 @@ How this file works:
   macOS and Linux keep no lists of their own: their next pass covers
   everything.
 - **Windows is tested first** (decided 2026-12-02), then macOS and Linux,
-  each in a full pass of its own (macOS passed on 2026-12-07; Linux is
-  next). Checks you couldn't run go into Windows' "Still to check", never
+  each in a full pass of its own (macOS passed on 2026-12-07, Linux on
+  2026-12-09). Checks you couldn't run go into Windows' "Still to check", never
   under macOS or Linux.
 - **A new feature** adds its checks to the full pass, with `Mod` for
   Cmd/Ctrl.
@@ -930,14 +930,63 @@ are in this file's history, at commit f580263.
 
 ## Linux
 
-Nothing has run on Linux yet, only `nim check --os:linux`. It's next after
-Windows and macOS: run every check of the full pass here, with Ctrl for
-Mod.
+Run every check of the full pass here, with Ctrl for Mod. Deleting (the
+tree, Undo of a created file, deleting a chat) goes to the freedesktop
+Trash (`~/.local/share/Trash`, or `.Trash-$uid` on another mount); the
+page says "Trash".
 The earlier Linux notes (D-Bus reveal, `xdg-open`, emoji fonts, touchpad
-pinch) are in this file's history, at commit f580263. Delete from the tree
-and deleting chats aren't built for Linux yet (no trash; they show "not
-supported", [docs/open-ends.md](docs/open-ends.md)).
+pinch) are in this file's history, at commit f580263.
+
+Notes for a pass:
+
+- Start Nimium from the app launcher's environment, without
+  `VTE_VERSION` (`env -u VTE_VERSION`): a Nimium started from GNOME
+  Terminal passes it on, and Ubuntu's own VTE hook then reports bash's
+  folder whether or not Nimium's hook works (docs/terminal.md).
+- Driven by Claude in Chrome on Wayland: the clipboard can't be driven
+  (Chrome's writes report success but don't land, as the window lacks
+  the keyboard focus), nor a real drag from Files, a mouse-drag
+  selection in a terminal, or Ctrl+= / Ctrl+- / Ctrl+0 (the extension
+  refuses page zoom keys); those are for a person. The page's
+  `confirm()` and `prompt()` freeze the extension: stub them after
+  every load. Tree drags and drops from the OS work as dispatched
+  `DragEvent`s with a `DataTransfer`.
+- The VirtualBox VM the 2026-12-09 pass ran on (6 CPUs, 6.6 GiB) froze
+  for 24 to 33 s at a time with a busy loop on every CPU, and Chrome
+  closed with it: never load every CPU there.
 
 ### Last verified
 
-Never.
+- 2026-12-09, Ubuntu 26.04 (GNOME on Wayland, kernel 7.0, a VirtualBox
+  VM), bash 5.3, Nim 2.2.12, Claude Code 2.1.340, branch `linux-pass`:
+  `nim c` with no warnings (and a release build), `nimble test` and
+  `nimble testclaude` pass. Then the full pass in Chrome, driven by
+  Claude in Chrome with Haiku chats, on the debug build, and by hand
+  the same day: the tree's Ctrl+C / Ctrl+V and Copy Path pasted into
+  another app; files and folders dragged from Files onto the tree, the
+  chat and (an image) the editor; Ctrl+C on files in Files, Ctrl+V in
+  the chat box (the full paths); Reveal selecting a file and a folder
+  in Files (`sub 100%` included); a terminal's mouse selection, Ctrl+C
+  copying it, Ctrl+C interrupting, Ctrl+V pasting one line and two (not
+  run before Enter); read aloud by ear, plain and through Haiku (Chrome
+  on Linux lists 19 voices, all Google's network ones); Ctrl+= / Ctrl+- /
+  Ctrl+0, Ctrl+wheel and a touchpad pinch in the image viewer without
+  the page zooming. What it found was fixed on `linux-pass` and checked
+  in Chrome on Linux; what Windows still needs is under its "Still to
+  check".
+  Partly: a file dropped from Files onto the chat gets the notice, not a
+  reference (Chrome there passes no `text/uri-list`); its hint, Ctrl+C
+  in Files and Ctrl+V in the box, gives the path. Terminal links in
+  output printed before a `cd` keep their folder in bash through
+  Nimium's own hook; `cd src; ls` in one line still counts from the
+  old folder, as with PowerShell (docs/open-ends.md). Open with Default
+  App on `run.sh` asks first, but OK runs nothing on this machine
+  (Ubuntu maps `.sh` to a `vim.desktop` whose `vim` isn't installed;
+  the same from Files).
+  Not checked on Linux: copying into Google Docs / Gmail (the clipboard
+  couldn't be driven, and it wasn't on the by-hand list); the cache
+  clock turning amber and blue (not waited for); the task list (it
+  needs a Sonnet chat; Haiku only); a chat open in another app and
+  deleting one that's open there (a terminal `claude` stops at the
+  folder-trust prompt; the user left it out). Tidy only with typed
+  text (Linux desktops have no OS dictation, docs/chat.md).

@@ -340,8 +340,8 @@ has **Keep** and **Undo**; the bar at the bottom of the editor steps
 through the changes (Alt+F5 / Shift+Alt+F5) and the files, with Keep and
 Undo for the file and for all of them (only Undo all asks first). The edits
 are on disk from the start: Keep only clears the marks, and Undo writes the
-old text back (a file Claude created goes to the Recycle Bin or Trash, not
-on Linux yet). In a tab with unsaved changes, Undo changes only the tab.
+old text back (a file Claude created goes to the Recycle Bin or Trash).
+In a tab with unsaved changes, Undo changes only the tab.
 Your own typing in a marked file shows as changes too. The review is kept
 in `<folder>/.nimium/review/` across reloads and restarts. Changes made
 through Bash (`sed`, scripts) and files outside the folder or over 50 MB

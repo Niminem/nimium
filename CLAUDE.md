@@ -8,7 +8,7 @@ the library that connects the two halves.
 Nimium has to work on Windows, macOS and Linux, and the user has a machine
 for each. **Windows is tested first, then macOS, then Linux** (decided
 2026-12-02): Windows passed everything in [CHECKS.md](CHECKS.md) on
-2026-12-02, macOS on 2026-12-07; Linux, which has never run, is next. New
+2026-12-02, macOS on 2026-12-07, Linux (Ubuntu 26.04) on 2026-12-09. New
 features are checked on Windows; the other OSes check them in their next
 full pass, and their code must keep compiling meanwhile (Conventions).
 
@@ -36,7 +36,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/nimium/outside.nim` | Files outside the workspace the page may open: those a nimsuggest `def` pointed to or a chat named (tool calls' file paths, absolute and `~` paths in replies), canonical paths |
 | `src/nimium/toolchain.nim` | The real `nim` / `nimsuggest` behind choosenim's shims (`nim dump`'s prefix dir), the stdlib folder |
 | `src/nimium/terminal.nim` | The terminal panel's shells, server side: a PTY and a reader thread per terminal, one flusher thread batching output to the page (~16 ms), UTF-8 held back and cleaned, ~1 MB of scrollback for a reload, tab order, Mod+L snapshots in `.nimium/terminals/` |
-| `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux, never run on Linux yet; `pty/common.nim`) |
+| `src/nimium/pty.nim`, `pty/` | A program in a pseudo-terminal: one interface, one backend per OS (`pty/conpty.nim`: Windows, ConPTY; `pty/unixpty.nim`: macOS and Linux; `pty/common.nim`) |
 | `src/nimium/pipes.nim` | Non-blocking reads of a child's stdout (used by `claude`, `nimcheck` and `suggest`) |
 | `src/nimium/spawn.nim` | Starting child processes from many threads (`startChild`, `spawnLock`): one spawn at a time, the pipe ends Nimium keeps close-on-exec |
 | `src/web/index.html`, `style.css` | Page and styles (dark theme, CSS variables at the top) |
@@ -78,7 +78,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | The user's product decisions per area (see Product decisions below) |
 | `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
-| `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330, `nimble testclaude` passing on 2.1.337) |
+| `spikes/claude-headless/FINDINGS.md` | Claude Code's stream-json protocol and transcript format (undocumented; verified on 2.1.330, `nimble testclaude` passing on 2.1.340) |
 | `spikes/terminal/FINDINGS.md` | What each PTY backend does and why (ConPTY's Ctrl+C flag, closing order, echo, throughput), and what passed on which OS |
 | `tests/manual/markdown-html.md` | A Markdown file to check the preview by hand: raw HTML, emoji, plain code blocks, hostile HTML (with `logo.png`) |
 | `tests/manual/mermaid.md` | Mermaid diagrams to check the preview by hand: each diagram type, a big one, syntax errors, hostile diagrams (click callbacks, HTML labels, `%%{init}%%` directives) |
