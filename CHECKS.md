@@ -504,26 +504,27 @@ Then by hand in Chrome, with chats on Haiku unless a check says otherwise:
   closes it, and Enter then sends. A file created in the tree shows up
   the next time the list opens.
 - Reviewing Claude's edits (a chat in Accept edits that edits two files
-  and creates one with Write): the chat's bar says "3 files changed" and
-  opens into the list with `+N −M` (green: created, amber: changed); a
-  click opens the file at its first change. The tree and tabs show the
-  names green / amber, a folder holding one a faint dot. In the file:
-  added lines green, deleted ones red above them with Keep and Undo (the
-  buttons stay at the right edge of the screen in a file with long
-  lines); the red lines can be selected and copied with Mod+C.
-  Per-change Keep (the counts drop; Mod+Z doesn't undo it), per-change
-  Undo in a clean tab (saved at once) and in a tab with unsaved changes
-  (stays unsaved; Mod+Z brings Claude's text back, marked). The editor's
-  bar: `‹ 1 of 2 ›`, Alt+F5 / Shift+Alt+F5, Undo file in a clean tab
-  (written back) and an unsaved one (only the tab, unsaved), Keep file,
-  `‹ file 1 of 3 ›`, Undo all (asks "Undo Claude's changes in 3 files?",
-  reloads the tabs, unsaved ones too) and Keep all. Undo on a created
-  file sends it to the Recycle Bin / Trash and closes its tab. A CRLF
-  file keeps CRLF after Undo. An edit from a terminal to a reviewed file
-  changes its counts within 2 s; a file typed back to what it was, or
-  deleted, leaves the list. Rename a reviewed file in the tree: it stays
-  under review. Reload the page and restart Nimium: the review is still
-  there.
+  and creates one with Write):
+  - The chat's bar says "3 files changed" and opens into the list with
+    `+N −M` (green: created, amber: changed); a click opens the file at
+    its first change. The tree and tabs show the names green / amber, a
+    folder holding one a faint dot.
+  - In the file: added lines green, deleted ones red above them with Keep
+    and Undo (the buttons stay at the right edge of the screen in a file
+    with long lines); the red lines can be selected and copied with Mod+C.
+  - Per-change Keep (the counts drop; Mod+Z doesn't undo it), per-change
+    Undo in a clean tab (saved at once) and in a tab with unsaved changes
+    (stays unsaved; Mod+Z brings Claude's text back, marked).
+  - The editor's bar: `‹ 1 of 2 ›`, Alt+F5 / Shift+Alt+F5, Undo file in a
+    clean tab (written back) and an unsaved one (only the tab, unsaved),
+    Keep file, `‹ file 1 of 3 ›`, Undo all (asks "Undo Claude's changes in
+    3 files?", reloads the tabs, unsaved ones too) and Keep all.
+  - Undo on a created file sends it to the Recycle Bin / Trash and closes
+    its tab. A CRLF file keeps CRLF after Undo.
+  - An edit from a terminal to a reviewed file changes its counts within
+    2 s; a file typed back to what it was, or deleted, leaves the list.
+  - Rename a reviewed file in the tree: it stays under review. Reload the
+    page and restart Nimium: the review is still there.
 - The task list (docs/chat.md "Task list"; Haiku makes none, so a Sonnet
   chat on Low effort, in Auto or Accept edits, asked for four steps, one
   of them slow, e.g. "Please do these steps in this folder, one at a time:
@@ -547,146 +548,161 @@ Then by hand in Chrome, with chats on Haiku unless a check says otherwise:
   fork: no panel, after a reload either. An aside of the chat has no
   panel. Stop a turn halfway: the unfinished list stays above the box.
 - Subagents (docs/chat.md "Subagents"), with a chat in a scratch folder
-  with `a.txt` and `b.txt`. **Foreground**, in Auto: "Use your Agent
-  tool once, with run_in_background false and model haiku. Tell the
-  subagent to Read a.txt and b.txt, then use the Write tool to create
-  c.txt containing the word gamma, then reply with the two words it read.
-  Do nothing else yourself." The log shows one Agent card with the
-  description and a live line ("Reading a.txt · 1 tool · 2 s"), gold on
-  the left, then "Done · 3 tools · 5 s" in green; none of the subagent's
-  tool cards or text in the log, and the context meter doesn't jump. A
-  click on the card (and Enter on it) opens "⤷ <description>" right after
-  the chat's tab, no message box or pickers: the subagent's prompt as the
-  user message, its thinking (folded), Read / Read / Write cards and its
-  reply. A second click shows the same tab. Reload: the tab is gone, the
-  card still says Done with its counts and opens the tab again. **In the
-  background**, in Ask: the same with "leaving run_in_background at its
-  default" and "Then tell me it is running": the turn ends, the card keeps
-  its live line; the Write's approval card in the chat reads "The subagent
-  “<description>” wants to use Write"; open the subagent's tab before
-  answering it: it shows the steps so far with the busy dot, and follows
-  them (about once a second) after Allow, ending with its reply and no dot.
-  The chat shows "↳ Subagent finished: <description>", then a reply with
-  no message of the user's, the chat busy for it (dot, Stop) and idle
-  after. Reload: the note, the answered approval and the Done card are
-  still there. **Nested**: "Use your Agent tool once, leaving
-  run_in_background at its default, model haiku. Tell that subagent to
-  use its own Agent tool once (run_in_background false, model haiku) to
-  Read b.txt and report the word, then to reply with that word. Then tell
-  me it is running; do nothing else.": one card in the chat; its tab has
-  an Agent card of its own, Done with its counts, which opens a third tab
-  with the inner subagent's prompt, Read and reply. In a subagent's tab:
-  selecting text shows no Ask aside button; Mod+L in the editor puts the
-  reference in its chat's box and shows that chat. Closing a subagent's
-  tab with × goes to the next tab; closing the chat closes its subagents'
-  tabs. `.nimium/chats.json` never lists them; the history list shows no
-  extra chats. **Stopped**, in Ask: a foreground subagent told to Read
-  three files one at a time, then Write a file; at the Write's approval
-  card press Stop instead: the card ends "Stopped · 4 tools · …" (no error
-  text, no gold line), its tab shows the three Reads and the Write and
-  stops; the same after a reload. **Fork** from a reply after an Agent
-  card: the fork's card says Done and opens the same tab after the fork's
-  own. **Load earlier**: a chat over 3 MB with Agent cards above its last
-  3 MB (a copy padded with long turns will do): Load earlier brings the
-  cards back Done (Stopped, ...) with their counts and the background
-  notes, and each opens its tab, nested ones too.
+  with `a.txt` and `b.txt`:
+  - **Foreground**, in Auto: "Use your Agent tool once, with
+    run_in_background false and model haiku. Tell the subagent to Read
+    a.txt and b.txt, then use the Write tool to create c.txt containing
+    the word gamma, then reply with the two words it read. Do nothing else
+    yourself." The log shows one Agent card with the description and a
+    live line ("Reading a.txt · 1 tool · 2 s"), gold on the left, then
+    "Done · 3 tools · 5 s" in green; none of the subagent's tool cards or
+    text in the log, and the context meter doesn't jump. A click on the
+    card (and Enter on it) opens "⤷ <description>" right after the chat's
+    tab, no message box or pickers: the subagent's prompt as the user
+    message, its thinking (folded), Read / Read / Write cards and its
+    reply. A second click shows the same tab. Reload: the tab is gone, the
+    card still says Done with its counts and opens the tab again.
+  - **In the background**, in Ask: the same with "leaving
+    run_in_background at its default" and "Then tell me it is running":
+    the turn ends, the card keeps its live line; the Write's approval card
+    in the chat reads "The subagent “<description>” wants to use Write";
+    open the subagent's tab before answering it: it shows the steps so far
+    with the busy dot, and follows them (about once a second) after Allow,
+    ending with its reply and no dot. The chat shows "↳ Subagent finished:
+    <description>", then a reply with no message of the user's, the chat
+    busy for it (dot, Stop) and idle after. Reload: the note, the answered
+    approval and the Done card are still there.
+  - **Nested**: "Use your Agent tool once, leaving run_in_background at
+    its default, model haiku. Tell that subagent to use its own Agent tool
+    once (run_in_background false, model haiku) to Read b.txt and report
+    the word, then to reply with that word. Then tell me it is running; do
+    nothing else.": one card in the chat; its tab has an Agent card of its
+    own, Done with its counts, which opens a third tab with the inner
+    subagent's prompt, Read and reply.
+  - **Tabs**: in a subagent's tab, selecting text shows no Ask aside
+    button; Mod+L in the editor puts the reference in its chat's box and
+    shows that chat. Closing a subagent's tab with × goes to the next tab;
+    closing the chat closes its subagents' tabs. `.nimium/chats.json`
+    never lists them; the history list shows no extra chats.
+  - **Stopped**, in Ask: a foreground subagent told to Read three files
+    one at a time, then Write a file; at the Write's approval card press
+    Stop instead: the card ends "Stopped · 4 tools · …" (no error text, no
+    gold line), its tab shows the three Reads and the Write and stops; the
+    same after a reload.
+  - **Fork** from a reply after an Agent card: the fork's card says Done
+    and opens the same tab after the fork's own.
+  - **Load earlier**: a chat over 3 MB with Agent cards above its last
+    3 MB (a copy padded with long turns will do): Load earlier brings the
+    cards back Done (Stopped, ...) with their counts and the background
+    notes, and each opens its tab, nested ones too.
 - Stopping background work (docs/chat.md "Stopping background work"), a
-  chat in Auto: "Use your Agent tool twice, both with run_in_background
-  true and model haiku. Subagent one is described as "Count A", subagent
-  two as "Count B". Tell each to run the Bash command
-  `for i in $(seq 1 90); do echo $i; sleep 1; done` in the foreground (not
-  in the background) and then reply with its last line. After launching
-  both, reply with the word ok and do nothing else." After "ok": no busy
-  dot, the status line "2 subagents running in the background", Stop shown
-  (tooltip "Stop what runs in the background (2 subagents)"), each card
-  with a Stop of its own. The power button's question counts the chat
-  (cancel it). Count A's Stop: the card ends "Stopped · …" with no error
-  text, "↳ Subagent stopped: Count A", a short turn Claude Code starts by
-  itself, then "1 subagent running in the background". Reload: A still
-  Stopped, B running with its Stop, the status line and Stop as before.
-  Stop: B ends Stopped, "↳ Subagent stopped: Count B", "ready", Stop gone,
-  no turn after. **Foreground**: the same chat, "Use your Agent tool
-  once, with run_in_background false and model haiku, described as "Count
-  C". Tell it to run the Bash command `for i in $(seq 1 90); do echo $i;
-  sleep 1; done` in the foreground and reply with its last line. When it
-  returns, reply with one short sentence about how it ended.": the card's
-  Stop ends it "Stopped" with no error text, and the turn goes on to
-  Claude's sentence; its tab stops reading (no dot) and says Stopped; a
-  reload keeps it Stopped. **An approval waiting**: a new chat in Ask, a
-  background subagent told to Write d.txt; at its approval card press the
-  subagent card's Stop: the approval card says "Cancelled." and loses its
-  buttons, no d.txt. **After a restart** with an unfinished subagent: its
-  card says Stopped, with no Stop button. **A command in the
-  background**: "Run the Bash command `for i in $(seq 1 60); do echo
-  $i; sleep 1; done` with run_in_background true, then reply with ok and
-  do nothing else.": "1 command running in the background" and Stop;
-  Stop: "↳ Background command stopped: …", "ready", Stop gone (left alone
-  instead, it ends "↳ Background command finished: …", never "Subagent").
-  **Nested**: "Use your Agent tool once, with run_in_background true and
-  model haiku, described as "Outer". Tell it to use its own Agent tool
-  once (run_in_background false, model haiku, described as "Inner") to
-  run the Bash command `for i in $(seq 1 90); do echo $i; sleep 1; done`
-  in the foreground and reply with its last line, then to reply with that
-  line. After launching it, reply with ok and do nothing else.": in
-  Outer's tab the Inner card's Stop ends it "Stopped", Outer goes on to
-  Done and "↳ Subagent finished: Outer".
+  chat in Auto:
+  - **Two in the background**: "Use your Agent tool twice, both with
+    run_in_background true and model haiku. Subagent one is described as
+    "Count A", subagent two as "Count B". Tell each to run the Bash
+    command `for i in $(seq 1 90); do echo $i; sleep 1; done` in the
+    foreground (not in the background) and then reply with its last line.
+    After launching both, reply with the word ok and do nothing else."
+    After "ok": no busy dot, the status line "2 subagents running in the
+    background", Stop shown (tooltip "Stop what runs in the background
+    (2 subagents)"), each card with a Stop of its own. The power button's
+    question counts the chat (cancel it). Count A's Stop: the card ends
+    "Stopped · …" with no error text, "↳ Subagent stopped: Count A", a
+    short turn Claude Code starts by itself, then "1 subagent running in
+    the background". Reload: A still Stopped, B running with its Stop, the
+    status line and Stop as before. Stop: B ends Stopped, "↳ Subagent
+    stopped: Count B", "ready", Stop gone, no turn after.
+  - **Foreground**: the same chat, "Use your Agent tool once, with
+    run_in_background false and model haiku, described as "Count C". Tell
+    it to run the Bash command `for i in $(seq 1 90); do echo $i; sleep 1;
+    done` in the foreground and reply with its last line. When it returns,
+    reply with one short sentence about how it ended.": the card's Stop
+    ends it "Stopped" with no error text, and the turn goes on to Claude's
+    sentence; its tab stops reading (no dot) and says Stopped; a reload
+    keeps it Stopped.
+  - **An approval waiting**: a new chat in Ask, a background subagent told
+    to Write d.txt; at its approval card press the subagent card's Stop:
+    the approval card says "Cancelled." and loses its buttons, no d.txt.
+  - **After a restart** with an unfinished subagent: its card says
+    Stopped, with no Stop button.
+  - **A command in the background**: "Run the Bash command `for i in
+    $(seq 1 60); do echo $i; sleep 1; done` with run_in_background true,
+    then reply with ok and do nothing else.": "1 command running in the
+    background" and Stop; Stop: "↳ Background command stopped: …",
+    "ready", Stop gone (left alone instead, it ends "↳ Background command
+    finished: …", never "Subagent").
+  - **Nested**: "Use your Agent tool once, with run_in_background true and
+    model haiku, described as "Outer". Tell it to use its own Agent tool
+    once (run_in_background false, model haiku, described as "Inner") to
+    run the Bash command `for i in $(seq 1 90); do echo $i; sleep 1; done`
+    in the foreground and reply with its last line, then to reply with
+    that line. After launching it, reply with ok and do nothing else.": in
+    Outer's tab the Inner card's Stop ends it "Stopped", Outer goes on to
+    Done and "↳ Subagent finished: Outer".
 - The Claude banner (start Nimium with a `PATH` without `claude`, then with
   `HOME` / `USERPROFILE` at an empty folder: banner on load, one note on
   send, dismissed and back on the next failure, Copy command, Check again;
   with `HOME` empty, an existing chat, whose transcript isn't there: the
   note that its transcript is gone, no "Turn failed" or "Claude exited",
   and the dismissed banner back; signed in, a chat with no banner).
-- The terminals (docs/terminal.md). The status bar reads `✕ 0 ⚠ 0 ·
-  [terminal]`. A click on the terminal icon shows the terminals and starts
-  a shell in the workspace folder (`pwd`), with the focus in it; a second
-  click hides the panel; the counts switch it to Problems and back, at the
-  same height, which a reload and a restart keep with the view. Ctrl+` with
-  the panel hidden shows the terminal and focuses it (starting a shell when
-  there is none), with the focus in it hides the panel, with the focus
-  elsewhere gives it back. Colors (`nim c` errors in red), UTF-8 both ways
-  (`echo é✓日本` shows right while typed and when printed; on macOS also
-  with Nimium started from the Claude desktop app), the shell's own
-  history (the up arrow shows commands from the OS's terminal and the
-  other way round; with zsh, no `.nimium/zsh/.zsh_history`), a resize
-  (drag the splitter, fold the chat: the prompt reflows,
-  `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
-  `ping -t` / `sleep 30` and the shell lives on; with text selected Ctrl+C
-  copies instead (Cmd+C on macOS); Ctrl+V pastes; Ctrl+A, Ctrl+L, Ctrl+F
-  go to the shell (what they do is the shell's: in Windows PowerShell
-  Ctrl+A selects the command line, in bash and zsh it goes to the line's
-  start; never the page's select all), while Mod+P, Mod+Shift+F, Ctrl+H /
-  Ctrl+Alt+H and Alt+Z stay the page's. Several terminals: + adds
-  Terminal 2, dragging a tab moves it, and a reload keeps the order, each
-  one's output and the active one (also when it isn't the first tab, and
-  with the panel hidden); a terminal hidden at the reload shows its output
-  as it was when first shown (no stray `%` line under zsh); a full-screen
-  program (`edit` on Windows, `vim` / `less` elsewhere) looks right after
-  a reload, and after a terminal `claude` was run and quit there, a reload
-  types nothing at the prompt. Hiding the panel or showing Problems keeps
-  them running. The trash ends the active one and what runs in it (a `ping
-  -t` started with `Start-Process -NoNewWindow` / `sleep 300 &`); `exit`
-  closes its tab; the last one gone hides the panel. The power button
-  ends every shell and what runs in them. Printing a 4 MB file
-  (`cmd /c type`, `cat`) finishes in a few seconds and the page stays
-  usable. Mod+click on `src/a.nim(12, 5)` in `nim c` output, on
-  `src/a.nim:12:5` and on a plain `src/a.nim` opens the file at the spot
-  (a folder shows in the tree); a plain click doesn't; `v1.2` or a missing
-  file is no link. After `cd src`, `ls` / `dir` output links each file in
-  `src/` (not one of the same name at the top level) and `..\README.md`
-  / `../README.md` links the top one; output printed before the `cd` still
-  opens what it named, also after a reload; from the workspace's parent
-  folder, `<workspace>\main.nim` / `<workspace>/main.nim` links and a bare
-  `main.nim` doesn't. Paths with spaces: `git status -uall` and
-  `git status --short` from a subfolder link `../sub 100%/notes.md` (the
-  whole path), `nim c` of a file with an error in a folder with a space
-  links the error's location, `echo see main.nim` links only `main.nim`;
-  `cd src; git status -uall` in one line (zsh; PowerShell and bash:
-  open-ends.md) and `cls; git status -uall` in `src` link git's paths too,
-  `main.nim` opening `src/main.nim`. Mod+L with lines selected adds
-  `(Reference: .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and
-  those are the selected lines in that file (long wrapped lines joined); a
-  chat asked about them reads them. Restarting Nimium empties
-  `.nimium/terminals/`.
+- The terminals (docs/terminal.md):
+  - The status bar reads `✕ 0 ⚠ 0 · [terminal]`. A click on the terminal
+    icon shows the terminals and starts a shell in the workspace folder
+    (`pwd`), with the focus in it; a second click hides the panel; the
+    counts switch it to Problems and back, at the same height, which a
+    reload and a restart keep with the view. Ctrl+` with the panel hidden
+    shows the terminal and focuses it (starting a shell when there is
+    none), with the focus in it hides the panel, with the focus elsewhere
+    gives it back.
+  - Colors (`nim c` errors in red), UTF-8 both ways (`echo é✓日本` shows
+    right while typed and when printed; on macOS also with Nimium started
+    from the Claude desktop app), the shell's own history (the up arrow
+    shows commands from the OS's terminal and the other way round; with
+    zsh, no `.nimium/zsh/.zsh_history`), a resize (drag the splitter, fold
+    the chat: the prompt reflows, `$Host.UI.RawUI.WindowSize` /
+    `stty size` follow).
+  - Keys: Ctrl+C stops `ping -t` / `sleep 30` and the shell lives on; with
+    text selected Ctrl+C copies instead (Cmd+C on macOS); Ctrl+V pastes;
+    Ctrl+A, Ctrl+L, Ctrl+F go to the shell (what they do is the shell's:
+    in Windows PowerShell Ctrl+A selects the command line, in bash and zsh
+    it goes to the line's start; never the page's select all), while
+    Mod+P, Mod+Shift+F, Ctrl+H / Ctrl+Alt+H and Alt+Z stay the page's.
+  - Several terminals: + adds Terminal 2, dragging a tab moves it, and a
+    reload keeps the order, each one's output and the active one (also
+    when it isn't the first tab, and with the panel hidden); a terminal
+    hidden at the reload shows its output as it was when first shown (no
+    stray `%` line under zsh); a full-screen program (`edit` on Windows,
+    `vim` / `less` elsewhere) looks right after a reload, and after a
+    terminal `claude` was run and quit there, a reload types nothing at
+    the prompt.
+  - Hiding the panel or showing Problems keeps them running. The trash
+    ends the active one and what runs in it (a `ping -t` started with
+    `Start-Process -NoNewWindow` / `sleep 300 &`); `exit` closes its tab;
+    the last one gone hides the panel. The power button ends every shell
+    and what runs in them.
+  - Printing a 4 MB file (`cmd /c type`, `cat`) finishes in a few seconds
+    and the page stays usable.
+  - Links: Mod+click on `src/a.nim(12, 5)` in `nim c` output, on
+    `src/a.nim:12:5` and on a plain `src/a.nim` opens the file at the spot
+    (a folder shows in the tree); a plain click doesn't; `v1.2` or a
+    missing file is no link. After `cd src`, `ls` / `dir` output links
+    each file in `src/` (not one of the same name at the top level) and
+    `..\README.md` / `../README.md` links the top one; output printed
+    before the `cd` still opens what it named, also after a reload; from
+    the workspace's parent folder, `<workspace>\main.nim` /
+    `<workspace>/main.nim` links and a bare `main.nim` doesn't.
+  - Paths with spaces: `git status -uall` and `git status --short` from a
+    subfolder link `../sub 100%/notes.md` (the whole path), `nim c` of a
+    file with an error in a folder with a space links the error's
+    location, `echo see main.nim` links only `main.nim`;
+    `cd src; git status -uall` in one line (zsh; PowerShell and bash:
+    open-ends.md) and `cls; git status -uall` in `src` link git's paths
+    too, `main.nim` opening `src/main.nim`.
+  - Mod+L with lines selected adds
+    `(Reference: .nimium/terminals/1-1430.txt, lines: a-b)` to the chat,
+    and those are the selected lines in that file (long wrapped lines
+    joined); a chat asked about them reads them. Restarting Nimium empties
+    `.nimium/terminals/`.
 - Read aloud (docs/chat.md "Voice"). Every finished reply text has a
   speaker icon on hover (left of Ask aside and Fork; an aside's reply has
   it left of Insert in chat). A prose reply with a list, a path in code
