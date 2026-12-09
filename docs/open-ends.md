@@ -204,8 +204,22 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   asks), Ctrl+Space, the crash retry, Alt+click; quick open and find in
   files with the gitignore setup; the editor's find bar; folding; Alt+Z;
   changes on disk; `markdown-html.md` and `mermaid.md` (emoji in colour,
-  every diagram, nothing loaded it shouldn't); a Haiku chat's Markdown
-  reply and its links.
+  every diagram, nothing loaded it shouldn't, also a release build's
+  compile with no warnings); a Haiku chat's Markdown reply and its
+  links; files outside the workspace from a chat (an absolute and a `~`
+  link to `~/nscratch/out1.md:3`: one read-only tab at line 3; the Read
+  card); Edit cards selecting their lines (the outside one read-only);
+  approvals in Ask (allow two, deny one) whole after a chat switch, a
+  reload mid-turn (the pending one came back), closing and reopening
+  from history, and a restart; `claude` killed from the OS ("Claude
+  exited (code 143)", no zombie); a restart keeps an open tab's mode (a
+  tab closed and reopened from history starts from the defaults, by
+  design); `/model haiku`; reviewing edits (the list's `+N −M`, green
+  and amber in the tree, Undo of a created file to the Trash closing
+  its tab, Undo all asking first); deleting a chat from the history list
+  (open in a tab: the tab closes first, the transcript to the Trash,
+  `chats.json` cleaned); the terminal's `pwd`, UTF-8 both ways, a `nim c`
+  error in red, `stty size` following a fold of the chat.
   - Found and fixed: deleting said "Recycle Bin" on Linux (the tree and
     the chat history; now "Trash" everywhere but Windows).
   - Can't be driven here: the clipboard. With the extension driving,
@@ -213,5 +227,57 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
     the window doesn't have the keyboard focus), and a paste event
     then carries empty text; so the tree's Ctrl+C / Ctrl+V and Copy
     Path are for a person. A real drag from Files, too.
-- Still for a person: a file from Files dropped on the chat (whether
-  Chrome passes a `text/uri-list`).
+  - Left out on purpose: the task list (it needs a Sonnet chat; the user
+    said Haiku only); a chat open in another app (a terminal `claude`
+    in the workspace stops at Claude Code's folder-trust prompt, which
+    Claude doesn't answer for the user); the Chrome-only page logic
+    already passed on Windows and macOS is only spot-checked (Linux
+    differs in keys, fonts, files, processes, the clipboard, drags).
+- **Hand-off (2026-12-09, for the next session).** Still to do, in
+  order: Ctrl+click on `err.nim(2, 16)` in the terminal (the last call
+  was cut off); the rest of the terminals (Ctrl+C on `sleep 30`, Ctrl+A
+  / Ctrl+L to the shell, the up arrow showing `~/.bash_history`,
+  several terminals, dragging tabs, a reload with `less` open, the trash
+  button on `sleep 300 &`, `exit`, the power button ending every shell,
+  `cat` of a 4 MB file, links after `cd` and with spaces, Ctrl+L
+  snapshots and a restart emptying `.nimium/terminals/`); big files (10,
+  20, 50 MB and the viewer over 50 MB); the image viewer (`img/`); the
+  preview tab; moving tabs; select all; `@` mentions (leaving out
+  ignored files); slash commands; forks; asides; chat names; the context
+  meter and the cache clock; thinking blocks (Haiku on Max); scrolling
+  while streaming; find in the chat; subagents and stopping them; the
+  Claude banner (a `PATH` without `claude`, then `HOME` at an empty
+  short folder); read aloud (does Linux Chrome list any voices?) and
+  Tidy with typed text. Then item 4 (the person's list) and item 5
+  (recording the pass). How to drive it:
+  - Restart Nimium without `VTE_VERSION`: `kill -INT $(pgrep -x
+    nimium)`, then from `~/nscratch` `env -u VTE_VERSION setsid
+    ~/nimium/nimium ws --port:8765 --no-open > server.log 2>&1 &`.
+  - The page's `confirm()` freezes the extension: stub it after every
+    load (record the question, answer OK unless told otherwise). Tree
+    drags and OS drops work as dispatched `DragEvent`s with a
+    `DataTransfer` (rows are `.row`, `title` = workspace path; the
+    chat's box is the visible `textarea` whose placeholder starts "Ask
+    Claude"); `nimiumEditor.openFile(path)` opens a file.
+  - Screenshot coordinates are the page's CSS pixels times 1568 /
+    `innerWidth` (0.746 here). Terminal links need a hover and a second's
+    wait before the Ctrl+click (the provider is async).
+  - Chrome's clipboard-read permission for 127.0.0.1:8765 was granted
+    by the user.
+  - Left in the scratch workspace by the checks: `A.nim`, `a.nim`
+    (moved up from `src/`), `src/dragdir/` (moved from the top),
+    `many/` (4,000 files), `blob.zzq`, `real.pdf`, `uni.txt`,
+    `edit_me.txt`, `deny_me.txt`, `err.nim`, `neeltest.nim`; a Haiku chat
+    "Please do these in order…" is open; the chat panel is folded
+    (Ctrl+Alt+H).
+- For the person's list (item 4) so far: the tree's Ctrl+C / Ctrl+V and
+  Copy Path pasted into another app; dragging files and folders from
+  Files onto the tree and onto the chat (whether Chrome passes a
+  `text/uri-list`); Ctrl+C on a file in Files, then Ctrl+V in the chat
+  box (does it paste the path?); whether Reveal selects the item in
+  Nautilus; optionally trusting `~/nscratch/ws` in a terminal `claude`
+  for the "chat open in another app" check.
+- Waiting for the user: a bash OSC 7 hook (above: without one, output
+  printed before a `cd` opens the wrong file in a Nimium started from
+  the launcher), and the SIGHUP sweep for background jobs left running
+  after the terminal's trash button (FINDINGS.md "Linux").

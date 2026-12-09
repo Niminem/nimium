@@ -771,7 +771,9 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
-Nothing.
+- Deleting from the tree and from the chat history list still says
+  "Recycle Bin" (the question and the notice); the page now says "Trash"
+  on every OS but Windows (2026-12-09, the Linux pass).
 
 ### Last verified
 
