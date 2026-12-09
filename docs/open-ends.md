@@ -130,6 +130,11 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   that sends OSC 7 before each prompt, but only when `VTE_VERSION` is set:
   a Nimium started from GNOME Terminal passes it on, one started from the
   app launcher doesn't. To check in the browser both ways.
-- Next: `nimble testclaude`, Reveal and Open with Default App, then the
-  full pass in Chrome. Still for a person: a file from Files dropped on
+- `nimble testclaude` passes (Claude Code 2.1.340), no
+  `*nimium-tclaude-*` folder left.
+- The VM (VirtualBox, 6 CPUs, 6.6 GiB): six busy loops, one per CPU,
+  froze it for 24 to 33 s at a time (kernel soft lockups on every CPU)
+  and Chrome closed with them. Never load every CPU here.
+- Next: Reveal and Open with Default App, then the full pass in Chrome
+  (scratch workspace `~/nscratch/ws`, Nimium on port 8765). Still for a person: a file from Files dropped on
   the chat (whether Chrome passes a `text/uri-list`).
