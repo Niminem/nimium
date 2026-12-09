@@ -89,7 +89,13 @@ nimble install
 
 This builds a release binary, with the page packed in, and puts `nimium` in
 nimble's `bin` folder (`~/.nimble/bin`, on `PATH` if you installed Nim
-with choosenim). Then, in the folder you want to work in:
+with choosenim).
+
+Nimium's entry in nimble's package list is pending
+([nim-lang/packages#3647](https://github.com/nim-lang/packages/pull/3647)).
+Once it's merged, `nimble install nimium` works without the clone.
+
+Then, in the folder you want to work in:
 
 ```
 nimium [folder] [--port:N] [--no-open]
