@@ -772,14 +772,29 @@ says its transcript wasn't found, look there first.
 
 ### Still to check
 
-- Deleting from the tree and from the chat history list still says
-  "Recycle Bin" (the question and the notice); the page now says "Trash"
-  on every OS but Windows (2026-12-09, the Linux pass).
-- A reload after a terminal `claude` was run and quit: nothing is typed
-  at the prompt (terminal.js drops xterm.js's answers to the replay's
-  queries; 2026-12-09, the Linux pass).
+Nothing (2026-12-09).
 
 ### Last verified
+
+- 2026-12-09, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
+  Linux pass was merged: `nim c` with no warnings and `nimble test` (one
+  skip: the file symlink test, no Developer Mode), which covers the
+  `.GIT` copies and the new `tpty` / `tterminal` tests. Then the Linux
+  pass's two leftovers in Chrome, driven by Claude in Chrome, with a
+  Haiku chat (the `confirm()` questions read through a wrapped
+  `window.confirm`), after the same in the Claude desktop browser pane:
+  - Deleting a file from the tree asks "Move … to the Recycle Bin?" and
+    says "Moved … to the Recycle Bin"; deleting a chat from the history
+    list says "Moved the chat … to the Recycle Bin" (its question says
+    "the trash" in lower case on every OS, as since the delete was
+    added).
+  - A reload after a terminal `claude` was run and quit (the folder
+    trust screen, "No, exit"): nothing typed at the prompt, and typing
+    works right after the reload. ConPTY answers device attributes
+    itself (`ESC[?61;6;7;…;42c`, typed at the prompt live when a
+    PowerShell `Write-Host` prints `ESC[c`) and keeps them and `OSC 11`
+    out of the output, so the replay holds none of them on Windows: the
+    Linux bug can't happen here.
 
 - 2026-12-07, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
   macOS pass was merged: `nim c` with no warnings, `nimble test` (one
