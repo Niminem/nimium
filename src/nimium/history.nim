@@ -76,8 +76,8 @@
 ## unchanged. Storing it in Claude Code is claude.nim's ("Names").
 ##
 ## Deleting a chat (`trashChat`, decided 2026-12-02) moves what Claude Code
-## keeps of the session to the Recycle Bin / Trash (`trashIn` in files.nim;
-## not on Linux yet): the transcript, the `<session id>/` folder beside it
+## keeps of the session to the Recycle Bin / Trash (`trashIn` in files.nim):
+## the transcript, the `<session id>/` folder beside it
 ## (subagent transcripts, big tool results, `custom-title.json`) and
 ## `~/.claude/file-history/<session id>/` (the file backups for rewinding),
 ## and removes the empty `~/.claude/session-env/<session id>/` (FINDINGS.md,
@@ -429,7 +429,7 @@ proc trashChat*(projects, cwd, id: string; trash: TrashProc = trashIn): seq[stri
   ## has one: both drive-letter cases) to the Recycle Bin / Trash, then the
   ## rest Claude Code keeps of it (see the header). Raises `HistoryError`
   ## for an id `listChats` doesn't list for `cwd`, and `IOError` when a
-  ## transcript can't be moved (on Linux: not supported yet). The rest is
+  ## transcript can't be moved. The rest is
   ## best effort: what couldn't be moved comes back as messages.
   if not isSessionId(id):
     raise newException(HistoryError, "not a session id: " & id)

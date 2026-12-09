@@ -921,7 +921,7 @@ proc deleteChat(sessionId: string): seq[string] {.expose.} =
   ## Trash (`trashChat`: only a chat listed for this workspace, by id), then
   ## deletes Nimium's own state for it (`chats/<id>.json`, the hidden list,
   ## chats.json). Returns what couldn't be moved besides the transcript.
-  ## Raises when the transcript can't be moved (on Linux: not supported yet);
+  ## Raises when the transcript can't be moved;
   ## Nimium's state is then left as it was.
   let items = chatItemsName(sessionId)   # refuses what isn't a session id
   stopSession(sessionId)   # a running process would write the transcript again

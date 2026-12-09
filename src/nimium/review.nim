@@ -31,7 +31,7 @@
 ## baseline back (`undoFile`, `undoAll`) with the file's current line ends
 ## and BOM (a Write over a CRLF file leaves it LF, so its Undo stays LF), or
 ## sends a file Claude created to the Recycle Bin / Trash (`TrashProc`, as
-## the tree's delete; not supported on Linux yet). A per-change Keep in the
+## the tree's delete). A per-change Keep in the
 ## page moves that change into the baseline (`setBaseline`); a move or
 ## rename in the tree moves the baseline along (`moveReview`).
 ##
