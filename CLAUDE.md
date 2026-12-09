@@ -72,6 +72,9 @@ memory or notes folders: work here spans machines and people.
 | `src/web/vendor/gemoji.js` | GitHub's emoji shortcodes (name to emoji, from github/gemoji, MIT), loaded by markdown.js only when needed; remake via `tools/gemoji/README.md` |
 | `src/web/vendor/xterm.js`, `xterm.css` | xterm.js 6 and its fit addon (MIT), one ES module, imported by terminal.js when the first terminal opens; rebuild via `tools/xterm/README.md` |
 | `src/web/vendor/mermaid.js` | Mermaid 11.17.2's browser build (MIT, 3.6 MB), fetched by diagrams.js only when a preview has a diagram; update via `tools/mermaid/README.md` |
+| `README.md` | The repo's front page: what Nimium is, features in short, getting started (`nimble install`, the CLI flags), links into `docs/` |
+| `docs/usage.md` | The manual: running, the editor, definitions and completion, the terminal, the chat, the keyboard shortcut table, tests. Update it with a feature that changes what the user sees |
+| `THIRD_PARTY.md` | Notices for the bundles in `src/web/vendor/` (CodeMirror, xterm.js, Mermaid, gemoji); update it when a bundle is added or its license changes |
 | `CHECKS.md` | Checks by hand: the full pass every OS must pass, what to run after a Claude Code upgrade, notes per OS, and what is still to check |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | Product decisions per area (see Product decisions below) |

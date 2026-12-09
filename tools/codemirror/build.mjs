@@ -20,6 +20,21 @@ const version = (pkg) => JSON.parse(readFileSync(`node_modules/${pkg}/package.js
 const versions = (pkgs) => pkgs.map((p) => `${p}@${version(p)}`).join(", ");
 const common = { bundle: true, format: "esm", target: "es2020" };
 
+// The MIT notice at the top of both bundles: @codemirror/state's LICENSE,
+// with one copyright line for every package bundled (@codemirror/*, @lezer/*,
+// style-mod, w3c-keyname, crelt, @marijn/find-cluster-break); their own
+// lines differ only in their years (and @lezer/json's second author).
+const license = readFileSync("node_modules/@codemirror/state/LICENSE", "utf8").trim()
+  .replace(/^Copyright .*$/m, "Copyright (C) 2016-2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others")
+  .split(/\r?\n/).map((l) => ` * ${l}`.trimEnd()).join("\n");
+if (!license.includes("Permission is hereby granted")) throw new Error("@codemirror/state's LICENSE isn't MIT");
+const banner = (title, pkgs) => `/*!
+ * ${title}
+ * ${versions(pkgs)}
+ *
+${license}
+ */`;
+
 // 1. Which names the languages import from the shared packages.
 const probe = await build({ ...common, entryPoints: ["langs.js"], external: SHARED, write: false });
 const probeText = probe.outputFiles[0].text;
@@ -53,7 +68,7 @@ await build({
   minify: true,
   legalComments: "eof",
   outfile: `${OUT}/codemirror.js`,
-  banner: { js: `// CodeMirror 6 (MIT, https://codemirror.net) bundled for nimium by tools/codemirror.\n// ${versions(corePkgs)}` },
+  banner: { js: banner("CodeMirror 6 (https://codemirror.net) bundled for nimium by tools/codemirror.", corePkgs) },
 });
 
 // 3. The languages, importing the shared packages from the core.
@@ -71,7 +86,7 @@ await build({
     name: "use-the-core",
     setup(b) { b.onResolve({ filter: shared }, () => ({ path: "./codemirror.js", external: true })); },
   }],
-  banner: { js: `// CodeMirror 6 languages (MIT, https://codemirror.net) bundled for nimium by tools/codemirror;\n// needs ./codemirror.js from the same build. ${versions(langPkgs)}` },
+  banner: { js: banner("CodeMirror 6 languages (https://codemirror.net) bundled for nimium by tools/codemirror;\n * needs ./codemirror.js from the same build.", langPkgs) },
 });
 console.log(`built ${OUT}/codemirror.js: ${versions(corePkgs)}`);
 console.log(`built ${OUT}/codemirror-langs.js: ${versions(langPkgs)}`);
