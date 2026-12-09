@@ -1,30 +1,21 @@
 # Manual checks
 
-What still has to be checked by hand, and when each OS last passed.
-Automated tests (`nimble test`, `nimble testclaude`) cover the Nim side;
-these are the things only a person at the machine can see: the browser,
-the keyboard, the OS's own prompts.
+What only a person at the machine can check: the browser, the keyboard,
+the OS's own prompts. Automated tests (`nimble test`, `nimble testclaude`)
+cover the Nim side.
 
-How this file works:
-
-- **The full pass** is the same on every OS. An OS passes when every check
-  in it passes there; then update its "Last verified" with the date and
-  versions. Anything added since an OS's last date is unchecked there, so
-  macOS and Linux keep no lists of their own: their next pass covers
-  everything.
-- **Windows is tested first** (decided 2026-12-02), then macOS and Linux,
-  each in a full pass of its own (macOS passed on 2026-12-07, Linux on
-  2026-12-09). Checks you couldn't run go into Windows' "Still to check", never
-  under macOS or Linux.
+- **The full pass** is the same on Windows, macOS and Linux. An OS passes
+  when every check in it passes there. New features are checked on Windows
+  first; macOS and Linux pick them up in their next full pass.
 - **A new feature** adds its checks to the full pass, with `Mod` for
-  Cmd/Ctrl.
-- **Windows' "Still to check"** holds what didn't pass, or passed only in
-  the Claude desktop browser pane, in the last Windows pass. Remove an
-  entry when it passes.
+  Cmd (macOS) / Ctrl (elsewhere).
+- **A check that didn't pass**, couldn't be run, or ran only outside
+  Chrome goes under [Still to check](#still-to-check) until it passes.
+- **Browser checks are for Chrome** (and Edge on Windows). Safari and
+  Firefox are not checked; problems there get discussed when someone runs
+  into them.
 
-Browser checks are for Chrome (and Edge on Windows), the browser the user
-works in. Safari and Firefox are not checked; problems there get discussed
-when someone runs into them.
+[Notes per OS](#notes-per-os) has what helps when running a pass on each OS.
 
 ## The full pass, on every OS
 
@@ -34,7 +25,7 @@ On a new machine, after big changes, and before an OS counts as passing.
 - `nimble testclaude` passes (Haiku, a few cents). Afterwards no
   `*nimium-tclaude-*` folder is left in `~/.claude/projects/`.
 
-Then in Chrome by hand:
+Then by hand in Chrome, with chats on Haiku unless a check says otherwise:
 
 - The editor and Mod+S.
 - The tree: create, rename (also case-only), delete to the Recycle Bin /
@@ -71,25 +62,25 @@ Then in Chrome by hand:
   (Shift+Alt+C, Cmd+Alt+C on macOS) gives the absolute path with the OS's
   separators, Copy Relative Path (Ctrl+Shift+Alt+C, Cmd+Shift+Alt+C) the
   workspace-relative one with `/`; both paste into another app. (If a key
-  does nothing, look in `chrome://extensions/shortcuts`: an extension
-  had taken Alt+Shift+C on 2026-12-02.)
+  does nothing, an extension may have taken it:
+  `chrome://extensions/shortcuts`.)
 - Files from the OS: files and folders dragged in from the file manager (a
   folder with subfolders merging into an existing one, each kind of clash
   with Replace / Skip / Keep both and "Do this for the rest", a file over
   8 MiB for the progress, Cancel; a short notice, from Mod+C on a row
-  while the clash box waits, shows below the box and never moves it); a file dropped elsewhere on the page
-  doesn't replace Nimium; one file dropped on the editor (read-only tab,
-  the lock asks Chrome for write access, Mod+S writes the original); files
-  and folders dropped on the chat from a file manager window and from the
-  Desktop ("(Reference: <path>)", inline at the message box's cursor;
-  several files in a row; a folder ends in `\`); Reveal in the tree's menu.
+  while the clash box waits, shows below the box and never moves it); a
+  file dropped elsewhere on the page doesn't replace Nimium; one file
+  dropped on the editor (read-only tab, the lock asks Chrome for write
+  access, Mod+S writes the original); files and folders dropped on the
+  chat from a file manager window and from the Desktop ("(Reference:
+  <path>)", inline at the message box's cursor; several files in a row; a
+  folder ends in `\`); Reveal in the tree's menu.
 - Tree rows onto the chat: a file and a nested file give
   `(Reference: src/main.nim)`, a folder `(Reference: src/)`, inline at the
   message box's cursor; the message box's gold outline while over the
   chat (also for a drag from the OS), gone after the drop, after leaving
-  the chat and after Escape; no chat open makes a new one; moves
-  inside the tree and Mod+Z still work; a row dropped on the editor adds
-  nothing.
+  the chat and after Escape; no chat open makes a new one; moves inside
+  the tree and Mod+Z still work; a row dropped on the editor adds nothing.
 - Open with Default App: a text file with spaces, `&` and `%` in its name
   (`notes & 100% ^x.txt`) opens in its app under its own name; a PDF from
   the tree's menu and from the "Can't open" banner (which closes); a type
@@ -100,12 +91,13 @@ Then in Chrome by hand:
   any launch of a `.pdf`: that's Windows asking, not a failure.
 - `nim check` on save and after a Claude turn, the problems panel; a click
   on a problem opens the file at its line. Saving a file with errors, then
-  a file that imports it: each error is listed and counted once. After a page reload the counts,
-  the panel and the marks in the editor are back at once. After a restart
-  of Nimium they are back too, except for the problems of a file changed
-  while Nimium was stopped (and those another file's check found in it).
-  A `.nim` file Claude changes through Bash (`sed`, `echo >`) is checked
-  when the turn ends; one it deletes through Bash loses its problems.
+  a file that imports it: each error is listed and counted once. After a
+  page reload the counts, the panel and the marks in the editor are back
+  at once. After a restart of Nimium they are back too, except for the
+  problems of a file changed while Nimium was stopped (and those another
+  file's check found in it). A `.nim` file Claude changes through Bash
+  (`sed`, `echo >`) is checked when the turn ends; one it deletes through
+  Bash loses its problems.
 - Definition popup, read-only stdlib tab, unlock and save; Ctrl+Space with
   filtering and Enter, the crash retry on a file that imports Neel;
   Alt+click for a second cursor.
@@ -130,14 +122,13 @@ Then in Chrome by hand:
   editor, tree and chat input, Chrome's History page staying shut, drag
   past the minimum and back out, kept across a reload).
 - Word wrap (Alt+Z from the editor, tree and chat input, the Wrap button
-  and its tooltip, ⌥Z on macOS,
-  every open tab follows, re-wrapping when the chat folds, wrapped rows at
-  the line's indentation, Home / End / Down along visible rows, the find
-  bar, a problem underline, the definition popup and Ctrl+Space on wrapped
-  rows, kept across a reload). The status bar in a narrow editor column
-  (a 1024 px window, the chat dragged wide, the editor near its 320 px):
-  the path goes, then the info is cut short with "…", and Wrap stays
-  inside the bar and clickable.
+  and its tooltip, ⌥Z on macOS, every open tab follows, re-wrapping when
+  the chat folds, wrapped rows at the line's indentation, Home / End /
+  Down along visible rows, the find bar, a problem underline, the
+  definition popup and Ctrl+Space on wrapped rows, kept across a reload).
+  The status bar in a narrow editor column (a 1024 px window, the chat
+  dragged wide, the editor near its 320 px): the path goes, then the info
+  is cut short with "…", and Wrap stays inside the bar and clickable.
 - Changes on disk from a terminal with the browser window unfocused but
   visible (a file added, renamed, deleted, an open folder deleted: the tree
   follows within about 2 s; a clean open tab reloads; a tab with unsaved
@@ -161,8 +152,8 @@ Then in Chrome by hand:
   an HTML block to its own line; the preview opening at an HTML table
   cell (the colspan one) at the cursor's height and staying there as the
   images above it load, also the second time, then back to the source
-  without scrolling: the editor doesn't move; `<a name>`
-  and `#user-content-` anchors; an HTML relative link opening the image.
+  without scrolling: the editor doesn't move; `<a name>` and
+  `#user-content-` anchors; an HTML relative link opening the image.
 - `tests/manual/mermaid.md`, in a debug and a release build: every diagram
   drawn in the dark theme, the two errors as code plus Mermaid's message,
   the hostile ones running and loading nothing (no request to example.com,
@@ -173,35 +164,36 @@ Then in Chrome by hand:
   its fence. In DevTools: the drawing frame has an opaque origin and its
   CSP blocks fetch, images and eval; a frame that navigated away is
   replaced by a new one.
-- Claude's replies as Markdown in the chat (a Haiku chat asked for a
-  heading, list, table, Nim and shell code blocks, a mermaid flowchart,
-  links to a workspace file at `:5`, `:9:8` and `#L2`, an absolute path, a
-  workspace image and a web image `https://example.com/x.png`: formatted
-  while it streams with the Mermaid block as code, the drawing once the
-  reply ends with the log still at its bottom (and the reader's place kept
-  when a drawing arrives above the view), no request to example.com (the
-  image is a link, and nothing for an `<img>` tag either), each file link
-  opening at its line in the preview tab, a folder link showing in the tree,
-  the copy button copying the block (and a selection of the whole message
-  not picking up the button), the chat's find bar following a streaming
-  reply and opening a closed `<details>`, the same rendering after switching
-  chats, a reload and reopening from history, a clean console).
-- Scrolling while a reply streams: a long reply (a Haiku chat asked for a
-  few hundred lines) follows at the bottom; scrolled up mid-stream, the log
+- Claude's replies as Markdown in the chat (a chat asked for a heading,
+  list, table, Nim and shell code blocks, a mermaid flowchart, links to a
+  workspace file at `:5`, `:9:8` and `#L2`, an absolute path, a workspace
+  image and a web image `https://example.com/x.png`: formatted while it
+  streams with the Mermaid block as code, the drawing once the reply ends
+  with the log still at its bottom (and the reader's place kept when a
+  drawing arrives above the view), no request to example.com (the image
+  is a link, and nothing for an `<img>` tag either), each file link
+  opening at its line in the preview tab, a folder link showing in the
+  tree, the copy button copying the block (and a selection of the whole
+  message not picking up the button), the chat's find bar following a
+  streaming reply and opening a closed `<details>`, the same rendering
+  after switching chats, a reload and reopening from history, a clean
+  console).
+- Scrolling while a reply streams: a long reply (a chat asked for a few
+  hundred lines) follows at the bottom; scrolled up mid-stream, the log
   stays where it was until the reply ends; scrolled back to the bottom, it
   follows again.
-- Thinking blocks (a Haiku chat on Max effort asked a puzzle to think
-  through and a file to write, so it thinks before and after the tool
-  call): "▸ Thinking…" pulses while it streams, closed; a click opens a
-  box that shows the newest text and follows it, with the log following
-  too; scrolled up in the box mid-stream, it stays put while text comes;
-  a new wheel gesture at the box's top or bottom scrolls the log; at its
-  end the line says "Thought for N s"; one block on each side of the tool
-  card. Switching to another chat and back mid-thinking draws the block
-  again, still streaming; after the turn, switching chats, a reload and
-  reopening from history draw every block closed with the same times.
-  The chat's find bar finds a word only in a closed block, opens it and
-  scrolls the box to it. An old chat (from before 2026-12-03) shows no
+- Thinking blocks (Haiku on Max effort, asked a puzzle to think through
+  and a file to write, so it thinks before and after the tool call):
+  "▸ Thinking…" pulses while it streams, closed; a click opens a box that
+  shows the newest text and follows it, with the log following too;
+  scrolled up in the box mid-stream, it stays put while text comes; a new
+  wheel gesture at the box's top or bottom scrolls the log; at its end the
+  line says "Thought for N s"; one block on each side of the tool card.
+  Switching to another chat and back mid-thinking draws the block again,
+  still streaming; after the turn, switching chats, a reload and reopening
+  from history draw every block closed with the same times. The chat's
+  find bar finds a word only in a closed block, opens it and scrolls the
+  box to it. A chat from before thinking was shown (2026-12-03) shows no
   thinking lines. Clean console.
 - Paths in replies' code spans and plain text: a chat that writes
   `` `src/x.nim:3` ``, a bare `` `x.nim` `` (one file of that name),
@@ -210,21 +202,21 @@ Then in Chrome by hand:
   outside file read-only with the lock); a missing file, `std/os`, and/or,
   and a name two files share stay plain; after a reload the links come
   back.
-- Files outside the workspace from a chat: in a Haiku chat that reads a
-  file outside the workspace (`/tmp` or `~/`; `C:\...` on Windows), the
-  Read card's path and links in the reply (an absolute path, `~/x.md:3`)
-  open read-only with the lock, one tab for both spellings (on macOS also
-  `/tmp/x` and `/private/tmp/x`, `/tmp` being a link), the `:3` link
-  at line 3; after restarting Nimium the reopened chat's links still open.
-- Tool cards at the edit: ask a Haiku chat to make two Edits in one
-  message, one to a workspace file (two lines) and one to a file outside
-  the workspace (one line). Each Edit card opens its file in the preview
-  tab with the changed lines selected and centered (the outside file
-  read-only with the lock), also while the reply streams (before the
-  result, at the first match of the new text). After a reload, and after
-  restarting Nimium and reopening the chat from the history, both cards
-  are still marked done and land the same way. An edit whose text isn't
-  found and a Write card open at the top.
+- Files outside the workspace from a chat: in a chat that reads a file
+  outside the workspace (`/tmp` or `~/`; `C:\...` on Windows), the Read
+  card's path and links in the reply (an absolute path, `~/x.md:3`) open
+  read-only with the lock, one tab for both spellings (on macOS also
+  `/tmp/x` and `/private/tmp/x`, `/tmp` being a link), the `:3` link at
+  line 3; after restarting Nimium the reopened chat's links still open.
+- Tool cards at the edit: ask a chat to make two Edits in one message, one
+  to a workspace file (two lines) and one to a file outside the workspace
+  (one line). Each Edit card opens its file in the preview tab with the
+  changed lines selected and centered (the outside file read-only with the
+  lock), also while the reply streams (before the result, at the first
+  match of the new text). After a reload, and after restarting Nimium and
+  reopening the chat from the history, both cards are still marked done
+  and land the same way. An edit whose text isn't found and a Write card
+  open at the top.
 - The model and mode pickers under the message box: the model list loads,
   a Haiku chat runs at the chosen effort, switching mode (Bypass too)
   mid-chat leaves no error note; the choices after a reload and a restart;
@@ -232,7 +224,7 @@ Then in Chrome by hand:
   `32k / 1M · 3%` and "Accept edits": the model, the mode and Send on a
   second row under the meter and the clock, no dot starting it, nothing
   cut off; dragged wider, one row again.
-- The context meter, with a Haiku chat:
+- The context meter:
   - A new chat's meter shows "—" and its details say the breakdown comes
     after the first message, without starting a process.
   - A first reply on a model the page doesn't know yet reads `30k` with an
@@ -255,8 +247,7 @@ Then in Chrome by hand:
     still fold open (names kept in chats.json).
   - Amber at 80% of the compaction point, also before the details were
     ever opened (window minus 33k).
-- The prompt cache clock, between the meter and the model, with a Haiku
-  chat:
+- The prompt cache clock, between the meter and the model:
   - Grey in a new chat ("nothing cached yet"); orange-red after the first
     reply, its hover text "hot, about 1 h left".
   - Its popover (click; Esc, a click outside and a click on the clock
@@ -287,13 +278,13 @@ Then in Chrome by hand:
   list shown again after a minute, then a moment's wait); no `/fast`;
   `/ne` shows `/clear` first (its alias `new`); `/` after other text, a
   word with no match, a space after the word, and a click or arrow past
-  the word close it. Up/Down
-  wrap around; Tab and Enter put `/name ` in place of the word and keep the
-  rest of the message; a click on a row does the same, the focus staying
-  in the box; `/context` fully typed and Enter sends it, its reply a table.
-  Escape closes the list (the chat stays as it was) and typing `/usr/lib`
-  doesn't open it again; clearing the message and typing `/` does. A
-  narrow chat panel cuts long descriptions with an ellipsis.
+  the word close it. Up/Down wrap around; Tab and Enter put `/name ` in
+  place of the word and keep the rest of the message; a click on a row
+  does the same, the focus staying in the box; `/context` fully typed and
+  Enter sends it, its reply a table. Escape closes the list (the chat
+  stays as it was) and typing `/usr/lib` doesn't open it again; clearing
+  the message and typing `/` does. A narrow chat panel cuts long
+  descriptions with an ellipsis.
 - Slash commands Nimium handles itself: `/new`, `/clear` and `/reset`
   each open a new chat tab with the chat's model, effort and mode, the
   chat they were typed in unchanged (a reload shows it as it was);
@@ -352,15 +343,15 @@ Then in Chrome by hand:
   edits, live updates from disk, and the last good drawing kept under a
   message for broken XML).
 - The preview tab (clicking through files in the tree reuses one italic
-  tab in place, always the last tab; typing, Mod+S, a
-  double-click on the file in the tree, Enter / Mod+Down on its row and a
-  double-click on the tab each make it a normal tab; scrolling, a click in
-  the text, Mod+F, an empty paste, Alt+Z and the Markdown preview switch
-  don't; quick open, find in files, problems, a definition (also the
-  stdlib's read-only tab), a chat link and a Markdown link land in it; an
-  image in it; an open file just shows its tab; a file reloaded from disk
-  stays a preview; F2 and Mod+Z in the tree keep it, a delete closes it; a
-  file dropped on the editor opens a normal tab).
+  tab in place, always the last tab; typing, Mod+S, a double-click on the
+  file in the tree, Enter / Mod+Down on its row and a double-click on the
+  tab each make it a normal tab; scrolling, a click in the text, Mod+F, an
+  empty paste, Alt+Z and the Markdown preview switch don't; quick open,
+  find in files, problems, a definition (also the stdlib's read-only tab),
+  a chat link and a Markdown link land in it; an image in it; an open file
+  just shows its tab; a file reloaded from disk stays a preview; F2 and
+  Mod+Z in the tree keep it, a delete closes it; a file dropped on the
+  editor opens a normal tab).
 - Moving tabs: drag editor tabs along the bar (the gold line, the dropped
   tab active, a click without moving still switches, Escape mid-drag puts
   it back, the bar scrolls near its ends when it overflows); a tab dropped
@@ -402,15 +393,15 @@ Then in Chrome by hand:
   no language, `cobol` and `console` plain; `codemirror-langs.js` loaded
   only on the first non-Nim file or block.
 - Dark scrollbars.
-- A Haiku chat with approve and deny, reload mid-turn, history; takeover by
-  a second tab, second launch, power button.
-- Answered approvals and Nimium's own notes survive redraws: in a Haiku
-  chat in Ask mode, allow one tool and deny another, then end its `claude`
-  process from the OS (a "Claude exited" note). Switch to another chat and
-  back, reload the page, close the chat and reopen it from history, and
-  restart Nimium: each time both approval cards are back whole (question,
-  body, "Allowed." / "Denied.", no buttons) right after their tool cards,
-  the note after the last reply, nothing twice; `.nimium/chats/<id>.json`
+- A chat with approve and deny, reload mid-turn, history; takeover by a
+  second tab, second launch, power button.
+- Answered approvals and Nimium's own notes survive redraws: in a chat in
+  Ask mode, allow one tool and deny another, then end its `claude` process
+  from the OS (a "Claude exited" note). Switch to another chat and back,
+  reload the page, close the chat and reopen it from history, and restart
+  Nimium: each time both approval cards are back whole (question, body,
+  "Allowed." / "Denied.", no buttons) right after their tool cards, the
+  note after the last reply, nothing twice; `.nimium/chats/<id>.json`
   holds them. A note made while the chat was hidden since the reload comes
   back in its place; one in a chat with no transcript yet stays at its top.
 - Hiding and deleting chats in the history list (have chats from Nimium,
@@ -449,55 +440,57 @@ Then in Chrome by hand:
   the history list has "↳ <title>". Quit the other app's session, open
   the original from the list: it opens as itself, with no note or
   warning. A chat started in Nimium, its tab closed: opens as itself.
-- Forking a chat (a Haiku chat with three short turns, one with a tool
-  call): hovering a reply shows the fork icon at its bottom right (not
-  while it streams; a reply streamed live gets it once its block ends);
-  the find bar and a copy of the reply don't pick it up. A click opens
+- Forking a chat (a chat with three short turns, one with a tool call):
+  hovering a reply shows the fork icon at its bottom right (not while it
+  streams; a reply streamed live gets it once its block ends); the find
+  bar and a copy of the reply don't pick it up. A click opens
   "↳ <title>" right after the chat's tab, with the same model, effort and
   mode, showing the conversation up to that reply and a note; nothing
   runs. Its own fork icons fork further. A fork from a reply of a turn
   that's still streaming (the text before a tool call) stops at that
-  reply, and Claude in it knows nothing after. Reload and restart: the unsent
-  fork is still there, still showing the parent up to that reply. Send a
-  message: Claude knows the conversation only up to the fork point; the
-  original chat is unchanged (switch back, reload); the history list has
-  "↳ <title>". After a reload the fork reads its own transcript; Load
-  earlier works in a long one, before and after its first message.
-- Side questions, asides (a Haiku chat with two or three turns, one
-  reading a file): a reply's hover icons are Ask aside then Fork. Ask
-  aside opens the panel over the editor's bottom right ("Aside · <title>",
-  Keep as fork greyed, ×), the chat still scrolls and takes clicks; a
-  question about the conversation is answered from it, and the chat's
-  log, meter and history list don't change. The aside's cache clock is
-  hot after its first answer (its first call read the chat's cache).
-  Select words in a reply (mouse, then Shift+arrows): an "Ask aside"
-  button under the selection opens the aside with the words quoted and
-  the cursor below them. `/` lists `/btw` first; `/btw <question>` sends
-  it at once, a bare `/btw` opens an empty aside. Ask it to change a
-  file: it says it can't; ask it to try Edit anyway: the tool card shows
-  the refusal and the file is unchanged. Insert in chat on its reply puts
-  `(From a side question: "<question>")` and the reply quoted with `>`
-  at the chat box's cursor; a selection in the aside offers "Insert in
-  chat" for just that part. Dragging the header moves the panel (it stays
-  inside the editor), the corner resizes it. Switch chat tabs: the panel
-  shows each chat's own aside, or hides. × and Escape close it and its
-  transcript is gone from `~/.claude/projects/` (not in the Recycle Bin /
-  Trash); so does a reload, and closing the chat's tab. Keep as fork: a
-  "↳ <title>" tab right after the chat's with the whole conversation and
-  the aside's questions, in the history list; asked to write a file, it
-  does (every tool again).
+  reply, and Claude in it knows nothing after. Reload and restart: the
+  unsent fork is still there, still showing the parent up to that reply.
+  Send a message: Claude knows the conversation only up to the fork
+  point; the original chat is unchanged (switch back, reload); the
+  history list has "↳ <title>". After a reload the fork reads its own
+  transcript; Load earlier works in a long one, before and after its
+  first message.
+- Side questions, asides (a chat with two or three turns, one reading a
+  file): a reply's hover icons are Ask aside then Fork. Ask aside opens
+  the panel over the editor's bottom right ("Aside · <title>", Keep as
+  fork greyed, ×), the chat still scrolls and takes clicks; a question
+  about the conversation is answered from it, and the chat's log, meter
+  and history list don't change. The aside's cache clock is hot after its
+  first answer (its first call read the chat's cache). Select words in a
+  reply (mouse, then Shift+arrows): an "Ask aside" button under the
+  selection opens the aside with the words quoted and the cursor below
+  them. `/` lists `/btw` first; `/btw <question>` sends it at once, a bare
+  `/btw` opens an empty aside. Ask it to change a file: it says it can't;
+  ask it to try Edit anyway: the tool card shows the refusal and the file
+  is unchanged. Insert in chat on its reply puts `(From a side question:
+  "<question>")` and the reply quoted with `>` at the chat box's cursor; a
+  selection in the aside offers "Insert in chat" for just that part.
+  Dragging the header moves the panel (it stays inside the editor), the
+  corner resizes it. Switch chat tabs: the panel shows each chat's own
+  aside, or hides. × and Escape close it and its transcript is gone from
+  `~/.claude/projects/` (not in the Recycle Bin / Trash); so does a
+  reload, and closing the chat's tab. Keep as fork: a "↳ <title>" tab
+  right after the chat's with the whole conversation and the aside's
+  questions, in the history list; asked to write a file, it does (every
+  tool again).
 - Chat names: two new chats whose first messages start with the same 28
   characters are "<text>…" and "<text>… (2)". Forking the same reply
   twice gives "↳ <title>" and "↳ <title> (2)"; forking "↳ <title> (2)"
   gives the next free number, not "(2) (2)"; a hidden chat's name counts
-  too; a tab too narrow for its name still shows its number. Clicking the header's name gives a text box with the name
-  selected: Escape keeps the old name, Enter or clicking away renames the
-  tab, the header and (after reopening it) the history list; a name
-  another chat has gets a number. Rename a running chat, an idle one
-  (after a restart, before its next message) and an unsent fork or new
-  chat (named on its first message); each keeps its name after a reload.
-  (A terminal's `claude --resume` list never shows Nimium's chats:
-  Claude Code hides headless sessions there, FINDINGS.md.)
+  too; a tab too narrow for its name still shows its number. Clicking the
+  header's name gives a text box with the name selected: Escape keeps the
+  old name, Enter or clicking away renames the tab, the header and (after
+  reopening it) the history list; a name another chat has gets a number.
+  Rename a running chat, an idle one (after a restart, before its next
+  message) and an unsent fork or new chat (named on its first message);
+  each keeps its name after a reload. (A terminal's `claude --resume`
+  list never shows Nimium's chats: Claude Code hides headless sessions
+  there, FINDINGS.md.)
 - `@` mentions in the message box: `@` at the start of the message or
   after a space or new line opens the list; `me@example.com` doesn't. A
   bare `@` lists the open tabs' files first, then the top folders and
@@ -510,26 +503,27 @@ Then in Chrome by hand:
   Escape closes it until the cursor leaves the word; a word with no match
   closes it, and Enter then sends. A file created in the tree shows up
   the next time the list opens.
-- Reviewing Claude's edits (a Haiku chat in Accept edits that edits two
-  files and creates one with Write): the chat's bar says "3 files
-  changed" and opens into the list with `+N −M` (green: created, amber:
-  changed); a click opens the file at its first change. The tree and
-  tabs show the names green / amber, a folder holding one a faint dot.
-  In the file: added lines green, deleted ones red above them with Keep
-  and Undo (the buttons stay at the right edge of the screen in a file
-  with long lines); the red lines can be selected and copied with Mod+C. Per-change Keep (the counts drop; Mod+Z doesn't undo it),
-  per-change Undo in a clean tab (saved at once) and in a tab with
-  unsaved changes (stays unsaved; Mod+Z brings Claude's text back,
-  marked). The editor's bar: `‹ 1 of 2 ›`, Alt+F5 / Shift+Alt+F5, Undo
-  file in a clean tab (written back) and an unsaved one (only the tab,
-  unsaved), Keep file, `‹ file 1 of 3 ›`, Undo all (asks "Undo Claude's
-  changes in 3 files?", reloads the tabs, unsaved ones too) and Keep all.
-  Undo on a created file sends it to the Recycle Bin / Trash and closes
-  its tab. A CRLF file keeps CRLF after Undo. An edit from a terminal to
-  a reviewed file changes its counts within 2 s; a file typed back to
-  what it was, or deleted, leaves the list. Rename a reviewed file in the
-  tree: it stays under review. Reload the page and restart Nimium: the
-  review is still there.
+- Reviewing Claude's edits (a chat in Accept edits that edits two files
+  and creates one with Write): the chat's bar says "3 files changed" and
+  opens into the list with `+N −M` (green: created, amber: changed); a
+  click opens the file at its first change. The tree and tabs show the
+  names green / amber, a folder holding one a faint dot. In the file:
+  added lines green, deleted ones red above them with Keep and Undo (the
+  buttons stay at the right edge of the screen in a file with long
+  lines); the red lines can be selected and copied with Mod+C.
+  Per-change Keep (the counts drop; Mod+Z doesn't undo it), per-change
+  Undo in a clean tab (saved at once) and in a tab with unsaved changes
+  (stays unsaved; Mod+Z brings Claude's text back, marked). The editor's
+  bar: `‹ 1 of 2 ›`, Alt+F5 / Shift+Alt+F5, Undo file in a clean tab
+  (written back) and an unsaved one (only the tab, unsaved), Keep file,
+  `‹ file 1 of 3 ›`, Undo all (asks "Undo Claude's changes in 3 files?",
+  reloads the tabs, unsaved ones too) and Keep all. Undo on a created
+  file sends it to the Recycle Bin / Trash and closes its tab. A CRLF
+  file keeps CRLF after Undo. An edit from a terminal to a reviewed file
+  changes its counts within 2 s; a file typed back to what it was, or
+  deleted, leaves the list. Rename a reviewed file in the tree: it stays
+  under review. Reload the page and restart Nimium: the review is still
+  there.
 - The task list (docs/chat.md "Task list"; Haiku makes none, so a Sonnet
   chat on Low effort, in Auto or Accept edits, asked for four steps, one
   of them slow, e.g. "Please do these steps in this folder, one at a time:
@@ -552,8 +546,8 @@ Then in Chrome by hand:
   its done line right after that reply. Keep as fork an aside of that
   fork: no panel, after a reload either. An aside of the chat has no
   panel. Stop a turn halfway: the unfinished list stays above the box.
-- Subagents (docs/chat.md "Subagents"), with a Haiku chat in a scratch
-  folder with `a.txt` and `b.txt`. **Foreground**, in Auto: "Use your Agent
+- Subagents (docs/chat.md "Subagents"), with a chat in a scratch folder
+  with `a.txt` and `b.txt`. **Foreground**, in Auto: "Use your Agent
   tool once, with run_in_background false and model haiku. Tell the
   subagent to Read a.txt and b.txt, then use the Write tool to create
   c.txt containing the word gamma, then reply with the two words it read.
@@ -597,9 +591,9 @@ Then in Chrome by hand:
   cards back Done (Stopped, ...) with their counts and the background
   notes, and each opens its tab, nested ones too.
 - Stopping background work (docs/chat.md "Stopping background work"), a
-  Haiku chat in Auto: "Use your Agent tool twice, both with
-  run_in_background true and model haiku. Subagent one is described as
-  "Count A", subagent two as "Count B". Tell each to run the Bash command
+  chat in Auto: "Use your Agent tool twice, both with run_in_background
+  true and model haiku. Subagent one is described as "Count A", subagent
+  two as "Count B". Tell each to run the Bash command
   `for i in $(seq 1 90); do echo $i; sleep 1; done` in the foreground (not
   in the background) and then reply with its last line. After launching
   both, reply with the word ok and do nothing else." After "ok": no busy
@@ -618,12 +612,12 @@ Then in Chrome by hand:
   returns, reply with one short sentence about how it ended.": the card's
   Stop ends it "Stopped" with no error text, and the turn goes on to
   Claude's sentence; its tab stops reading (no dot) and says Stopped; a
-  reload keeps it Stopped. **An approval waiting**: a new Haiku chat in
-  Ask, a background subagent told to Write d.txt; at its approval card
-  press the subagent card's Stop: the approval card says "Cancelled." and
-  loses its buttons, no d.txt. **After a restart** with an unfinished
-  subagent: its card says Stopped, with no Stop button. **A command in
-  the background**: "Run the Bash command `for i in $(seq 1 60); do echo
+  reload keeps it Stopped. **An approval waiting**: a new chat in Ask, a
+  background subagent told to Write d.txt; at its approval card press the
+  subagent card's Stop: the approval card says "Cancelled." and loses its
+  buttons, no d.txt. **After a restart** with an unfinished subagent: its
+  card says Stopped, with no Stop button. **A command in the
+  background**: "Run the Bash command `for i in $(seq 1 60); do echo
   $i; sleep 1; done` with run_in_background true, then reply with ok and
   do nothing else.": "1 command running in the background" and Stop;
   Stop: "↳ Background command stopped: …", "ready", Stop gone (left alone
@@ -641,7 +635,7 @@ Then in Chrome by hand:
   send, dismissed and back on the next failure, Copy command, Check again;
   with `HOME` empty, an existing chat, whose transcript isn't there: the
   note that its transcript is gone, no "Turn failed" or "Claude exited",
-  and the dismissed banner back; signed in, a Haiku chat with no banner).
+  and the dismissed banner back; signed in, a chat with no banner).
 - The terminals (docs/terminal.md). The status bar reads `✕ 0 ⚠ 0 ·
   [terminal]`. A click on the terminal icon shows the terminals and starts
   a shell in the workspace folder (`pwd`), with the focus in it; a second
@@ -653,20 +647,22 @@ Then in Chrome by hand:
   (`echo é✓日本` shows right while typed and when printed; on macOS also
   with Nimium started from the Claude desktop app), the shell's own
   history (the up arrow shows commands from the OS's terminal and the
-  other way round; with zsh, no `.nimium/zsh/.zsh_history`), a resize (drag the splitter, fold the chat: the prompt
-  reflows, `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
+  other way round; with zsh, no `.nimium/zsh/.zsh_history`), a resize
+  (drag the splitter, fold the chat: the prompt reflows,
+  `$Host.UI.RawUI.WindowSize` / `stty size` follow). Ctrl+C stops
   `ping -t` / `sleep 30` and the shell lives on; with text selected Ctrl+C
   copies instead (Cmd+C on macOS); Ctrl+V pastes; Ctrl+A, Ctrl+L, Ctrl+F
   go to the shell (what they do is the shell's: in Windows PowerShell
   Ctrl+A selects the command line, in bash and zsh it goes to the line's
   start; never the page's select all), while Mod+P, Mod+Shift+F, Ctrl+H /
-  Ctrl+Alt+H and Alt+Z stay the page's. Several terminals: + adds Terminal 2, dragging a tab
-  moves it, and a reload keeps the order, each one's output and the active
-  one (also when it isn't the first tab, and with the panel hidden); a
-  terminal hidden at the reload shows its output as it was when first
-  shown (no stray `%` line under zsh); a full-screen program (`edit` on Windows, `vim` / `less` elsewhere)
-  looks right after a reload, and after a terminal `claude` was run and
-  quit there, a reload types nothing at the prompt. Hiding the panel or showing Problems keeps
+  Ctrl+Alt+H and Alt+Z stay the page's. Several terminals: + adds
+  Terminal 2, dragging a tab moves it, and a reload keeps the order, each
+  one's output and the active one (also when it isn't the first tab, and
+  with the panel hidden); a terminal hidden at the reload shows its output
+  as it was when first shown (no stray `%` line under zsh); a full-screen
+  program (`edit` on Windows, `vim` / `less` elsewhere) looks right after
+  a reload, and after a terminal `claude` was run and quit there, a reload
+  types nothing at the prompt. Hiding the panel or showing Problems keeps
   them running. The trash ends the active one and what runs in it (a `ping
   -t` started with `Start-Process -NoNewWindow` / `sleep 300 &`); `exit`
   closes its tab; the last one gone hides the panel. The power button
@@ -678,28 +674,27 @@ Then in Chrome by hand:
   file is no link. After `cd src`, `ls` / `dir` output links each file in
   `src/` (not one of the same name at the top level) and `..\README.md`
   / `../README.md` links the top one; output printed before the `cd` still
-  opens what it named, also after a reload; from the
-  workspace's parent folder, `<workspace>\main.nim` /
-  `<workspace>/main.nim` links and a bare `main.nim` doesn't. Paths with
-  spaces: `git status -uall` and `git status --short` from a subfolder
-  link `../sub 100%/notes.md` (the whole path), `nim c` of a file with an
-  error in a folder with a space links the error's location, `echo see
-  main.nim` links only `main.nim`; `cd src; git status -uall` in one
-  line (zsh; PowerShell and bash: open-ends.md) and `cls; git status -uall` in
-  `src` link git's paths too, `main.nim` opening `src/main.nim`. Mod+L with
-  lines selected adds `(Reference:
-  .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and those are the
-  selected lines in that file (long wrapped lines joined); a Haiku chat
-  asked about them reads them. Restarting Nimium empties
+  opens what it named, also after a reload; from the workspace's parent
+  folder, `<workspace>\main.nim` / `<workspace>/main.nim` links and a bare
+  `main.nim` doesn't. Paths with spaces: `git status -uall` and
+  `git status --short` from a subfolder link `../sub 100%/notes.md` (the
+  whole path), `nim c` of a file with an error in a folder with a space
+  links the error's location, `echo see main.nim` links only `main.nim`;
+  `cd src; git status -uall` in one line (zsh; PowerShell and bash:
+  open-ends.md) and `cls; git status -uall` in `src` link git's paths too,
+  `main.nim` opening `src/main.nim`. Mod+L with lines selected adds
+  `(Reference: .nimium/terminals/1-1430.txt, lines: a-b)` to the chat, and
+  those are the selected lines in that file (long wrapped lines joined); a
+  chat asked about them reads them. Restarting Nimium empties
   `.nimium/terminals/`.
-- Read aloud (docs/chat.md "Voice"), with a Haiku chat. Every finished
-  reply text has a speaker icon on hover (left of Ask aside and Fork; an
-  aside's reply has it left of Insert in chat). A prose reply with a list,
-  a path in code (`src/a.nim:12`) and an emoji is read at once, the voice
-  bar shows "Reading aloud · Stop · <voice> ▾ · 1×", each list item is its
-  own sentence, the path is said "a.nim, line 12", the emoji is left out,
-  and at the end the icon and the bar go back. A reply with a code block
-  and a table: the icon pulses ("Preparing to read…") and speech starts in
+- Read aloud (docs/chat.md "Voice"). Every finished reply text has a
+  speaker icon on hover (left of Ask aside and Fork; an aside's reply has
+  it left of Insert in chat). A prose reply with a list, a path in code
+  (`src/a.nim:12`) and an emoji is read at once, the voice bar shows
+  "Reading aloud · Stop · <voice> ▾ · 1×", each list item is its own
+  sentence, the path is said "a.nim, line 12", the emoji is left out, and
+  at the end the icon and the bar go back. A reply with a code block and
+  a table: the icon pulses ("Preparing to read…") and speech starts in
   about 2 s with the code described, not read out. A second click stops it
   at once; a click on another reply switches to it; Stop in the bar stops
   it. While one is read, switching to another chat and back shows the
@@ -725,300 +720,111 @@ Then in Chrome by hand:
 
 ## After a Claude Code upgrade
 
-The stream-json protocol and transcript format are undocumented. Run
-`nimble testclaude` and open an old chat from the history list.
-`nimble testclaude` last passed on 2.1.337 (Windows 11, 2026-12-07) and
-2.1.330 (macOS, 2026-12-07); the macOS pass's chats ran on 2.1.339, the
-earlier Windows passes on 2.1.330 and 2.1.325. Then send a Haiku message and
-open the context meter's details: the breakdown (`get_context_usage`) and
-the account's limits (`get_usage`) are undocumented control requests
-(verified on 2.1.330, Windows 11, 2026-11-30). Open the model and mode
-pickers: the model list (`list_models`, `get_settings`) and changing the
-model, effort and mode of a running chat (`set_model`,
-`apply_flag_settings`, `set_permission_mode`) are undocumented too
-(verified on 2.1.330, Windows 11, 2026-12-01). Ask something to think
-about: the "Thinking…" line must fill with text, which needs the
-undocumented `thinking_display` field of the `set_max_thinking_tokens`
-control request (verified on 2.1.330, Windows 11, 2026-12-03); if Claude
-Code drops it, chats still work, with no thinking lines. Ask an aside to
-try the Edit tool: it must be refused by the read-only hook, an
-undocumented part of the control protocol (`initialize` with `hooks`,
-`hook_callback`; verified on 2.1.330, Windows 11, 2026-12-03, and in
-`nimble testclaude`). If Claude Code refuses the hook, the aside says so
-and stops, and nothing runs.
-Read a reply with a code block aloud and use Tidy: both run a lean
-`claude -p` (`--effort low` for read aloud, `medium` for Tidy,
-`--system-prompt`, `--tools ""`,
-`--no-session-persistence`; FINDINGS.md "Lean one-shot calls", verified on
-2.1.330, Windows 11, 2026-12-03, and in `nimble testclaude`). If Haiku
-starts thinking again (a slower first word), check that `--effort low`
-still turns it off.
-Ask a Sonnet chat for four steps: the task list must show. It needs
-`CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (`nimble testclaude` checks that the
-tools are offered) and reads the undocumented results of `TaskCreate`
-(the id) and `TaskUpdate` (FINDINGS.md "Task lists", verified on 2.1.330,
-Windows 11, 2026-12-03); if those change, tasks never leave "pending" or
-never show.
-Run the subagent checks of the full pass: the cards and tabs read
-undocumented things (FINDINGS.md "Subagents", verified on 2.1.330,
-Windows 11, 2026-12-04, and the background case in `nimble testclaude`):
-the `task_*` events, the `Agent` result's fields, the files in
-`<session>/subagents/` and their `.meta.json`, the `<task-notification>`
-prompt and a `system` / `init` at the start of the turn Claude Code starts
-by itself. If the chat stays idle during that turn, or a subagent's tab
-says its transcript wasn't found, look there first.
+Claude Code's stream-json protocol, control requests and transcript format
+are undocumented ([FINDINGS.md](spikes/claude-headless/FINDINGS.md));
+`nimble testclaude` last passed on Claude Code 2.1.340. After an upgrade:
 
-## Windows
+- Run `nimble testclaude`, and open an old chat from the history list.
+- Send a Haiku message and open the context meter's details: the breakdown
+  (`get_context_usage`) and the account's limits (`get_usage`).
+- Open the model and mode pickers: the model list (`list_models`,
+  `get_settings`), and changing a running chat's model, effort and mode
+  (`set_model`, `apply_flag_settings`, `set_permission_mode`).
+- Ask something to think about: the "Thinking…" line must fill with text,
+  which needs the `thinking_display` field of the
+  `set_max_thinking_tokens` control request. If Claude Code drops it,
+  chats still work, with no thinking lines.
+- Ask an aside to try the Edit tool: the read-only hook must refuse it
+  (`initialize` with `hooks`, `hook_callback`; also in `nimble
+  testclaude`). If Claude Code refuses the hook, the aside says so and
+  stops, and nothing runs.
+- Read a reply with a code block aloud, and use Tidy: both run a lean
+  `claude -p` (`--effort low` for read aloud, `medium` for Tidy,
+  `--system-prompt`, `--tools ""`, `--no-session-persistence`; FINDINGS.md
+  "Lean one-shot calls", also in `nimble testclaude`). If Haiku starts
+  thinking again (a slower first word), check that `--effort low` still
+  turns it off.
+- Ask a Sonnet chat for four steps: the task list must show. It needs
+  `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (`nimble testclaude` checks that the
+  tools are offered) and reads the results of `TaskCreate` (the id) and
+  `TaskUpdate` (FINDINGS.md "Task lists"); if those change, tasks never
+  leave "pending" or never show.
+- Run the full pass's subagent checks. The cards and tabs read the
+  `task_*` events, the `Agent` result's fields, the files in
+  `<session>/subagents/` and their `.meta.json`, the `<task-notification>`
+  prompt and a `system` / `init` at the start of the turn Claude Code
+  starts by itself (FINDINGS.md "Subagents"; the background case also in
+  `nimble testclaude`). If the chat stays idle during that turn, or a
+  subagent's tab says its transcript wasn't found, look there first.
 
-### Still to check
+## Notes per OS
 
-Nothing (2026-12-09).
+### Any OS
 
-### Last verified
+- Driving the page with Claude in Chrome: the page's `confirm()` and
+  `prompt()` freeze the extension, so stub them after every load (a
+  wrapped `window.confirm` can record the question and answer it).
+- The reload check after a terminal `claude` (in the terminals check):
+  Claude Code asks the terminal for its background (`OSC 11`) only with
+  the `auto` theme, so run it as `claude --settings '{"theme":"auto"}'` to
+  cover that too.
 
-- 2026-12-09, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
-  Linux pass was merged: `nim c` with no warnings and `nimble test` (one
-  skip: the file symlink test, no Developer Mode), which covers the
-  `.GIT` copies and the new `tpty` / `tterminal` tests. Then the Linux
-  pass's two leftovers in Chrome, driven by Claude in Chrome, with a
-  Haiku chat (the `confirm()` questions read through a wrapped
-  `window.confirm`), after the same in the Claude desktop browser pane:
-  - Deleting a file from the tree asks "Move … to the Recycle Bin?" and
-    says "Moved … to the Recycle Bin"; deleting a chat from the history
-    list says "Moved the chat … to the Recycle Bin" (its question says
-    "the trash" in lower case on every OS, as since the delete was
-    added).
-  - A reload after a terminal `claude` was run and quit (the folder
-    trust screen, "No, exit"): nothing typed at the prompt, and typing
-    works right after the reload. ConPTY answers device attributes
-    itself (`ESC[?61;6;7;…;42c`, typed at the prompt live when a
-    PowerShell `Write-Host` prints `ESC[c`) and keeps them and `OSC 11`
-    out of the output, so the replay holds none of them on Windows: the
-    Linux bug can't happen here.
+### Windows
 
-- 2026-12-07, Windows 11, Nim 2.2.12, Claude Code 2.1.337, after the
-  macOS pass was merged: `nim c` with no warnings, `nimble test` (one
-  skip: the file symlink test, no Developer Mode) and `nimble testclaude`
-  pass. Then in Chrome, driven by Claude in Chrome, with Haiku chats:
-  - The smoke test for the server changes that had only been
-    compile-checked on Windows (every child process through
-    `startChild`, the workspace resolved to its real path): a Haiku chat
-    with a Read, its tab closed, Nimium restarted, the chat reopened
-    from the history list with its replies and resumed; a terminal in
-    the workspace folder; Ctrl+click's definition and Ctrl+Space
-    (nimsuggest); an error saved in `src/greet.nim`, then saving
-    `main.nim` that imports it: listed and counted once, back after a
-    reload and a restart.
-  - The macOS pass's fixes: both tab bars overflowing (tabs stay 35 px,
-    the bar grows by a thin scrollbar and pushes the editor and the chat
-    down, a plain wheel scrolls them sideways, the history dropdown
-    opens below); the chat footer's second row with "Accept edits"
-    (no dot starting it, nothing cut off) and one row once dragged
-    wider; the status bar with the editor at its 320 px minimum (path
-    gone, info cut with "…", Wrap inside and clickable; the chat dragged
-    wide, as the window wouldn't leave maximized); Ctrl+Z twice on two
-    top-level copies (both gone, the focus on the row in the first
-    one's place); the Markdown preview at the colspan cell opening 3 px
-    from the cursor's height and staying there for 4 s, the second time
-    too, and back to the source without the editor moving (the images
-    came from the browser cache, so they loaded quickly); the
-    transcript-gone note with `USERPROFILE` at an empty folder (no "Turn
-    failed" or "Claude exited", the dismissed banner back).
-  - Terminals: a reload with Terminal 2 active keeps it active, and
-    Terminal 1, hidden at the reload, shows its output as it was;
-    `cls; git status -uall` in `src` with a `main.nim` at the top:
-    Ctrl+click on `main.nim` opens `src/main.nim`, also after a reload.
-  - By hand, the same day: Open with Default App opens a PDF in its app;
-    the up arrow in a Nimium terminal shows a command typed in a
-    PowerShell outside Nimium, and the other way round.
-  - Seen in passing: a PowerShell terminal started with `USERPROFILE` at
-    an empty folder writes `Microsoft\Windows\PowerShell\
-    ModuleAnalysisCache` into the workspace (PowerShell's, from the test
-    setup only).
+- `nimble test` skips the file symlink test unless Developer Mode is on.
+- A PowerShell terminal started with `USERPROFILE` at an empty folder (the
+  Claude banner check) writes `Microsoft\Windows\PowerShell\
+  ModuleAnalysisCache` into the workspace: that's PowerShell, not Nimium.
 
-- 2026-12-04: terminal paths with spaces, by hand in Chrome: `cd src;
-  git status -uall` in one line (`../sub 100%/notes.md` one link),
-  `git status --short`'s quoted paths, a `nim c` error under a folder
-  with a space opening at its spot, `see main.nim` linking only
-  `main.nim`, the `cd src` checks again.
+### macOS
 
-- 2026-12-04: terminal links after a `cd`, by hand in Chrome: `src/`
-  files after `cd src`, `..\README.md`, older output keeping its folder,
-  `git status`, a reload, a folder named `sub 100%`, the workspace's
-  parent folder, `cd HKCU:\`, the prompt as before. A path with a space
-  in `git status` showed no link (the matcher's, not the folder's).
+- On a Touch Bar MacBook, Esc may never reach Chrome; remapping Caps Lock
+  to Escape (System Settings, Keyboard, Keyboard Shortcuts, Modifier
+  Keys) is the usual fix.
+- A file dropped on the chat: the first time, macOS asks whether the app
+  running Nimium may control Finder (`osascript`, see `shell.nim`);
+  denied, the chat shows the copy-the-path notice.
+- Claude Code keeps its login in the Keychain. For the Claude banner, if
+  `HOME` at an empty folder still looks signed in, start Nimium from a
+  plain terminal with `CLAUDE_CONFIG_DIR` at an empty folder instead.
+- Keys to watch: Ctrl+H folds the tree without deleting a character
+  (CodeMirror's Emacs-style Ctrl+H), Option+Z types no "Ω", Cmd+H still
+  hides Chrome.
 
-- 2026-12-04: slash commands Nimium handles itself (`/clear`, `/new`,
-  `/reset`, `/model`, `/effort`, the aside's note, a reload after `/new`)
-  and the `/` list asked for again after a minute (a skill added from the
-  tree), by hand in Chrome.
+### Linux
 
-- 2026-12-04: `nim check` for files changed through Bash and after a
-  restart, by hand in Chrome with a Haiku chat: Claude's own Bash
-  writing an error, fixing it and deleting the file; 25 files made
-  through Bash (20 checked, the notice for 5); problems back after a
-  reload and a restart, gone for a file edited while Nimium was stopped.
-
-- 2026-12-04: stopping background work, by hand with Haiku chats (in
-  Chrome; the last two in the desktop app's browser pane): the card's
-  Stop and the chat's Stop for background subagents, a reload in
-  between, a foreground subagent's Stop, a cancelled approval, Stop
-  during a busy turn with a background subagent running, the power
-  button's count, a command in the background, a nested subagent's
-  Stop; `nimble testclaude`'s two stopping checks.
-
-- 2026-12-04: a chat open in another app, by hand in Chrome with a
-  terminal `claude`: it opens as a fork with its note, a second open
-  shows the same tab, the original goes on untouched and opens as itself
-  once closed there, the delete warns.
-
-- 2026-12-04: files git ignores (in the quick open check), by hand in
-  Chrome: quick open, find in files and `@` in the chat leave them out,
-  the tree shows them.
-
-- 2026-12-04: the task list's last two checks, by hand in Chrome with
-  Sonnet chats: a fork made mid-list whose fork point and own finished
-  list lie above the last 3 MB of its transcript (padded with plain
-  turns): no panel, Load earlier shows no line for the parent's
-  unfinished list and the fork's own done line, also after a reload and
-  a restart; and Keep as fork of an aside of a chat whose list was left
-  at 2 / 4: no panel in the kept fork, also after a reload.
-- 2026-12-04: subagents, all of their checks, by hand in Chrome with
-  Haiku chats; Load earlier on a padded copy of that chat (3.9 MB) in the
-  Claude desktop browser pane. A stopped subagent showed "Failed"; fixed
-  the same day and checked again, live and after a reload.
-- 2026-12-04: the task list, all of its checks, by hand in Chrome with
-  Sonnet chats, Load earlier on two long copies of one (about 4 MB, a
-  list starting above the part loaded first). Forks made mid-list showed
-  the list for good; fixed the same day and checked again.
-- 2026-12-03: read aloud and Tidy, all of their checks, by hand in
-  Chrome (listening, dictation with Win+H, Mod+Z, Escape on the Tidy
-  button), after the browser pane and Claude in Chrome had covered them
-  (speech timed through its events, the refusal before the first click,
-  the Google voices).
-- 2026-12-03: the terminals, all of their checks, by hand in Chrome with
-  a real keyboard (Windows PowerShell 5.1; no `pwsh` on this machine),
-  and a Haiku chat reading a Mod+L snapshot. Restarting Nimium emptied
-  `.nimium/terminals/`.
-- 2026-12-03: reviewing Claude's edits, all of its checks, by hand in
-  Chrome with Haiku chats, a 3.3 MB file and a file with long lines
-  included.
-- 2026-12-03: the last leftovers of slash commands (a narrow chat panel
-  by hand; a workspace skill in the list and "Loading commands…" right
-  after a load in Chrome, driven by Claude in Chrome). Chat names'
-  `claude --resume` check was dropped: the terminal's list never shows
-  Nimium's chats (FINDINGS.md).
-- 2026-12-03: side questions (asides), all of their checks, by hand in
-  Chrome with Haiku chats.
-- 2026-12-02, Windows 11, Nim 2.2.12, Claude Code 2.1.330: every check in
-  the full pass, by hand in Chrome. Each feature was checked as it was
-  built (2026-11-26 to 2026-12-02, Collapse All in the tree last), and the
-  leftovers on 2026-12-02. The
-  whole pass in one sitting last ran on 2026-11-27, with Claude Code
-  2.1.325.
-
-## macOS
-
-Run every check of the full pass here, with Cmd for Mod. The macOS notes from earlier passes (Touch Bar Esc, Ctrl+H, Option+Z, the
-Keychain, Finder's prompt, POSIX saves of big files, overlay scrollbars)
-are in this file's history, at commit f580263.
-
-### Last verified
-
-- 2026-12-09, macOS 13.7.8, Intel, Nim 2.2.12, Claude Code 2.1.339, after
-  the Linux pass was merged (a short round, not a full pass): `nim c` with
-  no warnings and `nimble test` (252 passed, no skips), which covers the
-  `.GIT` copies and the new `tpty` / `tterminal` tests. Then in Chrome,
-  driven by Claude in Chrome, with a Haiku chat (the `confirm()`
-  questions read through a wrapped `window.confirm`):
-  - A reload after a terminal `claude` was run and quit, in zsh, twice:
-    Esc on the folder trust screen, and `/exit` after it started. Nothing
-    typed at the prompt, and typing works right after the reload. Before
-    the reloads the replay held `ESC[c`, `ESC[>0q`, `ESC[?u` and
-    `OSC 7501;?`, and the second time `OSC 11 ;?` too. Claude Code asks
-    for the background (`OSC 11`) only with the `auto` theme: with
-    `"theme": "dark"` in `~/.claude/settings.json` it never did, so the
-    second run was `claude --settings '{"theme":"auto"}'`.
-  - Deleting a file from the tree asks "Move … to the Trash?" and says
-    "Moved … to the Trash"; deleting a chat from the history list says
-    "Moved the chat … to the Trash".
-- 2026-12-07, macOS 13.7.8, Intel, Nim 2.2.12, Claude Code 2.1.339 (it
-  updated itself from 2.1.330 mid-pass; `nimble testclaude` ran on
-  2.1.330): the full pass, in Chrome driven by Claude in Chrome, with
-  Haiku chats; the debug build, and `mermaid.md` on the release build
-  too. What it found was fixed or settled the same day (one commit on
-  `mac-pass`), each fix checked in Chrome on macOS; what Windows still
-  needs is under its "Still to check".
-  By hand in Chrome the same day: the drawing frame in DevTools, the Trash
-  holding deleted chats, a chat open in the Claude desktop app, the image
-  viewer's zoom keys and pinch, copying into Google Docs / Gmail /
-  TextEdit, the task list, background / nested / stopped subagents and
-  stopping background work, read aloud by ear, Tidy with dictation, and
-  Ctrl+G. Not waited for: the cache clock turning amber and blue (the
-  same page code as on Windows).
-- 2026-11-27, macOS 13.7, Intel, Nim 2.2.12, Claude Code 2.1.330: the full
-  pass as it was then, in the Claude desktop browser pane, and its keys by
-  hand in Chrome. Everything added since is unchecked on macOS.
-
-## Linux
-
-Run every check of the full pass here, with Ctrl for Mod. Deleting (the
-tree, Undo of a created file, deleting a chat) goes to the freedesktop
-Trash (`~/.local/share/Trash`, or `.Trash-$uid` on another mount); the
-page says "Trash".
-The earlier Linux notes (D-Bus reveal, `xdg-open`, emoji fonts, touchpad
-pinch) are in this file's history, at commit f580263.
-
-Notes for a pass:
-
+- Deleting (the tree, Undo of a created file, deleting a chat) goes to the
+  freedesktop Trash (`~/.local/share/Trash`, or `.Trash-$uid` on another
+  mount); the page says "Trash".
 - Start Nimium from the app launcher's environment, without
   `VTE_VERSION` (`env -u VTE_VERSION`): a Nimium started from GNOME
   Terminal passes it on, and Ubuntu's own VTE hook then reports bash's
   folder whether or not Nimium's hook works (docs/terminal.md).
-- Driven by Claude in Chrome on Wayland: the clipboard can't be driven
-  (Chrome's writes report success but don't land, as the window lacks
-  the keyboard focus), nor a real drag from Files, a mouse-drag
-  selection in a terminal, or Ctrl+= / Ctrl+- / Ctrl+0 (the extension
-  refuses page zoom keys); those are for a person. The page's
-  `confirm()` and `prompt()` freeze the extension: stub them after
-  every load. Tree drags and drops from the OS work as dispatched
-  `DragEvent`s with a `DataTransfer`.
-- The VirtualBox VM the 2026-12-09 pass ran on (6 CPUs, 6.6 GiB) froze
-  for 24 to 33 s at a time with a busy loop on every CPU, and Chrome
-  closed with it: never load every CPU there.
+- A file dropped from the file manager onto the chat may get the
+  copy-the-path notice instead of a reference: Chrome on Linux may pass no
+  `text/uri-list`. The notice's hint (Ctrl+C in the file manager, Ctrl+V
+  in the box) gives the path.
+- Linux desktops have no OS dictation: check Tidy with typed text. Chrome
+  on Linux may list only Google's online voices for read aloud.
+- Emoji show in color only with a color emoji font (Noto Color Emoji);
+  without one Chrome shows black-and-white glyphs or boxes.
+- Some desktops bind Ctrl+Alt+letter keys: Ctrl+Alt+H must still reach
+  the page.
+- Open with Default App runs what the desktop maps the type to: Ubuntu
+  maps `.sh` to `vim.desktop`, so with no `vim` installed OK on `run.sh`
+  runs nothing (the same from Files).
+- Driven by Claude in Chrome on Wayland: the clipboard (Chrome's writes
+  report success but don't land), a real drag from the file manager, a
+  mouse selection in a terminal and Ctrl+= / Ctrl+- / Ctrl+0 (the
+  extension refuses page zoom keys) can't be driven; do those by hand.
+  Tree drags and drops from the OS work as dispatched `DragEvent`s with a
+  `DataTransfer`.
+- In a VirtualBox VM, never load every CPU: a busy loop on every CPU froze
+  one for 24 to 33 s at a time, and Chrome closed with it.
 
-### Last verified
+## Still to check
 
-- 2026-12-09, Ubuntu 26.04 (GNOME on Wayland, kernel 7.0, a VirtualBox
-  VM), bash 5.3, Nim 2.2.12, Claude Code 2.1.340, branch `linux-pass`:
-  `nim c` with no warnings (and a release build), `nimble test` and
-  `nimble testclaude` pass. Then the full pass in Chrome, driven by
-  Claude in Chrome with Haiku chats, on the debug build, and by hand
-  the same day: the tree's Ctrl+C / Ctrl+V and Copy Path pasted into
-  another app; files and folders dragged from Files onto the tree, the
-  chat and (an image) the editor; Ctrl+C on files in Files, Ctrl+V in
-  the chat box (the full paths); Reveal selecting a file and a folder
-  in Files (`sub 100%` included); a terminal's mouse selection, Ctrl+C
-  copying it, Ctrl+C interrupting, Ctrl+V pasting one line and two (not
-  run before Enter); read aloud by ear, plain and through Haiku (Chrome
-  on Linux lists 19 voices, all Google's network ones); Ctrl+= / Ctrl+- /
-  Ctrl+0, Ctrl+wheel and a touchpad pinch in the image viewer without
-  the page zooming; copying a Markdown preview (headings, lists, task
-  boxes, a quote, code, a table, an image, a Mermaid diagram) and a chat
-  reply into Google Docs, Gmail and Text Editor. What it found was fixed on `linux-pass` and checked
-  in Chrome on Linux; what Windows still needs is under its "Still to
-  check".
-  Partly: a file dropped from Files onto the chat gets the notice, not a
-  reference (Chrome there passes no `text/uri-list`); its hint, Ctrl+C
-  in Files and Ctrl+V in the box, gives the path. Terminal links in
-  output printed before a `cd` keep their folder in bash through
-  Nimium's own hook; `cd src; ls` in one line still counts from the
-  old folder, as with PowerShell (docs/open-ends.md). Open with Default
-  App on `run.sh` asks first, but OK runs nothing on this machine
-  (Ubuntu maps `.sh` to a `vim.desktop` whose `vim` isn't installed;
-  the same from Files).
-  Left to the Windows and macOS passes: the cache clock turning amber
-  and blue and the task list (page code only; the task list needs a
-  Sonnet chat), a chat open in another app and deleting one that's open
-  there (the POSIX code that passed on macOS). Tidy only with typed
-  text (Linux desktops have no OS dictation, docs/chat.md).
+Checks that didn't pass, couldn't be run, or ran only outside Chrome in
+the last pass. Remove an entry when it passes.
+
+Nothing right now.

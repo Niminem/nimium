@@ -1,8 +1,8 @@
 # Open ends
 
 Known gaps as of 2026-11-26. Remove an entry when it's fixed. What still
-needs a check by hand on each OS (Windows, macOS, Linux), and when each last
-passed, is in [CHECKS.md](../CHECKS.md), not here.
+needs a check by hand on each OS (Windows, macOS, Linux) is in
+[CHECKS.md](../CHECKS.md), not here.
 
 - nimsuggest 2.2.12 crashes (SIGSEGV) on `sug` for a file outside the
   project's imports that imports Neel; the trigger is somewhere in

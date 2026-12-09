@@ -74,7 +74,7 @@ comments, `docs/`, `spikes/`), not in local Claude memory or notes folders.
 | `src/web/vendor/gemoji.js` | GitHub's emoji shortcodes (name to emoji, from github/gemoji, MIT), loaded by markdown.js only when needed; remake via `tools/gemoji/README.md` |
 | `src/web/vendor/xterm.js`, `xterm.css` | xterm.js 6 and its fit addon (MIT), one ES module, imported by terminal.js when the first terminal opens; rebuild via `tools/xterm/README.md` |
 | `src/web/vendor/mermaid.js` | Mermaid 11.17.2's browser build (MIT, 3.6 MB), fetched by diagrams.js only when a preview has a diagram; update via `tools/mermaid/README.md` |
-| `CHECKS.md` | Checks by hand: the full pass every OS must pass, Windows' still to check, and when each OS last passed |
+| `CHECKS.md` | Checks by hand: the full pass every OS must pass, what to run after a Claude Code upgrade, notes per OS, and what is still to check |
 | `docs/memory.md` | How memory works across Nimium (text tabs, the viewer, images, chats), the size limits and the memory budget, and measurements |
 | `docs/chat.md`, `editor.md`, `markdown.md`, `code-intelligence.md`, `terminal.md` | The user's product decisions per area (see Product decisions below) |
 | `docs/frontend.md`, `docs/open-ends.md` | Calls and events between the page's modules; known gaps |
@@ -298,7 +298,6 @@ Discuss each step with the user before starting it.
 - They work in Chrome only (said 2026-11-27). Check by hand in Chrome; Safari
   and Firefox issues get discussed when they come up, not tested for.
 - A new feature's checks go into `CHECKS.md`'s full pass; what you
-  couldn't check on Windows (by hand in Chrome, say) goes under Windows'
-  "Still to check". Nothing goes under macOS or Linux, and keep it out of
-  this file.
+  couldn't check on Windows (by hand in Chrome, say) goes under its
+  "Still to check". Keep it out of this file.
 - Use Haiku for any real Claude test chats, with harmless prompts.
