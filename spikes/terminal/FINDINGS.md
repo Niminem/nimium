@@ -9,7 +9,7 @@ resize, stop, close), and each OS has its own backend:
 |---|---|---|
 | Windows | [pty/conpty.nim](../../src/nimium/pty/conpty.nim): ConPTY | **All checks pass** (2026-12-03, Windows 11 build 26300, Windows PowerShell 5.1; no `pwsh` on that machine) |
 | macOS | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt`, login shell | **All checks pass** (2026-12-05, macOS 13.7 Intel, zsh 5.9) |
-| Linux | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt` | Compiles (`nim check --os:linux`), **never run** |
+| Linux | [pty/unixpty.nim](../../src/nimium/pty/unixpty.nim): `posix_openpt` | **`tests/tpty.nim` passes** (2026-12-09, Ubuntu 26.04, bash 5.3; the full pass's checks: CHECKS.md) |
 
 macOS and Linux share one file because the API is the same; the few
 differences are `when` branches. When an OS gets tested, getting
@@ -124,16 +124,42 @@ comparisons below). `tests/tpty.nim` passes, `tests/tterminal.nim` too.
   order helps; no person closes a terminal that fast. The test's job now
   sleeps 0.2 s before printing its pid. bash and sh didn't show it.
 
-## Linux: what to watch for when it's run
+## Linux, 2026-12-09
 
-- `tests/tpty.nim` uses `sleep 300 &` as the program left running: whether it
-  ends on close depends on the shell passing SIGHUP to its jobs (bash and
-  zsh do by default; zsh's `NO_HUP` would keep it). Linux's bash is newer
-  than macOS's 3.2: see whether the trash button leaves jobs (above).
-- The end of output: EIO on Linux, 0 on macOS, both handled; and the
-  `ExitCheckMs` wake-up while a shell runs (the one idle wake-up; Windows
-  has none).
-- `ptsname` isn't thread-safe: `unixpty.nim` holds a lock around it.
-- The shell's folder (`foregroundDir`, `tests/tterminal.nim`): `tcgetpgrp`
-  on the master, then `/proc/<pid>/cwd` (passes on macOS through
-  `proc_pidinfo`).
+Ubuntu 26.04 (GNOME on Wayland, kernel 7.0, x86-64 VM), bash 5.3 as
+`$SHELL`, `/bin/sh` is dash 0.5. `tests/tpty.nim` passed on its first run
+with no change to the backend; `tests/tterminal.nim` too.
+
+- **Key echo 0.8 to 1.3 ms; throughput** 2.1 to 3.2 MB/s for 20,000 lines,
+  25 to 29 MB/s for a 4 MB file. First output 40 to 60 ms after the start.
+- **Ending: stop + close takes about 20 ms**; the end of output is EIO, as
+  expected.
+- **bash loses a SIGHUP in the moment after a command line ends.** The
+  trash check, and the killed-parent one, failed in about 1 run of 3:
+  `sleep 300 &` lived on. Closed the instant the job's pid was printed (the
+  last command of the line), the job survived 22 of 30 times; 5 ms later
+  1 of 20, 20 ms and 100 ms later 0 of 20. Sending bash SIGHUP ourselves
+  first, before closing the master, changed nothing (23 of 30), nor did
+  waiting 100 ms after that SIGHUP before closing (21 of 30): bash itself
+  drops a SIGHUP that comes before it is back at its prompt, and no order
+  in `close` helps. With a program still running in front (`...; sleep
+  0.3` or `sleep 30` after the pid), 0 of 20. No person closes a terminal
+  within 5 ms of a command ending, so the test now waits 100 ms after the
+  pid (`PromptMs`), as it waits for zsh's fork on macOS; `close` is
+  unchanged.
+- **dash never hangs up its jobs**: 30 of 30 `sleep 300 &` lived on after
+  close. That's dash (POSIX sh has no such feature; its jobs are in their
+  own process groups, so the kernel's hangup misses them), the same in any
+  terminal. A user whose `$SHELL` is dash or another shell that doesn't
+  pass SIGHUP on keeps such jobs after the trash button. Not handled: a
+  SIGHUP to every process left in the shell's session would end them, but
+  also jobs the user `disown`ed, which a real terminal leaves running.
+- No zsh, fish or ksh on this machine: `tterminal`'s zsh checks skipped
+  themselves (zsh is macOS's shell; on Linux it may not be there).
+
+- Answered on Linux (2026-12-09): the end of output (EIO) and the
+  `ExitCheckMs` wake-up work; the shell's folder (`foregroundDir`:
+  `tcgetpgrp` on the master, then `/proc/<pid>/cwd`) passes
+  `tests/tterminal.nim`'s "the shell's folder, after a cd". `ptsname`
+  still needs its lock (glibc's isn't thread-safe; `ptsname_r` would do
+  without it).

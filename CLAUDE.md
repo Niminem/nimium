@@ -168,6 +168,10 @@ nim r tests/tfiles.nim                    # one file
   `startProcess`, `execCmdEx` or a fork of your own: Nimium spawns from many
   threads, and plain `startProcess` lets children inherit each other's
   pipes (and, on macOS and Linux, start in another thread's folder).
+- No `std/re` or `std/nre` in Nim code: they load PCRE1 (`libpcre.so.3`)
+  at run time, which Nim doesn't ship on Linux and Ubuntu 26.04 no longer
+  has (seen 2026-12-09). Use `std/strutils`, `std/strscans` or `std/pegs`
+  (pure Nim).
 - Put model output and file content into the DOM with `textContent`, never `innerHTML`.
 - Anything foldable in the chat (tool output, thinking, long messages) uses
   `<details>` / `<summary>` and keeps its text on the page while closed,

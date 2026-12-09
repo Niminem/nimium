@@ -149,11 +149,18 @@ const
   # still in the shell's fork loses the hangup under zsh (FINDINGS.md), and
   # no user closes a terminal within milliseconds of starting a job.
   startChildSh = "sleep 300 & sleep 0.2; echo chi''ld=$!"
+  PromptMs = 100
+    ## The pause after the pid before the terminal is closed, as a person
+    ## would leave: bash 5.3 on Linux loses a SIGHUP that comes within
+    ## about 5 ms of a command line ending, before its prompt, and then
+    ## leaves its jobs running (22 of 30 at 0 ms, 0 of 20 at 20 ms;
+    ## spikes/terminal/FINDINGS.md).
 
 proc hold(dir: string) =
   let t = openTerm(dir)
   let m = t.run(startChildWin, startChildSh)
   let child = t.pidAfter(m, "child=")
+  sleep(PromptMs)
   echo "child=", child, " shell=", t.pty.pid
   stdout.flushFile()
   while true: sleep(1000)
@@ -279,6 +286,7 @@ proc main() =
   m = k.run(startChildWin, startChildSh)
   let child = k.pidAfter(m, "child=")
   let shellPid = k.pty.pid
+  sleep(PromptMs)
   t0 = getMonoTime()
   k.pty.stop()
   discard k.finish()
