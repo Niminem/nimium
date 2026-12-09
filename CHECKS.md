@@ -925,6 +925,21 @@ are in this file's history, at commit f580263.
 
 ### Last verified
 
+- 2026-12-09, macOS 13.7.8, Intel, Nim 2.2.12, Claude Code 2.1.339, after
+  the Linux pass was merged (a short round, not a full pass): `nim c` with
+  no warnings and `nimble test` (252 passed, no skips), which covers the
+  `.GIT` copies and the new `tpty` / `tterminal` tests. Then in Chrome,
+  driven by Claude in Chrome, with a Haiku chat (the `confirm()`
+  questions read through a wrapped `window.confirm`):
+  - A reload after a terminal `claude` was run and quit (zsh, the folder
+    trust screen, Esc): nothing typed at the prompt, and typing works
+    right after the reload. Before the reload the replay held `ESC[c`,
+    `ESC[>0q`, `ESC[?u` and an `OSC 7501;?` query (no `OSC 11`: Claude
+    Code didn't get past the trust screen), so the fix was really
+    exercised.
+  - Deleting a file from the tree asks "Move … to the Trash?" and says
+    "Moved … to the Trash"; deleting a chat from the history list says
+    "Moved the chat … to the Trash".
 - 2026-12-07, macOS 13.7.8, Intel, Nim 2.2.12, Claude Code 2.1.339 (it
   updated itself from 2.1.330 mid-pass; `nimble testclaude` ran on
   2.1.330): the full pass, in Chrome driven by Claude in Chrome, with
