@@ -82,8 +82,21 @@
 ## (`${ZDOTDIR:-$HOME}/.zsh_history`, 2026-12-05: Nimium's terminals had
 ## a history of their own per workspace), before the user's `.zshrc`,
 ## which may set its own. The `.zkbd` key maps `/etc/zshrc` loads are
-## still looked for in our folder. A workspace that can't be written to
-## gets no hook. For other shells, and lines from before a shell's first
+## still looked for in our folder. bash doesn't report either (decided
+## 2026-12-09: Ubuntu's VTE hook does, but only for a Nimium started from
+## GNOME Terminal, not from the app launcher), so a bash that isn't a
+## login shell (Linux's; macOS starts `-l`, which ignores `--rcfile`)
+## starts with `--rcfile .nimium/bash/bashrc` (`addBashHook`). That file
+## sources `~/.bashrc` (Debian's and Ubuntu's bash still reads
+## `/etc/bash.bashrc` first; Fedora's and Arch's system files come from
+## the user's `~/.bashrc`), then adds an OSC 7 report to
+## `PROMPT_COMMAND` (an array from bash 5.1, else joined with a newline),
+## guarded so a `PROMPT_COMMAND` the user exports doesn't fail in a bash
+## started inside, which is plain. History stays the user's (bash's
+## `HISTFILE` is home-based). There's no `chpwd` in bash, so in `cd src;
+## ls` on one line the output counts from the folder before (wrapping
+## `cd` or a DEBUG trap would clash with users' own). A workspace that
+## can't be written to gets no hook. For other shells, and lines from before a shell's first
 ## report, `shellDir` asks the OS for the foreground program's folder
 ## (pty.nim's `foregroundDir`).
 ##
@@ -421,6 +434,36 @@ proc addZshHook*(env: StringTableRef; dir: string): bool =
   env["ZDOTDIR"] = dir
   true
 
+const
+  BashHook* = """
+# Nimium's bash startup file: src/nimium/terminal.nim, "Folder".
+[ -f ~/.bashrc ] && . ~/.bashrc
+__nimium_osc7() { printf '\033]7;file://localhost%s\033\\' "${PWD//\%/%25}"; }
+__nimium_pc='declare -F __nimium_osc7 >/dev/null && __nimium_osc7'
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+  PROMPT_COMMAND+=("$__nimium_pc")
+else
+  PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND
+}$__nimium_pc"
+fi
+unset __nimium_pc
+"""
+    ## bash's rc file (`--rcfile`, see "Folder").
+
+proc addBashHook*(cmd: var seq[string]; dir: string): bool =
+  ## Writes `BashHook` to `dir/bashrc` (when it differs) and starts bash
+  ## with it; false, with `cmd` as it was, for a login shell (which
+  ## ignores `--rcfile`) or when `dir` can't be written (see "Folder").
+  if cmd.len != 1: return false
+  try:
+    createDir(dir)
+    let path = dir / "bashrc"
+    if not fileExists(path) or readFile(path) != BashHook: writeFile(path, BashHook)
+    cmd.add ["--rcfile", path]
+  except OSError, IOError:
+    return false
+  true
+
 proc shellCommand*(): seq[string] =
   ## The OS's shell (`defaultShell`); PowerShell with `PromptHook`.
   result = defaultShell()
@@ -439,11 +482,13 @@ proc startTerminal*(cwd: string; cols, rows: int; sink: TerminalSink;
   doAssert not sink.isNil
   var p: Pty
   {.cast(gcsafe).}:
-    let cmd = if command.len > 0: command else: shellCommand()
+    var cmd = if command.len > 0: command else: shellCommand()
     let env = shellEnv()
     when not defined(windows):
-      if cmd[0].extractFilename == "zsh":
-        discard addZshHook(env, cwd / ".nimium" / "zsh")
+      case cmd[0].extractFilename
+      of "zsh": discard addZshHook(env, cwd / ".nimium" / "zsh")
+      of "bash": discard addBashHook(cmd, cwd / ".nimium" / "bash")
+      else: discard
     p = startPty(cmd, cwd = cwd, cols = cols, rows = rows, env = env)
   let t = createShared(Term)
   t.pty = p

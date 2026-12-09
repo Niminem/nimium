@@ -312,6 +312,9 @@ proc main() =
     hChild > 0 and goneWithin(hChild, 5000) and goneWithin(hShell, 5000),
     "child " & $hChild & ", shell " & $hShell
 
+  try: removeDir(dir)   # a shell that just ended may still hold it on Windows
+  except OSError: discard
+
   if failed > 0:
     echo failed, " FAILED"
     quit 1

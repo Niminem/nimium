@@ -139,8 +139,15 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   the OSC 7 report, as VS Code's terminal does. The shell keeps the user's
   history file (2026-12-05, the macOS pass: macOS's `/etc/zshrc` names
   it after `ZDOTDIR`, so Nimium's terminals had a history of their own
-  in `.nimium/zsh/`; the up arrow didn't show the user's commands). For other shells on
-  macOS and Linux (bash, fish) Nimium asks the OS for the shell's
+  in `.nimium/zsh/`; the up arrow didn't show the user's commands).
+  bash gets it too (decided 2026-12-09, the Linux pass, left to Claude
+  by the user: Ubuntu's own VTE hook reports only for a Nimium started
+  from GNOME Terminal, so one started from the app launcher linked
+  output from before a `cd` to the wrong file): a bash that isn't a
+  login shell (Linux's) starts with `--rcfile .nimium/bash/bashrc`,
+  which sources the user's `~/.bashrc` and then adds the report to
+  `PROMPT_COMMAND`; the history file stays the user's. For other shells on
+  macOS and Linux (a login bash, fish) Nimium asks the OS for the shell's
   current folder, which works without changing their startup but gives
   older lines today's folder; one that sends OSC 7 itself gets the
   per-line folders too. A path not found from its line's folder is tried from the
@@ -148,8 +155,9 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
   status` in one line). zsh also reports right after each `cd`
   (2026-12-05, the macOS pass: in `cd src; git status`, `main.nim`
   opened the top-level `main.nim`, found from the folder before the
-  `cd`), so git's lines count from `src`; PowerShell has no such hook
-  yet. Lines above the first report (`clear` / `cls` before the output
+  `cd`), so git's lines count from `src`; PowerShell and bash have no
+  such hook (bash has no `chpwd`: it would take wrapping `cd`, `pushd`
+  and `popd`, or a DEBUG trap, both clashing with users' own). Lines above the first report (`clear` / `cls` before the output
   drop the marks above) count from that report's folder first, then the
   workspace (2026-12-05, the same `main.nim` in `clear; git status` in
   `src`). A relative path that leads outside the workspace is no link
@@ -181,3 +189,13 @@ getting `tests/tpty.nim` to pass is the first job when each is tested.
 
 - Knowing when a command ends (shell integration, OSC 133): the 2 s disk
   check already shows new files, and nothing else needs it.
+- Ending what a shell left in the background after the trash button
+  (decided 2026-12-09, the Linux pass, left to Claude by the user). The
+  trash closes the PTY and the kernel hangs up the shell, which hangs
+  up its jobs, as closing a real terminal does. Two cases slip through
+  (spikes/terminal/FINDINGS.md "Linux"): bash drops the hangup within
+  about 5 ms of a command line ending (no person is that quick), and
+  dash never passes it on. A sweep sending SIGHUP to everything left in
+  the shell's session would also end jobs the user `disown`ed on
+  purpose, which a real terminal leaves running, so Nimium behaves as
+  a terminal does instead.

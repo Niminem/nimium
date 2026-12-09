@@ -117,6 +117,8 @@ suite "snapshots":
     clearSnapshots(root)
     check not dirExists(root / ".nimium/terminals")
 
+  removeDir(root)
+
 suite "locale":
   test "a UTF-8 locale macOS has, else en_US.UTF-8":
     check utf8Lang("") == "en_US.UTF-8"
@@ -248,6 +250,56 @@ suite "shells":
         check waitFor(proc (): bool = seenOf(t.id).exited)
       check readFile(dir / ".nimium/zsh/.zshrc") == ZshHook[2][1]
 
+  test "bash reports its folder and runs the user's .bashrc":
+    when not defined(windows):   # Linux's shell; macOS has bash 3.2 (the joined PROMPT_COMMAND)
+      let bash = findExe("bash")
+      if bash.len > 0:
+        let home = dir / "bhome"
+        createDir(home)
+        writeFile(home / ".bashrc",
+          "NIMIUM_T_RC=r\nPROMPT_COMMAND='NIMIUM_T_PC=$((NIMIUM_T_PC+1))'\n")
+        let savedHome = getEnv("HOME")
+        let vte = getEnv("VTE_VERSION")   # Ubuntu's own hook would report too
+        putEnv("HOME", home)
+        delEnv("VTE_VERSION")
+        let t = startTerminal(dir, 120, 30, sink, ctx = 7, command = @[bash])
+        putEnv("HOME", savedHome)
+        if vte.len > 0: putEnv("VTE_VERSION", vte)
+        proc reports(): seq[string] =
+          for part in seenOf(t.id).output.split("\e]7;")[1..^1]:
+            let stop = part.find("\e\\")
+            if stop >= 0: result.add part[0 ..< stop]
+        proc dirOf(report: string): string =
+          report.replace("file://localhost", "").replace("%25", "%")
+        check waitFor(proc (): bool = reports().len >= 1)
+        check sameFile(dirOf(reports()[0]), dir)
+        writeTerminal(t.id, "cd 'sub 100%'\r")
+        check waitFor(proc (): bool = reports().len >= 2)
+        check sameFile(dirOf(reports()[^1]), dir / "sub 100%")
+        # The user's .bashrc ran, their PROMPT_COMMAND still runs, and
+        # the history is theirs.
+        writeTerminal(t.id, "echo \"<$NIMIUM_T_RC|${NIMIUM_T_PC:+pc}|$HISTFILE>\"\r")
+        let want = "<r|pc|" & home / ".bash_history" & ">"
+        check waitFor(proc (): bool = want in plain(seenOf(t.id).output))
+        # A bash started inside is plain: no report at its prompts.
+        writeTerminal(t.id, "bash\r")
+        writeTerminal(t.id, "echo inner-$((6*7))\r")
+        check waitFor(proc (): bool = "inner-42" in seenOf(t.id).output)
+        writeTerminal(t.id, "echo inner-$((6*8))\r")
+        check waitFor(proc (): bool = "inner-48" in seenOf(t.id).output)
+        block:
+          let o = seenOf(t.id).output
+          check "\e]7;" notin o[o.find("inner-42") .. ^1]
+        writeTerminal(t.id, "exit\r")
+        writeTerminal(t.id, "echo outer-$((6*9))\r")
+        check waitFor(proc (): bool = "outer-54" in seenOf(t.id).output)
+        check waitFor(proc (): bool =
+          let o = seenOf(t.id).output
+          "\e]7;" in o[o.find("outer-54") .. ^1])
+        killTerminal(t.id)
+        check waitFor(proc (): bool = seenOf(t.id).exited)
+        check readFile(dir / ".nimium/bash/bashrc") == BashHook
+
   test "output, scrollback, order, kill, exit":
     let a = startTerminal(dir, 120, 30, sink, ctx = 7)
     let b = startTerminal(dir, 120, 30, sink, ctx = 7)
@@ -293,3 +345,6 @@ suite "shells":
     check (getMonoTime() - t0).inMilliseconds < 5000
     check listTerminals().len == 0
     expect TerminalError: discard startTerminal(dir, 80, 24, sink, ctx = 7)
+
+  try: removeDir(dir)   # a shell that just ended may still hold it on Windows
+  except OSError: discard

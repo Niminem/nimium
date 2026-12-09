@@ -17,9 +17,9 @@ passed, is in [CHECKS.md](../CHECKS.md), not here.
   first). Files outside the workspace are never
   linked in a terminal. A shell started inside a terminal (`cmd`, a
   second `powershell`) doesn't report its folder, so relative links count
-  from the last folder its parent reported. PowerShell reports its folder
-  only before a prompt, so in `cd src; git status` in one line a name in
-  both folders (`main.nim`) opens the top one; zsh reports after each `cd`
+  from the last folder its parent reported. PowerShell and bash report
+  their folder only before a prompt, so in `cd src; git status` in one
+  line a name in both folders (`main.nim`) opens the top one; zsh reports after each `cd`
   (`chpwd`), PowerShell 7's `LocationChangedAction` might do the same,
   untried. Once, right
   after a shell started, widening the panel dropped part of the first
@@ -145,7 +145,10 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   - Seen in passing (any OS): the link provider is async (`terminalDir`,
     `statFile`), so a Ctrl+click that lands with the mouse's first move
     over a word does nothing; a person's pointer gets there first.
-  - What a bash hook like zsh's would take (not built; the user decides):
+  - What a bash hook like zsh's would take (built later the same day,
+    `addBashHook`; with it, `src/main.nim` from an `ls` in `src` opens
+    after a `cd ..` and after a reload, in a Nimium started without
+    `VTE_VERSION`):
     on Linux bash runs as a plain interactive shell (no `-l`), so start it
     as `bash --rcfile <ws>/.nimium/bash/bashrc`. Debian's and Ubuntu's
     bash still read `/etc/bash.bashrc` first with `--rcfile` (checked:
@@ -280,10 +283,7 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
     `CSI c`), xterm.js answered them again and bash got
     `11;rgb:1d1d/2020/2727 1;2c 1;2c` as typed text. terminal.js now
     drops what xterm.js sends while it writes a replay (any OS).
-  - Seen in passing (any OS): `tests/tpty.nim` and `tterminal.nim`
-    leave `nimium-pty-check` (with a 4 MB `big.txt`),
-    `nimium-tterminal` and `nimium-tterminal-ws` in the temp folder.
-    Claude Code itself blocks a subagent's foreground `sleep 45`, so a
+  - Seen in passing: Claude Code itself blocks a subagent's foreground `sleep 45`, so a
     long Agent for the Stop check is easiest as many small Reads.
   - Not driven: a mouse drag in a terminal selects nothing when the
     extension drags (a triple-click and Shift+click do), and the
@@ -320,7 +320,6 @@ The Linux pass (2026-12-09, Ubuntu 26.04, GNOME on Wayland, branch
   Ctrl+- / Ctrl+0, Ctrl+wheel and a touchpad pinch in the image viewer
   without the page zooming; optionally trusting `~/nscratch/ws` in a
   terminal `claude` for the "chat open in another app" check.
-- Waiting for the user: a bash OSC 7 hook (above: without one, output
-  printed before a `cd` opens the wrong file in a Nimium started from
-  the launcher), and the SIGHUP sweep for background jobs left running
-  after the terminal's trash button (FINDINGS.md "Linux").
+- Settled (2026-12-09, left to Claude by the user): bash got its OSC 7
+  hook (docs/terminal.md); no SIGHUP sweep after the trash button
+  (docs/terminal.md, "Left out").
