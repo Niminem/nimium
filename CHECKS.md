@@ -971,7 +971,9 @@ Notes for a pass:
   run before Enter); read aloud by ear, plain and through Haiku (Chrome
   on Linux lists 19 voices, all Google's network ones); Ctrl+= / Ctrl+- /
   Ctrl+0, Ctrl+wheel and a touchpad pinch in the image viewer without
-  the page zooming. What it found was fixed on `linux-pass` and checked
+  the page zooming; copying a Markdown preview (headings, lists, task
+  boxes, a quote, code, a table, an image, a Mermaid diagram) and a chat
+  reply into Google Docs, Gmail and Text Editor. What it found was fixed on `linux-pass` and checked
   in Chrome on Linux; what Windows still needs is under its "Still to
   check".
   Partly: a file dropped from Files onto the chat gets the notice, not a
@@ -983,10 +985,8 @@ Notes for a pass:
   App on `run.sh` asks first, but OK runs nothing on this machine
   (Ubuntu maps `.sh` to a `vim.desktop` whose `vim` isn't installed;
   the same from Files).
-  Not checked on Linux: copying into Google Docs / Gmail (the clipboard
-  couldn't be driven, and it wasn't on the by-hand list); the cache
-  clock turning amber and blue (not waited for); the task list (it
-  needs a Sonnet chat; Haiku only); a chat open in another app and
-  deleting one that's open there (a terminal `claude` stops at the
-  folder-trust prompt; the user left it out). Tidy only with typed
+  Left to the Windows and macOS passes: the cache clock turning amber
+  and blue and the task list (page code only; the task list needs a
+  Sonnet chat), a chat open in another app and deleting one that's open
+  there (the POSIX code that passed on macOS). Tidy only with typed
   text (Linux desktops have no OS dictation, docs/chat.md).
