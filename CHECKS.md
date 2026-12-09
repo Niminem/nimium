@@ -931,12 +931,14 @@ are in this file's history, at commit f580263.
   `.GIT` copies and the new `tpty` / `tterminal` tests. Then in Chrome,
   driven by Claude in Chrome, with a Haiku chat (the `confirm()`
   questions read through a wrapped `window.confirm`):
-  - A reload after a terminal `claude` was run and quit (zsh, the folder
-    trust screen, Esc): nothing typed at the prompt, and typing works
-    right after the reload. Before the reload the replay held `ESC[c`,
-    `ESC[>0q`, `ESC[?u` and an `OSC 7501;?` query (no `OSC 11`: Claude
-    Code didn't get past the trust screen), so the fix was really
-    exercised.
+  - A reload after a terminal `claude` was run and quit, in zsh, twice:
+    Esc on the folder trust screen, and `/exit` after it started. Nothing
+    typed at the prompt, and typing works right after the reload. Before
+    the reloads the replay held `ESC[c`, `ESC[>0q`, `ESC[?u` and
+    `OSC 7501;?`, and the second time `OSC 11 ;?` too. Claude Code asks
+    for the background (`OSC 11`) only with the `auto` theme: with
+    `"theme": "dark"` in `~/.claude/settings.json` it never did, so the
+    second run was `claude --settings '{"theme":"auto"}'`.
   - Deleting a file from the tree asks "Move … to the Trash?" and says
     "Moved … to the Trash"; deleting a chat from the history list says
     "Moved the chat … to the Trash".
