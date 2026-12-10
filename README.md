@@ -81,16 +81,13 @@ here say Ctrl; on macOS most use Cmd.
 
 ### Installation
 
-**Option 1: from nimble's package list**
+**Option 1: with nimble**
 
 ```
 nimble install nimium
 ```
 
-This works once Nimium is in nimble's package list, which is pending:
-[nim-lang/packages#3647](https://github.com/nim-lang/packages/pull/3647).
-
-**Option 2: from a clone**
+**Option 2: from a git clone**
 
 ```
 git clone https://github.com/Niminem/nimium
